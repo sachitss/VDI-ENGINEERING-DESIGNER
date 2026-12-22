@@ -1,0 +1,59 @@
+import { useMemo, useState } from 'react';
+import { issueText } from '../i18n';
+import { tables, type Table } from '../io/report';
+import { affectedComponents } from '../products/changes';
+import { snapshotOf } from '../products/kit';
+import { nameOf } from '../i18n';
+import { useApp } from './context';
+import { PROP } from './Properties';
+
+type Tab = 'issues' | 'pumps' | 'consumers' | 'sections' | 'bom' | 'updates' | 'revisions';
+
+function Grid({ table, ids }: { table: Table; ids?: string[] }) {
+  const { select, selected } = useApp();
+  return (
+    <table><thead><tr>{table.head.map((h, i) => <th key={i} className={table.numeric.includes(i) ? 'n' : ''}>{h}</th>)}</tr></thead>
+      <tbody>{table.rows.map((r, i) => <tr key={i} className={ids ? `click${ids[i] === selected ? ' on' : ''}` : ''} onClick={() => ids && select(ids[i]!)}>{r.map((c, j) => <td key={j} className={table.numeric.includes(j) ? 'n' : ''}>{j === 0 && ids ? <button className="cell" onClick={() => select(ids[i]!)}>{c}</button> : c}</td>)}</tr>)}</tbody></table>
+  );
+}
+
+export function BottomPanel() {
+  const { sol, lang, t, select, project, setProject, products, change } = useApp();
+  const [tab, setTab] = useState<Tab>('issues');
+  const [note, setNote] = useState('');
+  const T = useMemo(() => tables(sol, lang), [sol, lang]);
+  const updates = useMemo(() => affectedComponents(project, products), [project, products]);
+  const n = (s: string) => sol.issues.filter((i) => i.severity === s).length;
+  const tabs: [Tab, string][] = [
+    ['issues', t('Prüfung', 'Checks')], ['pumps', t('Pumpen und Ventile', 'Pumps and valves')], ['consumers', t('Abgleich', 'Balancing')], ['sections', t('Teilstrecken', 'Sections')], ['bom', t('Stückliste', 'Bill of materials')],
+    ['updates', `${t('Produktänderungen', 'Product changes')}${updates.length ? ` (${updates.length})` : ''}`], ['revisions', `${t('Revisionen', 'Revisions')}${project.revisions.length ? ` (${project.revisions.length})` : ''}`],
+  ];
+  const save = (approved: boolean) => {
+    const no = (project.revisions[project.revisions.length - 1]?.no ?? 0) + 1;
+    setProject({ ...project, revisions: [...project.revisions, { no, at: new Date().toISOString(), note: note.trim(), approved, design: structuredClone(project.design) }] });
+    setNote('');
+  };
+  return (
+    <section className="bottom">
+      <nav className="tabs" role="tablist">
+        {tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}{k === 'issues' && <span className="counts"><i className="error">{n('error')}</i><i className="warning">{n('warning')}</i><i className="info">{n('info')}</i></span>}</button>)}
+      </nav>
+      <div className="scroll">
+        {tab === 'issues' && (sol.issues.length ? <ul className="issues">{sol.issues.map((i, k) => { const x = issueText(sol, i, lang); return <li key={k}><button onClick={() => select(i.target)}><i className={`dot ${i.severity}`} aria-label={i.severity} /><b>{x.title}</b><span>{x.fix}</span></button></li>; })}</ul> : <p className="empty">{t('Keine Befunde. Das ersetzt keine fachliche Prüfung.', 'No findings. This does not replace an engineering review.')}</p>)}
+        {tab === 'pumps' && <><Grid table={T.pumps} ids={[...sol.hyd.pumps.keys()]} /><Grid table={T.valves} ids={[...sol.hyd.comps.values()].filter((c) => c.authority !== undefined).map((c) => c.id)} /></>}
+        {tab === 'consumers' && <Grid table={T.consumers} ids={[...sol.hyd.consumers.keys()]} />}
+        {tab === 'sections' && <Grid table={T.sections} ids={[...sol.hyd.sections.keys()]} />}
+        {tab === 'bom' && <Grid table={T.bom} />}
+        {tab === 'updates' && (updates.length ? <table><thead><tr><th>{t('Bauteil', 'Component')}</th><th>{t('Produkt', 'Product')}</th><th>{t('Änderung', 'Change')}</th><th>{t('Neuer Datenstand', 'New data date')}</th><th /></tr></thead><tbody>{updates.map((u) => (
+          <tr key={u.comp}><td><button className="cell" onClick={() => select(u.comp)}>{nameOf(sol, u.comp, lang)}</button></td><td>{u.product.name}</td>
+            <td>{u.state === 'missing' ? t('nicht mehr in der Datenbank', 'no longer in the database') : u.changes.map((c) => `${c.prop === 'name' ? t('Bezeichnung', 'Name') : c.prop === 'status' ? 'Status' : PROP[c.prop][lang === 'de' ? 0 : 1]}: ${c.from} → ${c.to}`).join('; ')}</td><td>{u.dataDate}</td>
+            <td>{u.replacement && <button onClick={() => { const product = snapshotOf(u.replacement!); const d = structuredClone(project.design); d.overrides[u.comp] = { ...d.overrides[u.comp], product }; change(d); }}>{t('Übernehmen', 'Accept')}</button>}</td></tr>
+        ))}</tbody></table> : <p className="empty">{products ? t('Alle zugeordneten Produkte stimmen mit der geöffneten Datenbank überein.', 'All assigned products match the opened database.') : t('Produktdatenbank öffnen, um zugeordnete Produkte zu vergleichen. Änderungen werden erst nach Ihrer Zustimmung übernommen.', 'Open the product database to compare assigned products. Changes are only applied after you accept them.')}</p>)}
+        {tab === 'revisions' && <div className="revs">
+          <div className="revnew"><input value={note} onChange={(e) => setNote(e.target.value)} placeholder={t('Anmerkung zur Revision', 'Revision note')} aria-label={t('Anmerkung', 'Note')} /><button onClick={() => save(false)}>{t('Stand sichern', 'Save revision')}</button><button onClick={() => save(true)}>{t('Als freigegeben sichern', 'Save as approved')}</button></div>
+          {project.revisions.length > 0 && <table><tbody>{[...project.revisions].reverse().map((r) => <tr key={r.no}><td className="n">{r.no}</td><td>{new Date(r.at).toLocaleString(lang === 'de' ? 'de-DE' : 'en-GB')}</td><td>{r.approved ? t('freigegeben', 'approved') : ''}</td><td>{r.note}</td><td><button onClick={() => change(structuredClone(r.design))}>{t('Wiederherstellen', 'Restore')}</button></td></tr>)}</tbody></table>}
+        </div>}
+      </div>
+    </section>
+  );
+}

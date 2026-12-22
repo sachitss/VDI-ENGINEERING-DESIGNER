@@ -1,0 +1,182 @@
+import { setOverride, removeItem } from '../core/edit';
+import type { CircuitInput, ConsumerInput, PropKey } from '../core/model';
+import { PIPE_SIZES } from '../core/pipes';
+import { uid } from '../core/template';
+import { CONSUMER, fmt, issueText, KIND, nameOf } from '../i18n';
+import { useApp } from './context';
+import { Badge, Check, Num, Pick, Row, Text } from './fields';
+import { PumpCurve } from './PumpCurve';
+
+export const PROP: Record<PropKey, [string, string, string]> = {
+  dn: ['Nennweite', 'Nominal diameter', ''], kvs: ['kvs', 'kvs', 'm³/h'], kvsMin: ['kleinster kv', 'Smallest kv', 'm³/h'], zeta: ['ζ', 'ζ', ''], pn: ['Nenndruck PN', 'Pressure rating PN', ''],
+  tMax: ['Temperatur max.', 'Max. temperature', '°C'], tMin: ['Temperatur min.', 'Min. temperature', '°C'], length: ['Baulänge', 'Length', 'mm'], width: ['Breite', 'Width', 'mm'], height: ['Höhe', 'Height', 'mm'],
+  reach: ['Ausladung ab Rohrachse', 'Reach from pipe axis', 'mm'], weight: ['Masse', 'Mass', 'kg'], power: ['Leistung', 'Power', 'kW'], dp: ['Druckverlust', 'Pressure loss', 'kPa'], volume: ['Inhalt', 'Volume', 'l'], headMax: ['Förderhöhe max.', 'Max. head', 'm'], flowMax: ['Förderstrom max.', 'Max. flow', 'm³/h'],
+};
+
+export function Properties() {
+  const { selected, sol, t, lang } = useApp();
+  if (selected?.startsWith('circuit:')) return <aside className="right"><CircuitProps id={selected.slice(8)} /></aside>;
+  if (selected && sol.net.pipes.has(selected)) return <aside className="right"><PipeProps id={selected} /></aside>;
+  if (selected && sol.net.components.has(selected)) return <aside className="right"><CompProps id={selected} /></aside>;
+  const f = sol.flows;
+  return (
+    <aside className="right"><div className="scroll"><section>
+      <h2>{t('Anlage', 'System')}</h2>
+      <Row label={t('Gesamtleistung', 'Total load')}>{fmt(lang, f.totalKw)} kW</Row>
+      <Row label={t('Erzeugerstrom', 'Generator flow')}>{fmt(lang, f.generatorMass, 0)} kg/h</Row>
+      <Row label={t('Verbraucherstrom', 'Consumer flow')}>{fmt(lang, f.secondaryMass, 0)} kg/h</Row>
+      <Row label={t('Verteiler Vorlauf', 'Header supply')}>{fmt(lang, f.headerSupplyT)} °C</Row>
+      <Row label={t('Sammler Rücklauf', 'Header return')}>{fmt(lang, f.headerReturnT)} °C</Row>
+      <Row label={t('Erzeuger Rücklauf', 'Generator return')}>{fmt(lang, f.generatorReturnT)} °C</Row>
+      <Row label={t('Verteiler', 'Header')}>DN {sol.sizes.header.dn}</Row>
+      <p className="muted">{t('Bauteil oder Leitung anklicken, um Werte zu sehen und zu ändern.', 'Click a component or pipe to see and change its values.')}</p>
+    </section></div></aside>
+  );
+}
+
+function Issues({ ids }: { ids: string[] }) {
+  const { sol, lang } = useApp();
+  const list = sol.issues.filter((i) => ids.includes(i.target) || ids.includes(String(i.args.b ?? '')));
+  return <>{list.map((i, k) => { const x = issueText(sol, i, lang); return <div key={k} className={`note ${i.severity}`}><b>{x.title}</b>{x.fix}</div>; })}</>;
+}
+
+function PipeProps({ id }: { id: string }) {
+  const { sol, lang, t, change, project } = useApp();
+  const s = sol.hyd.sections.get(id)!;
+  const { fixed } = sol.sizes.pipes.get(id)!;
+  return (
+    <div className="scroll"><section>
+      <h2>{nameOf(sol, id, lang)}</h2>
+      <Issues ids={[id]} />
+      <Pick label={t('Nennweite', 'Pipe size')} value={fixed ? String(s.dn) : ''} options={[['', t(`Automatisch (DN ${s.dn})`, `Automatic (DN ${s.dn})`)], ...PIPE_SIZES[project.design.rules.material].map((p) => [String(p.dn), `DN ${p.dn} (${p.od} × ${p.wall})`] as const)]} onChange={(v) => change(setOverride(project.design, id, { dn: v ? Number(v) : undefined }))} />
+      <Row label={t('Massenstrom', 'Mass flow')}>{fmt(lang, s.mass, 0)} kg/h</Row>
+      <Row label={t('Volumenstrom', 'Volume flow')}>{fmt(lang, s.volume, 3)} m³/h</Row>
+      <Row label={t('Temperatur', 'Temperature')}>{fmt(lang, s.t)} °C</Row>
+      <Row label={t('Geschwindigkeit', 'Velocity')}>{fmt(lang, s.v, 2)} m/s</Row>
+      <Row label={t('Reynolds-Zahl', 'Reynolds number')}>{fmt(lang, s.re, 0)}</Row>
+      <Row label={t('Rohrreibung', 'Friction')}>{fmt(lang, s.gradient, 0)} Pa/m <Badge q="calculated" /></Row>
+      <Row label={t('Länge', 'Length')}>{fmt(lang, s.length, 2)} m</Row>
+      <Row label={t('Bögen', 'Elbows')}>{s.elbows}</Row>
+      <Row label={t('Druckverlust', 'Pressure loss')}>{fmt(lang, s.dp, 2)} kPa <Badge q={s.quality} /></Row>
+    </section></div>
+  );
+}
+
+function CompProps({ id }: { id: string }) {
+  const { sol, lang, t, change, project, select } = useApp();
+  const k = lang === 'de' ? 0 : 1;
+  const c = sol.net.components.get(id)!;
+  const r = sol.hyd.comps.get(id);
+  const o = project.design.overrides[id];
+  const pump = sol.hyd.pumps.get(id);
+  const body = sol.geo.bodies.find((b) => b.comp === id);
+  const set = (p: Parameters<typeof setOverride>[2]) => change(setOverride(project.design, id, p));
+  const canResist = !['generator', 'consumer', 'separator', 'headerS', 'headerR', 'tee', 'pump', 'balancing'].includes(c.kind);
+  const consumer = sol.hyd.consumers.get(id);
+  return (
+    <div className="scroll">
+      <section>
+        <h2>{nameOf(sol, id, lang)}</h2>
+        <p className="muted">{KIND[c.kind][k]}</p>
+        <Issues ids={[id]} />
+        {pump && <>
+          <Row label={t('Förderstrom', 'Flow')}>{fmt(lang, pump.volume, 2)} m³/h</Row>
+          <Row label={t('Förderhöhe', 'Head')}>{pump.dp.quality === 'missing' ? '> ' : ''}{fmt(lang, pump.headM, 2)} m <Badge q={pump.dp.quality} /></Row>
+          <Row label={t('Druckverlust', 'Pressure loss')}>{pump.dp.quality === 'missing' ? '> ' : ''}{fmt(lang, pump.dp.value)} kPa</Row>
+          {pump.critical && <Row label={t('Ungünstigster Verbraucher', 'Critical consumer')}><button className="link" onClick={() => select(pump.critical)}>{nameOf(sol, pump.critical, lang)}</button></Row>}
+          {pump.missing.length > 0 && <div className="note warning"><b>{t('Förderhöhe unvollständig', 'Head incomplete')}</b>{t('Es fehlen Druckverluste von: ', 'Pressure losses are missing for: ')}{pump.missing.map((m, i) => <span key={m}>{i > 0 && ', '}<button className="link" onClick={() => select(m)}>{nameOf(sol, m, lang)}</button></span>)}</div>}
+          {o?.product?.curve && <PumpCurve curve={o.product.curve} duty={[pump.volume, pump.headM]} op={pump.operating} />}
+        </>}
+        {!pump && r && <>
+          <Row label="DN">{c.kind.startsWith('header') ? sol.sizes.header.dn : r.dn}</Row>
+          <Row label={t('Volumenstrom', 'Volume flow')}>{fmt(lang, r.volume, 2)} m³/h</Row>
+          {r.kvs && <Row label={c.kind === 'balancing' ? t('Erforderlicher kv', 'Required kv') : 'kvs'}>{fmt(lang, r.kvs.value, 2)} m³/h <Badge q={r.kvs.quality} /></Row>}
+          {r.zeta !== null && <Row label="ζ">{fmt(lang, r.zeta, 2)} <Badge q={r.dp.quality} /></Row>}
+          <Row label={t('Druckverlust', 'Pressure loss')}>{fmt(lang, r.dp.value, 2)} kPa <Badge q={r.dp.quality} /></Row>
+          {r.authority !== undefined && <Row label={t('Ventilautorität', 'Valve authority')}>{fmt(lang, r.authority, 2)}</Row>}
+        </>}
+        {consumer && <>
+          <Row label={t('Druckverlust des Kreises', 'Loop pressure loss')}>{consumer.loop.quality === 'missing' ? '> ' : ''}{fmt(lang, consumer.loop.value)} kPa</Row>
+          <Row label={t('Überschuss', 'Excess')}>{fmt(lang, consumer.excess)} kPa</Row>
+        </>}
+        {c.kind === 'separator' && project.design.plant.decoupling === 'separator' && <Row label={t('Erforderlicher Durchmesser', 'Required diameter')}>{fmt(lang, sol.sizes.separatorD * 1000, 0)} mm <Badge q="estimate" /></Row>}
+        {body && <Row label={t('Abmessungen', 'Dimensions')}>{{ catalogue: t('aus Katalog', 'from catalogue'), standard: t('nach Norm', 'per standard'), placeholder: t('Platzhalter', 'placeholder') }[body.basis]}</Row>}
+      </section>
+      {canResist && <section>
+        <h3>{t('Eigene Werte', 'Own values')}</h3>
+        <div className="grid2">
+          <Num label="kvs" unit="m³/h" nullable min={0.01} value={o?.kvs ?? null} placeholder={t('auto', 'auto')} onChange={(v) => set({ kvs: v ?? undefined })} />
+          <Num label="ζ" nullable max={500} value={o?.zeta ?? null} placeholder={t('auto', 'auto')} onChange={(v) => set({ zeta: v ?? undefined })} />
+        </div>
+      </section>}
+      {o?.product && <section>
+        <h3>{t('Produkt', 'Product')}</h3>
+        <Row label={t('Hersteller', 'Manufacturer')}>{o.product.manufacturer}</Row>
+        <Row label={t('Bezeichnung', 'Name')}>{o.product.name}</Row>
+        {o.product.articleNo && <Row label={t('Artikelnummer', 'Article number')}>{o.product.articleNo}</Row>}
+        {(Object.keys(o.product.props) as PropKey[]).map((p) => <Row key={p} label={PROP[p][k]}>{fmt(lang, o.product!.props[p]!.value, Number.isInteger(o.product!.props[p]!.value) ? 0 : 2)} {PROP[p][2]}</Row>)}
+        <Row label="Status">{o.product.source.status || '–'} <i className={`dot qa-${o.product.source.qa.toLowerCase()}`} title={`QA ${o.product.source.qa}`} /></Row>
+        <p className="muted src">{o.product.source.database}, {t('Produkt', 'product')} {o.product.source.productId}<br />{t('Blatt', 'Part')} {o.product.part}, {o.product.source.file}<br />{t('Datenstand', 'Data date')} {o.product.source.dataDate}</p>
+        <button onClick={() => set({ product: undefined })}>{t('Zuordnung lösen', 'Unassign')}</button>
+      </section>}
+      {c.chainItem && <section>
+        <Text label={t('Bezeichnung', 'Label')} value={o?.label ?? ''} onChange={(v) => set({ label: v || undefined })} />
+        <Check label={t('Gegen Fließrichtung eingebaut', 'Installed against the flow')} checked={!!o?.reversed} onChange={(v) => set({ reversed: v || undefined })} />
+        <button className="danger" onClick={() => { change(removeItem(project.design, sol.net, id)); select(null); }}>{t('Bauteil entfernen', 'Remove component')}</button>
+      </section>}
+      {c.circuit && <section><button className="link" onClick={() => select(`circuit:${c.circuit}`)}>{t('Heizkreis bearbeiten', 'Edit circuit')}</button></section>}
+    </div>
+  );
+}
+
+function CircuitProps({ id }: { id: string }) {
+  const { project, change, select, sol, lang, t } = useApp();
+  const d = project.design;
+  const c = d.circuits.find((x) => x.id === id);
+  if (!c) return null;
+  const k = lang === 'de' ? 0 : 1;
+  const set = (patch: Partial<CircuitInput>) => change({ ...d, circuits: d.circuits.map((x) => (x.id === id ? { ...x, ...patch } : x)) });
+  const setU = (uidv: string, patch: Partial<ConsumerInput>) => set({ consumers: c.consumers.map((u) => (u.id === uidv ? { ...u, ...patch } : u)) });
+  const at = d.circuits.indexOf(c);
+  const move = (n: number) => { const l = [...d.circuits]; l.splice(at, 1); l.splice(at + n, 0, c); change({ ...d, circuits: l }); };
+  return (
+    <div className="scroll">
+      <section>
+        <h2>{c.name}</h2>
+        <Issues ids={[...sol.net.components.values()].filter((x) => x.circuit === id).map((x) => x.id)} />
+        <Text label={t('Name', 'Name')} value={c.name} onChange={(name) => name.trim() && set({ name })} />
+        <Pick label={t('Verbraucherart', 'Consumer type')} value={c.type} options={(Object.keys(CONSUMER) as CircuitInput['type'][]).map((x) => [x, CONSUMER[x][k]] as const)} onChange={(type) => set({ type })} />
+        <div className="grid2">
+          <Num label={t('Vorlauf', 'Supply')} unit="°C" value={c.supplyT} min={15} max={105} onChange={(v) => set({ supplyT: v! })} />
+          <Num label={t('Rücklauf', 'Return')} unit="°C" value={c.returnT} min={10} max={100} onChange={(v) => set({ returnT: v! })} />
+        </div>
+        <Pick label={t('Rückführung', 'Return layout')} value={c.returnType} options={[['direct', t('Zweirohr, direkt', 'Two-pipe, direct')], ['reverse', t('Tichelmann', 'Reverse return')]]} onChange={(returnType) => set({ returnType })} />
+      </section>
+      <section>
+        <h3>{t('Verbraucher', 'Consumers')} <small>{c.consumers.length}</small></h3>
+        {c.consumers.map((u) => (
+          <details key={u.id} open={c.consumers.length < 3}>
+            <summary>{u.name}<span>{fmt(lang, u.loadKw)} kW{u.dpKpa === null ? ` · ${t('Δp fehlt', 'Δp missing')}` : ''}</span></summary>
+            <Text label={t('Name', 'Name')} value={u.name} onChange={(name) => setU(u.id, { name })} />
+            <div className="grid2">
+              <Num label={t('Leistung', 'Load')} unit="kW" value={u.loadKw} min={0.01} max={10000} onChange={(v) => setU(u.id, { loadKw: v! })} />
+              <Num label={t('Druckverlust', 'Pressure loss')} unit="kPa" nullable placeholder={t('fehlt', 'missing')} value={u.dpKpa} max={500} onChange={(v) => setU(u.id, { dpKpa: v })} />
+              <Num label={t('Hauptleitung', 'Main length')} unit="m" value={u.mainLength} max={2000} onChange={(v) => setU(u.id, { mainLength: v! })} />
+              <Num label={t('Anbindung', 'Branch length')} unit="m" value={u.branchLength} max={2000} onChange={(v) => setU(u.id, { branchLength: v! })} />
+            </div>
+            <Check label={t('Strangregulierventil', 'Balancing valve')} checked={u.balancing} onChange={(balancing) => setU(u.id, { balancing })} />
+            {c.consumers.length > 1 && <button className="link" onClick={() => set({ consumers: c.consumers.filter((x) => x.id !== u.id) })}>{t('Entfernen', 'Remove')}</button>}
+          </details>
+        ))}
+        <button onClick={() => { const last = c.consumers[c.consumers.length - 1]!; set({ consumers: [...c.consumers, { ...last, id: uid('u'), name: `${c.name} ${c.consumers.length + 1}`, balancing: true }] }); }}>+ {t('Verbraucher', 'Consumer')}</button>
+      </section>
+      <section>
+        <div className="addrow">
+          <button disabled={at === 0} onClick={() => move(-1)}>← {t('Position', 'Position')}</button>
+          <button disabled={at === d.circuits.length - 1} onClick={() => move(1)}>{t('Position', 'Position')} →</button>
+          <button className="danger" disabled={d.circuits.length === 1} onClick={() => { change({ ...d, circuits: d.circuits.filter((x) => x.id !== id) }); select(null); }}>{t('Heizkreis löschen', 'Delete circuit')}</button>
+        </div>
+      </section>
+    </div>
+  );
+}

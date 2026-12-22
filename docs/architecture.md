@@ -1,0 +1,74 @@
+# Architecture
+
+## Principle
+
+A project stores only the **design**: inputs, component order and assigned products. Everything else (network, sizes, flows, geometry, losses, findings, bill of materials) is derived from it by pure functions. Schematic, 3D, IFC and lists therefore always describe the same system, and undo or a restored revision is exact.
+
+```
+VDI DMS Kit (.accdb) ──read-only──► products ──copy of one product──► design
+design ► network ► flows ► sizes ► geometry ► hydraulics ► clashes ► checks
+                                   └► schematic, 3D, IFC, DXF, report, lists
+```
+
+| Engine | Code |
+|---|---|
+| Data | `src/products/` (kit reader, field mapping, change comparison), `src/store/` (projects in the browser) |
+| Component | `src/core/model.ts`, `schematic.ts` (symbols), `pipes.ts` (pipe tables) |
+| System | `src/core/network.ts`, `template.ts`, `edit.ts` |
+| Calculation | `src/core/flows.ts`, `sizing.ts`, `hydraulics.ts`, `fluid.ts` |
+| 3D/BIM | `src/core/geometry.ts`, `clash.ts`, `src/io/ifc.ts`, `dxf.ts` |
+| Documentation | `src/core/bom.ts`, `src/io/report.ts` |
+
+`src/core` and `src/io` do not depend on the interface and can move to a server or a plug-in unchanged.
+
+## Product data from MS Access
+
+The kit owns import, product database and maintenance. This application reads the back-end file in a browser worker with `mdb-reader`; nothing is written, uploaded or stored apart from the products assigned to a project.
+
+| Kit table | Use |
+|---|---|
+| `T_Hersteller`, `T_Import`, `T_Produkt` | manufacturer, source file, edition, data date, record version, status, QA |
+| `T_Variante` | orderable size, article number, EAN, geometry index |
+| `T_VDI_Daten` | technical fields by `Satzart`, `Feld_Nr`, name, value, unit; sorted by `Satz_Pos`, otherwise `VDI_Daten_ID`, as in the kit |
+| `T_Geometry`, `T_Geometry_Object` | connection points (970.01) and envelope: installed length, body width, reach of the handle or actuator |
+
+Rules:
+
+- **Mapping by name and unit.** `src/products/map.ts` uses the field names that the kit's own `T_VDI_Felddefinition` supplies. A field with another name or unit is ignored. The VDI code (e.g. `700-F06`) stays with each value.
+- **No replacement values.** `0` counts as "not stated". Unreadable values are counted and shown, not guessed.
+- **Variants without link.** For part 17 and manually entered data the kit does not link fields to `T_Variante`. Each record 700 is then one variant; its article comes from records 800/810, where digits 46 to 50 of the TGA number are the index of record 700.
+- **Component type from the manufacturer's text.** Doubtful products (e.g. differential pressure regulators) get no type and appear only when the type filter is off.
+- **Kit status counts.** Blocked or outdated products and products with QA "RED" raise a finding.
+- **Copies in projects.** An assigned product is copied into the project. A changed database is only reported; you accept each change.
+
+Limits: the whole file is loaded into memory, so large databases need a 64-bit browser with enough memory. Password-protected databases are refused. Saved Access queries are not used.
+
+## Connection logic
+
+Components have named ports (`in`, `out`, `a`, `b`, `mid`); a pipe joins exactly two ports and its direction is the design flow. IDs are built from circuit and component (`c1.s.pump`), so assignments survive any recalculation. A component dropped on a pipe is inserted into the chain at that point. Mixing valve and bypass tee are joined by the bypass automatically; missing bypass, wrong order or reversed direction are findings, not silent repairs.
+
+## Calculation
+
+| Quantity | Method |
+|---|---|
+| Density | Kell |
+| Mixing ratio, decoupler, return temperatures | energy and mass balance |
+| Pipe size | smallest size within friction and velocity limits |
+| Pipe friction | Darcy-Weisbach with Colebrook-White |
+| Valves | kv law with catalogue or entered kvs |
+| Fittings | generic ζ, marked as estimate |
+| Pump head | least favourable loop; shown as ">" while a loss is missing |
+| Balancing | excess pressure per consumer and required kv, direct or reverse return |
+| Valve authority | valve loss against the loss of the variable-flow section |
+| Clashes | distance of insulated cylinders and boxes, hard clash or clearance |
+
+Each number carries its origin: input, catalogue, calculated, estimate or missing.
+
+## Phases
+
+1. **Done:** architecture, kit connection, heating distributor end to end.
+2. Pump curves (needs a table in the kit), actuators and accessories per valve, radiators from part 6 as consumers, detailed product geometry from the kit.
+3. Cooling and glycol, storage tanks, domestic hot water stations, further templates.
+4. Ventilation with parts 5, 7, 16 and 35; sanitary with part 17.
+5. IFC import and building context, multi-user projects, Revit and AutoCAD through the kit's plug-ins.
+6. Electrical and fire protection systems, project approval workflow.

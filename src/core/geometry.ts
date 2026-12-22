@@ -1,0 +1,259 @@
+import type { Component, Design, Network, Pipe } from './model';
+import { indexPipes } from './network';
+import { faceToFace, flangeOd } from './pipes';
+import type { Sizes } from './sizing';
+
+/** Metres. x along the manifold, y from the back wall into the room, z up. */
+export type Vec3 = [number, number, number];
+
+export type Shape =
+  | { type: 'cyl'; a: Vec3; b: Vec3; r: number }
+  | { type: 'box'; min: Vec3; max: Vec3 };
+
+export interface Body {
+  comp: string;
+  shape: Shape;
+  /** Envelope from catalogue or standard dimensions, or only a placeholder. */
+  basis: 'catalogue' | 'standard' | 'placeholder';
+  /** Decorative parts are drawn but not used for clash detection. */
+  detail?: boolean;
+}
+
+export interface Geometry {
+  bodies: Body[];
+  ports: Map<string, Vec3>;
+  routes: Map<string, Vec3[]>;
+  /** Modelled length (m) and number of 90° elbows per pipe. */
+  measured: Map<string, { length: number; elbows: number }>;
+  /** Highest installed point; compared with the room height. */
+  top: number;
+  extent: { x: number; y: number };
+}
+
+const GAP = 0.08; // straight pipe between two components
+const mm = (v: number) => v / 1000;
+export const dist = (a: Vec3, b: Vec3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+
+/** Installed length of an in-line component in m. */
+function inlineLength(c: Component, dn: number, design: Design): { len: number; basis: Body['basis'] } {
+  const cat = design.overrides[c.id]?.product?.props.length;
+  if (cat) return { len: mm(cat.value), basis: 'catalogue' };
+  switch (c.kind) {
+    case 'shutoff': return { len: mm(faceToFace(dn, 14)), basis: 'standard' };
+    case 'strainer': case 'check': case 'mix3': case 'balancing': return { len: mm(faceToFace(dn, 1)), basis: 'standard' };
+    case 'pump': return { len: dn <= 32 ? 0.18 : dn <= 40 ? 0.25 : dn <= 65 ? 0.34 : 0.45, basis: 'placeholder' };
+    case 'flowmeter': return { len: mm(faceToFace(dn, 1)), basis: 'placeholder' };
+    default: return { len: 0.1, basis: 'placeholder' };
+  }
+}
+
+function inlineRadius(c: Component, dn: number, design: Design): number {
+  const w = design.overrides[c.id]?.product?.props.width;
+  if (w) return mm(w.value) / 2;
+  if (c.kind === 'sensor' || c.kind === 'tee' || c.kind === 'bypassTee' || c.kind === 'safety' || c.kind === 'expansion') return mm(flangeOd(dn)) / 3;
+  return (mm(flangeOd(dn)) / 2) * (c.kind === 'pump' ? 1.2 : 1);
+}
+
+/** Geometry engine: places the plant-room equipment and routes every plant-room pipe orthogonally. */
+export function buildGeometry(design: Design, net: Network, sizes: Sizes): Geometry {
+  const { rules, plant, circuits } = design;
+  const bodies: Body[] = [];
+  const ports = new Map<string, Vec3>();
+  const routes = new Map<string, Vec3[]>();
+  const comp = (id: string) => net.components.get(id)!;
+  const dnOf = (id: string) => design.overrides[id]?.product?.props.dn?.value ?? sizes.comps.get(id) ?? 25;
+  const ins = mm(rules.insulationMm);
+  const clear = mm(rules.clearanceMm);
+
+  /** Place in-line components along an axis starting at `start`; dir is the direction of flow. */
+  const stack = (ids: string[], start: Vec3, axis: 0 | 2, dir: 1 | -1, gap = GAP): Vec3 => {
+    let at = [...start] as Vec3;
+    for (const id of ids) {
+      const c = comp(id);
+      const dn = dnOf(id);
+      const { len, basis } = inlineLength(c, dn, design);
+      const a = [...at] as Vec3; a[axis] += dir * gap;
+      const b = [...a] as Vec3; b[axis] += dir * len;
+      placeInline(c, a, b, dn, basis);
+      at = b;
+    }
+    at[axis] += dir * gap;
+    return at;
+  };
+  const placeInline = (c: Component, a: Vec3, b: Vec3, dn: number, basis: Body['basis']) => {
+    const r = inlineRadius(c, dn, design);
+    ports.set(`${c.id}|${c.kind === 'mix3' ? 'a' : 'in'}`, a);
+    ports.set(`${c.id}|out`, b);
+    ports.set(`${c.id}|mid`, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2]);
+    bodies.push({ comp: c.id, shape: { type: 'cyl', a, b, r }, basis });
+    // Handle or actuator: the product envelope reaches further on one side; it is turned towards the room.
+    const reach = mm(design.overrides[c.id]?.product?.props.reach?.value ?? 0);
+    if (reach > r + 0.005) {
+      const at = (k: 0 | 1 | 2) => [Math.min(a[k], b[k]), Math.max(a[k], b[k])] as const;
+      const [x, y, z] = [at(0), at(1), at(2)];
+      const vertical = z[1] - z[0] > x[1] - x[0];
+      bodies.push({ comp: c.id, basis: 'catalogue', shape: { type: 'box', min: [vertical ? x[0] - r : x[0], y[0], vertical ? z[0] : z[0] - r], max: [vertical ? x[1] + r : x[1], y[0] + reach, vertical ? z[1] : z[1] + r] } });
+    }
+  };
+  const inlineTotal = (ids: string[]) => ids.reduce((s, id) => s + inlineLength(comp(id), dnOf(id), design).len + GAP, GAP);
+  const maxFlange = Math.max(...[...sizes.comps.entries()].filter(([id]) => circuits.some((c) => id.startsWith(`${c.id}.`))).map(([, dn]) => mm(flangeOd(dn))), 0.1);
+
+  // --- Generator and decoupler ---
+  const genSize: Vec3 = [
+    mm(design.overrides.gen?.product?.props.length?.value ?? 1100),
+    mm(design.overrides.gen?.product?.props.width?.value ?? 800),
+    mm(design.overrides.gen?.product?.props.height?.value ?? 1600),
+  ];
+  const genBasis: Body['basis'] = design.overrides.gen?.product?.props.height ? 'catalogue' : 'placeholder';
+  const rowY = Math.max(0.55, genSize[1] / 2 + 0.1);
+  const sepIsBuffer = plant.decoupling === 'buffer';
+  const sepD = sepIsBuffer ? ((plant.bufferLitres / 1000) * 4 / (Math.PI * 2.2)) ** (1 / 3) : Math.max(sizes.separatorD, 0.12);
+  const sepH = sepIsBuffer ? sepD * 2.2 : Math.max(1.2, sepD * 5);
+  const sepBase = sepIsBuffer ? 0.1 : 0.25;
+  const zHigh = Math.min(sepBase + sepH * 0.88, genSize[2] - 0.15);
+  const zLow = sepBase + sepH * 0.12;
+  const plantIds = (side: 's' | 'r') => (side === 's' ? plant.supply : plant.ret).map((x) => `plant.${side}.${x.id}`);
+  const genX = 0.3;
+  const runLen = Math.max(inlineTotal(plantIds('s')), inlineTotal(plantIds('r'))) + 0.2;
+  const sepX = genX + genSize[0] + runLen + sepD / 2;
+  bodies.push({ comp: 'gen', shape: { type: 'box', min: [genX, rowY - genSize[1] / 2, 0.05], max: [genX + genSize[0], rowY + genSize[1] / 2, 0.05 + genSize[2]] }, basis: genBasis });
+  bodies.push({ comp: 'sep', shape: { type: 'cyl', a: [sepX, rowY, sepBase], b: [sepX, rowY, sepBase + sepH], r: sepD / 2 }, basis: 'placeholder' });
+  ports.set('gen|out', [genX + genSize[0], rowY, zHigh]);
+  ports.set('gen|in', [genX + genSize[0], rowY, zLow]);
+  ports.set('sep|pIn', [sepX - sepD / 2, rowY, zHigh]);
+  ports.set('sep|pOut', [sepX - sepD / 2, rowY, zLow]);
+  ports.set('sep|sOut', [sepX + sepD / 2, rowY, zHigh]);
+  ports.set('sep|sIn', [sepX + sepD / 2, rowY, zLow]);
+  stack(plantIds('s'), ports.get('gen|out')!, 0, 1);
+  stack(plantIds('r'), ports.get('sep|pOut')!, 0, -1);
+
+  // --- Headers: supply behind, return in front and lower ---
+  const hR = mm(sizes.header.od) / 2;
+  const planeGap = Math.max(maxFlange * 1.2 + 2 * ins, 2 * (hR + ins)) + clear + 0.05;
+  const ySup = rowY;
+  const yRet = rowY + planeGap;
+  const zSup = 0.95;
+  const zRet = zSup - Math.max(0.3, 2 * (hR + ins) + clear);
+  const pitch = Math.max(0.45, 2 * (maxFlange * 1.1 + clear) + 0.04);
+  const headX = sepX + sepD / 2 + 0.75;
+  const headLen = circuits.length * pitch + 0.1;
+  bodies.push({ comp: 'hs', shape: { type: 'cyl', a: [headX, ySup, zSup], b: [headX + headLen, ySup, zSup], r: hR }, basis: 'standard' });
+  bodies.push({ comp: 'hr', shape: { type: 'cyl', a: [headX, yRet, zRet], b: [headX + headLen, yRet, zRet], r: hR }, basis: 'standard' });
+  ports.set('hs|in', [headX, ySup, zSup]);
+  ports.set('hr|out', [headX, yRet, zRet]);
+  routes.set('sep.sOut>hs.in', clean([ports.get('sep|sOut')!, [headX - 0.22, ySup, zHigh], [headX - 0.22, ySup, zSup], ports.get('hs|in')!]));
+  routes.set('hr.out>sep.sIn', clean([ports.get('hr|out')!, [headX - 0.42, yRet, zRet], [headX - 0.42, yRet, zLow], [headX - 0.42, ySup, zLow], ports.get('sep|sIn')!]));
+
+  // --- Branches ---
+  const tops: number[] = [];
+  const exits: { cid: string; xs: number; xr: number; s: Vec3; r: Vec3 }[] = [];
+  circuits.forEach((c, i) => {
+    const xs = headX + 0.12 + pitch * (i + 0.25) - 0.05;
+    const xr = xs + pitch / 2;
+    ports.set(`hs|o${i}`, [xs, ySup, zSup + hR]);
+    ports.set(`hr|i${i}`, [xr, yRet, zRet + hR]);
+    const sIds = c.supply.map((x) => `${c.id}.s.${x.id}`);
+    const topS = stack(sIds, [xs, ySup, zSup + hR + 0.04], 2, 1);
+
+    // Return is stacked upwards against the flow, so that the bypass tee can meet the valve level.
+    const rItems = [...c.ret].reverse();
+    let z = zRet + hR + 0.04;
+    const valve = c.supply.find((x) => x.kind === 'mix3');
+    const valveZ = valve ? ports.get(`${c.id}.s.${valve.id}|mid`)![2] : 0;
+    for (const it of rItems) {
+      const id = `${c.id}.r.${it.id}`;
+      const dn = dnOf(id);
+      const { len, basis } = inlineLength(comp(id), dn, design);
+      z += GAP;
+      if (it.kind === 'bypassTee' && valve) z = Math.max(z, valveZ - len / 2);
+      placeInline(comp(id), [xr, yRet, z + len], [xr, yRet, z], dn, basis);
+      z += len;
+    }
+    if (valve && c.ret.some((x) => x.kind === 'bypassTee')) {
+      const teeId = `${c.id}.r.${c.ret.find((x) => x.kind === 'bypassTee')!.id}`;
+      const v = ports.get(`${c.id}.s.${valve.id}|mid`)!;
+      const t = ports.get(`${teeId}|mid`)!;
+      ports.set(`${teeId}|byp`, t);
+      ports.set(`${c.id}.s.${valve.id}|b`, v);
+      routes.set(`${teeId}.byp>${c.id}.s.${valve.id}.b`, clean([t, [xr, ySup, t[2]], [xr, ySup, v[2]], v]));
+    }
+    tops.push(topS[2], z + GAP);
+    exits.push({ cid: c.id, xs, xr, s: topS, r: [xr, yRet, z + GAP] });
+  });
+
+  // All branches leave through the back wall on two levels.
+  const maxBranchOd = Math.max(...[...net.pipes.values()].filter((p) => p.circuit).map((p) => mm(sizes.pipes.get(p.id)!.size.od)), 0.03);
+  const zExit = Math.max(...tops) + maxBranchOd / 2 + 0.1;
+  const { into, outOf } = indexPipes(net);
+  for (const e of exits) {
+    const c = circuits.find((x) => x.id === e.cid)!;
+    const last = c.supply.length ? `${c.id}.s.${c.supply[c.supply.length - 1]!.id}|out` : `hs|o${circuits.indexOf(c)}`;
+    const first = c.ret.length ? `${c.id}.r.${c.ret[0]!.id}|in` : `hr|i${circuits.indexOf(c)}`;
+    const ps = outOf.get(last);
+    const pr = into.get(first);
+    if (ps) routes.set(ps.id, clean([ports.get(last)!, [e.xs, ySup, zExit], [e.xs, 0, zExit]]));
+    if (pr) routes.set(pr.id, clean([[e.xr, 0, zExit], [e.xr, yRet, zExit], ports.get(first)!]));
+  }
+
+  // Remaining plant-room pipes are straight connections between placed ports.
+  for (const p of net.pipes.values()) {
+    if (routes.has(p.id)) continue;
+    const a = ports.get(`${p.from.c}|${p.from.p}`);
+    const b = ports.get(`${p.to.c}|${p.to.p}`);
+    if (a && b) routes.set(p.id, clean([a, b]));
+  }
+
+  const measured: Geometry['measured'] = new Map();
+  for (const [id, r] of routes) {
+    let length = 0;
+    for (let i = 1; i < r.length; i++) length += dist(r[i - 1]!, r[i]!);
+    measured.set(id, { length, elbows: Math.max(0, r.length - 2) });
+  }
+  addDetails(net, ports, bodies);
+  return {
+    bodies, ports, routes, measured,
+    top: zExit + maxBranchOd / 2 + ins,
+    extent: { x: headX + headLen, y: Math.max(yRet + maxFlange, rowY + genSize[1] / 2) },
+  };
+}
+
+/** Drop duplicate and collinear points. */
+export function clean(pts: Vec3[]): Vec3[] {
+  const out: Vec3[] = [];
+  for (const p of pts) {
+    if (out.length && dist(out[out.length - 1]!, p) < 1e-4) continue;
+    const n = out.length;
+    if (n >= 2) {
+      const [a, b] = [out[n - 2]!, out[n - 1]!];
+      if (Math.abs(dist(a, b) + dist(b, p) - dist(a, p)) < 1e-6) out.pop();
+    }
+    out.push(p);
+  }
+  return out;
+}
+
+/** Recognisable but non-binding shapes: motors, handles, vessels. */
+function addDetails(net: Network, ports: Map<string, Vec3>, bodies: Body[]) {
+  for (const c of net.components.values()) {
+    const m = ports.get(`${c.id}|mid`);
+    const body = bodies.find((b) => b.comp === c.id && !b.detail);
+    if (!m || !body || body.shape.type !== 'cyl' || bodies.some((b) => b.comp === c.id && b.shape.type === 'box')) continue;
+    const r = body.shape.r;
+    const add = (dy: number, dz: number, rad: number) => bodies.push({
+      comp: c.id, basis: 'placeholder', detail: true, shape: { type: 'cyl', a: m, b: [m[0], m[1] + dy, m[2] + dz], r: rad },
+    });
+    if (c.kind === 'pump') add(r + 0.12, 0, r * 0.7);
+    if (c.kind === 'mix3') add(r + 0.1, 0, r * 0.45);
+    if (c.kind === 'shutoff') add(r + 0.07, 0, 0.012);
+    if (c.kind === 'balancing') add(r + 0.08, 0, 0.025);
+    if (c.kind === 'safety') add(0, 0.2, 0.025);
+    if (c.kind === 'sensor') add(0.12, 0, 0.012);
+    if (c.kind === 'strainer') add(r + 0.05, -0.05, r * 0.4);
+    if (c.kind === 'expansion') {
+      add(0.45, 0, 0.012);
+      bodies.push({ comp: c.id, basis: 'placeholder', detail: true, shape: { type: 'cyl', a: [m[0], m[1] + 0.6, 0.12], b: [m[0], m[1] + 0.6, 0.72], r: 0.2 } });
+    }
+  }
+}
+
+export const isPlantPipe = (p: Pipe): boolean => p.length === null;

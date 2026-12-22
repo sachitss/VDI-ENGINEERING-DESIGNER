@@ -1,0 +1,167 @@
+import { useMemo, useState } from 'react';
+import { INSERTABLE } from '../core/edit';
+import type { Kind } from '../core/model';
+import { symbol } from '../core/schematic';
+import { circuitTemplate, uid } from '../core/template';
+import { CONSUMER, fmt, KIND } from '../i18n';
+import { snapshotOf } from '../products/kit';
+import { PARTS } from '../products/registry';
+import type { DbProduct } from '../products/types';
+import { useApp } from './context';
+import { Num, Pick } from './fields';
+import { dragKind } from './Schematic';
+
+const Icon = ({ kind }: { kind: Kind }) => (
+  <svg viewBox="-24 -26 48 48" width="34" height="34" aria-hidden>{symbol(kind).map((p, i) => p.t === 'poly' ? (p.close ? <polygon key={i} points={p.pts.join(' ')} className="sym-fill" /> : <polyline key={i} points={p.pts.join(' ')} className="sym-line" />) : p.t === 'circle' ? <circle key={i} cx={p.c[0]} cy={p.c[1]} r={p.r} className="sym-fill" /> : <text key={i} x={p.at[0]} y={p.at[1]} fontSize={p.size} textAnchor="middle" dominantBaseline="central" className="sym-text">{p.text}</text>)}</svg>
+);
+
+export function LeftPanel({ onOpen }: { onOpen: () => void }) {
+  const { t } = useApp();
+  const [tab, setTab] = useState<'system' | 'parts' | 'products'>('system');
+  return (
+    <aside className="left">
+      <nav className="tabs" role="tablist">
+        {([['system', t('Anlage', 'System')], ['parts', t('Bauteile', 'Components')], ['products', t('Produkte', 'Products')]] as const).map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>)}
+      </nav>
+      <div className="scroll">{tab === 'system' ? <SystemTab /> : tab === 'parts' ? <PartsTab /> : <ProductsTab onOpen={onOpen} />}</div>
+    </aside>
+  );
+}
+
+function SystemTab() {
+  const { project, sol, change, lang, t, select, selected } = useApp();
+  const d = project.design;
+  const k = lang === 'de' ? 0 : 1;
+  const plant = (patch: Partial<typeof d.plant>) => change({ ...d, plant: { ...d.plant, ...patch } });
+  return (
+    <>
+      <section>
+        <h3>{t('Erzeugung', 'Generation')}</h3>
+        <Pick label={t('Erzeuger', 'Generator')} value={d.plant.generatorType} options={[['heatpump', t('Wärmepumpe', 'Heat pump')], ['boiler', t('Heizkessel', 'Boiler')], ['districtHx', t('Fernwärmeübergabe', 'District heating')]]}
+          onChange={(v) => plant({ generatorType: v, generatorName: { heatpump: t('Wärmepumpe', 'Heat pump'), boiler: t('Heizkessel', 'Boiler'), districtHx: t('Fernwärmeübergabe', 'District heating') }[v] })} />
+        <div className="grid2">
+          <Num label={t('Leistung', 'Output')} unit="kW" value={d.plant.generatorKw} min={0.1} max={50000} onChange={(v) => plant({ generatorKw: v! })} />
+          <Num label={t('Vorlauf', 'Supply')} unit="°C" value={d.plant.generatorSupplyT} min={20} max={105} onChange={(v) => plant({ generatorSupplyT: v! })} />
+          <Num label={t('Spreizung', 'Spread')} unit="K" value={d.plant.generatorSpread} min={1} max={60} onChange={(v) => plant({ generatorSpread: v! })} />
+          <Num label={t('Druckverlust', 'Pressure loss')} unit="kPa" nullable placeholder={t('fehlt', 'missing')} value={d.plant.generatorDpKpa} max={500} onChange={(v) => plant({ generatorDpKpa: v })} />
+        </div>
+        <Pick label={t('Entkopplung', 'Decoupling')} value={d.plant.decoupling} options={[['separator', t('Hydraulische Weiche', 'Hydraulic separator')], ['buffer', t('Pufferspeicher', 'Buffer tank')]]} onChange={(v) => plant({ decoupling: v })} />
+        {d.plant.decoupling === 'buffer' && <Num label={t('Speicherinhalt', 'Tank volume')} unit="l" value={d.plant.bufferLitres} min={50} max={20000} onChange={(v) => plant({ bufferLitres: v! })} />}
+      </section>
+      <section>
+        <h3>{t('Heizkreise', 'Circuits')} <small>{fmt(lang, sol.flows.totalKw, 0)} kW</small></h3>
+        <ul className="tree">
+          {d.circuits.map((c) => (
+            <li key={c.id}>
+              <button className={selected === `circuit:${c.id}` ? 'on' : ''} onClick={() => select(`circuit:${c.id}`)}><b>{c.name}</b><span>{CONSUMER[c.type][k]} · {fmt(lang, c.consumers.reduce((a, u) => a + u.loadKw, 0), 0)} kW · {c.supplyT}/{c.returnT} °C</span></button>
+            </li>
+          ))}
+        </ul>
+        <div className="addrow">{(Object.keys(CONSUMER) as (keyof typeof CONSUMER)[]).map((type) => (
+          <button key={type} onClick={() => { const c = circuitTemplate(type, CONSUMER[type][k], [15]); change({ ...d, circuits: [...d.circuits, c] }); select(`circuit:${c.id}`); }}>+ {CONSUMER[type][k]}</button>
+        ))}</div>
+      </section>
+      <section>
+        <h3>{t('Auslegung', 'Sizing rules')}</h3>
+        <Pick label={t('Rohr', 'Pipe')} value={d.rules.material} options={[['steel', t('Stahl EN 10255 / 10220', 'Steel EN 10255 / 10220')], ['copper', t('Kupfer EN 1057', 'Copper EN 1057')]]} onChange={(material) => change({ ...d, rules: { ...d.rules, material } })} />
+        <div className="grid2">
+          <Num label={t('Rohrreibung max.', 'Max. friction')} unit="Pa/m" value={d.rules.maxGradient} min={20} max={500} onChange={(v) => change({ ...d, rules: { ...d.rules, maxGradient: v! } })} />
+          <Num label={t('Geschwindigkeit', 'Velocity')} unit="m/s" value={d.rules.maxVelocity} min={0.2} max={4} onChange={(v) => change({ ...d, rules: { ...d.rules, maxVelocity: v! } })} />
+          <Num label={t('Dämmung', 'Insulation')} unit="mm" value={d.rules.insulationMm} max={200} onChange={(v) => change({ ...d, rules: { ...d.rules, insulationMm: v! } })} />
+          <Num label={t('Mindestabstand', 'Clearance')} unit="mm" value={d.rules.clearanceMm} max={500} onChange={(v) => change({ ...d, rules: { ...d.rules, clearanceMm: v! } })} />
+        </div>
+      </section>
+      <section>
+        <h3>{t('Raum', 'Room')}</h3>
+        <div className="grid3">
+          {(['length', 'width', 'height'] as const).map((key) => <Num key={key} label={{ length: t('Länge', 'Length'), width: t('Tiefe', 'Depth'), height: t('Höhe', 'Height') }[key]} unit="m" value={d.room[key]} min={1} max={100} onChange={(v) => change({ ...d, room: { ...d.room, [key]: v! } })} />)}
+        </div>
+        {d.room.beams.map((b, i) => (
+          <div className="beam" key={b.id}>
+            <div className="grid3">{(['x', 'width', 'drop'] as const).map((key) => <Num key={key} label={{ x: t('Unterzug x', 'Beam x'), width: t('Breite', 'Width'), drop: t('Höhe', 'Depth') }[key]} unit="m" value={b[key]} max={100} onChange={(v) => { const beams = structuredClone(d.room.beams); beams[i]![key] = v!; change({ ...d, room: { ...d.room, beams } }); }} />)}</div>
+            <button className="link" onClick={() => change({ ...d, room: { ...d.room, beams: d.room.beams.filter((x) => x.id !== b.id) } })}>{t('Unterzug entfernen', 'Remove beam')}</button>
+          </div>
+        ))}
+        <button onClick={() => change({ ...d, room: { ...d.room, beams: [...d.room.beams, { id: uid('b'), x: Math.round(sol.geo.extent.x * 7) / 10, width: 0.3, drop: 0.4 }] } })}>+ {t('Unterzug', 'Beam')}</button>
+      </section>
+    </>
+  );
+}
+
+function PartsTab() {
+  const { armed, arm, lang, t } = useApp();
+  const k = lang === 'de' ? 0 : 1;
+  return (
+    <section>
+      <p className="muted">{t('Bauteil auf eine Leitung im Schema ziehen, oder anklicken und dann die Leitung wählen.', 'Drag a component onto a pipe in the schematic, or click it and then pick the pipe.')}</p>
+      <div className="palette">
+        {INSERTABLE.map((kind) => (
+          <button key={kind} draggable aria-pressed={armed === kind} onDragStart={(e) => dragKind(e, kind, arm)} onDragEnd={() => arm(null)} onClick={() => arm(armed === kind ? null : kind)}><Icon kind={kind} />{KIND[kind][k]}</button>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+const LIMIT = 100;
+
+function ProductsTab({ onOpen }: { onOpen: () => void }) {
+  const { products: db, sol, selected, lang, t, change, project } = useApp();
+  const [q, setQ] = useState('');
+  const [maker, setMaker] = useState('');
+  const [part, setPart] = useState('');
+  const [dn, setDn] = useState('');
+  const [fit, setFit] = useState(true);
+  const comp = selected ? sol.net.components.get(selected) : undefined;
+  const all = useMemo(() => db?.products ?? [], [db]);
+  const makers = useMemo(() => [...new Set(all.map((p) => p.manufacturer))].sort(), [all]);
+  const parts = useMemo(() => [...new Set(all.map((p) => p.part))].sort((a, b) => a - b), [all]);
+  const dns = useMemo(() => [...new Set(all.map((p) => p.props.dn?.value).filter((x): x is number => !!x))].sort((a, b) => a - b), [all]);
+  const found = useMemo(() => {
+    const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+    const list = all.filter((p) => (!maker || p.manufacturer === maker) && (!part || p.part === Number(part)) && (!dn || p.props.dn?.value === Number(dn)) && (!fit || !comp || p.kinds.includes(comp.kind)) && words.every((w) => p.haystack.includes(w)));
+    // With a component selected, sizes closest to its pipe come first.
+    const pipe = comp && sol.sizes.comps.get(comp.id);
+    const off = (p: DbProduct) => Math.abs((p.props.dn?.value ?? 1e4) - (pipe ?? 0));
+    return pipe ? list.sort((a, b) => off(a) - off(b)) : list;
+  }, [all, q, maker, part, dn, fit, comp, sol]);
+  const assign = (p: DbProduct) => {
+    const d = structuredClone(project.design);
+    d.overrides[comp!.id] = { ...d.overrides[comp!.id], product: snapshotOf(p) };
+    change(d);
+  };
+  const any = ['', t('Alle', 'All')] as const;
+  return (
+    <>
+      <section>
+        <div className="addrow"><button className={db ? '' : 'primary'} onClick={onOpen}>{db ? t('Andere Datenbank öffnen', 'Open another database') : t('Produktdatenbank öffnen', 'Open product database')}</button></div>
+        {db ? <details><summary>{db.file}<span>{db.products.length.toLocaleString(lang)} {t('Varianten', 'variants')}</span></summary>
+          <ul className="plain">{db.imports.map((i, k) => <li key={k}><i className={`dot qa-${i.qa.toLowerCase()}`} title={`QA ${i.qa || '–'}`} /> {i.file}, {t('Blatt', 'Part')} {i.part}, {t('Datenstand', 'data date')} {i.dataDate}. {i.status}</li>)}</ul>
+          {db.skipped.map((s) => <p className="muted" key={s.reason}>{s.reason}: {t(`${s.n} unlesbare Werte nicht übernommen`, `${s.n} unreadable values not used`)}</p>)}
+        </details>
+          : <p className="muted">{t('Access-Datenbank des VDI DMS Kit wählen: VDI_Backend.accdb oder eine Projektdatenbank. Sie wird nur gelesen und bleibt auf diesem Rechner. Import und Pflege der Kataloge bleiben im Kit.', 'Choose the Access database of the VDI DMS Kit: VDI_Backend.accdb or a project database. It is only read and stays on this computer. Importing and maintaining catalogues stays in the kit.')}</p>}
+      </section>
+      {db && (
+        <section>
+          <input className="search" type="search" placeholder={t('Produkt, Artikelnummer, EAN, Baureihe', 'Product, article number, EAN, range')} value={q} onChange={(e) => setQ(e.target.value)} aria-label={t('Produktsuche', 'Product search')} />
+          <div className="grid2">
+            {makers.length > 1 && <Pick label={t('Hersteller', 'Manufacturer')} value={maker} options={[any, ...makers.map((m) => [m, m] as const)]} onChange={setMaker} />}
+            {parts.length > 1 && <Pick label={t('Blatt', 'Part')} value={part} options={[any, ...parts.map((p) => [String(p), `${p} ${PARTS[p]?.[lang === 'de' ? 0 : 1] ?? ''}`] as const)]} onChange={setPart} />}
+            <Pick label="DN" value={dn} options={[any, ...dns.map((x) => [String(x), String(x)] as const)]} onChange={setDn} />
+          </div>
+          {comp && <label className="check"><input type="checkbox" checked={fit} onChange={(e) => setFit(e.target.checked)} /> {t('Nur', 'Only')} {KIND[comp.kind][lang === 'de' ? 0 : 1]}</label>}
+          <p className="muted">{found.length.toLocaleString(lang)} {t('Treffer', 'results')}{found.length > LIMIT ? t(`, die ersten ${LIMIT} werden gezeigt`, `, showing the first ${LIMIT}`) : ''}. {!comp && t('Bauteil im Schema wählen, um ein Produkt zuzuordnen.', 'Select a component in the schematic to assign a product.')}</p>
+          <ul className="products">
+            {found.slice(0, LIMIT).map((p) => (
+              <li key={`${p.source.productId}-${p.source.variant}-${p.key}`}>
+                <div><b>{p.name}</b><span>{p.manufacturer}{p.articleNo && ` · ${p.articleNo}`}</span>
+                  <span className="chips"><i className={`dot qa-${p.source.qa.toLowerCase()}`} title={`QA ${p.source.qa || '–'}, ${p.source.status}`} />{p.props.dn && <i>DN {p.props.dn.value}</i>}{p.props.kvs && <i>kvs {fmt(lang, p.props.kvs.value, 2)}</i>}{p.props.pn && <i>PN {p.props.pn.value}</i>}{p.props.length && <i>{fmt(lang, p.props.length.value, 0)} mm</i>}</span></div>
+                {comp && <button onClick={() => assign(p)}>{t('Zuordnen', 'Assign')}</button>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </>
+  );
+}

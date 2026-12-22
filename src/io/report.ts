@@ -1,0 +1,88 @@
+import type { Solution } from '../core/engine';
+import { billOfMaterials } from '../core/bom';
+import type { Project } from '../core/model';
+import { PIPE_STANDARD } from '../core/pipes';
+import { fmt, issueText, KIND, nameOf, QUALITY, type Lang } from '../i18n';
+
+const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+
+/** Table cells; strings are data, numbers are already formatted. */
+type Row = string[];
+export interface Table { title: string; head: string[]; rows: Row[]; numeric: number[] }
+
+export function tables(s: Solution, lang: Lang): { pumps: Table; consumers: Table; sections: Table; valves: Table; bom: Table; issues: Table } {
+  const t = (de: string, en: string) => (lang === 'de' ? de : en);
+  const f = (x: number | null | undefined, d = 1) => fmt(lang, x, d);
+  const q = (k: keyof typeof QUALITY) => QUALITY[k][lang === 'de' ? 0 : 1];
+  const nm = (id: string) => nameOf(s, id, lang);
+  const { hyd, design } = s;
+  const circuit = (id: string | null) => (id ? design.circuits.find((c) => c.id === id)!.name : t('Erzeugerkreis', 'Generator circuit'));
+  return {
+    pumps: {
+      title: t('Pumpenkreise', 'Pump circuits'), numeric: [1, 2, 3],
+      head: [t('Kreis', 'Circuit'), 'V̇ m³/h', 'Δp kPa', 'H m', t('Ungünstigster Verbraucher', 'Critical consumer'), 'Status', t('Produkt', 'Product')],
+      rows: [...hyd.pumps.values()].map((p) => {
+        const gap = p.dp.quality === 'missing' ? '> ' : '';
+        return [circuit(p.circuit), f(p.volume, 2), gap + f(p.dp.value), gap + f(p.headM), p.critical ? nm(p.critical) : '', p.missing.length ? t(`${p.missing.length} Werte fehlen`, `${p.missing.length} values missing`) : q(p.dp.quality), design.overrides[p.id]?.product?.name ?? ''];
+      }),
+    },
+    consumers: {
+      title: t('Hydraulischer Abgleich', 'Hydraulic balancing'), numeric: [2, 3, 4, 5, 6],
+      head: [t('Kreis', 'Circuit'), t('Verbraucher', 'Consumer'), 'ṁ kg/h', t('Δp Kreis kPa', 'Loop Δp kPa'), t('Überschuss kPa', 'Excess kPa'), t('Ventil Δp kPa', 'Valve Δp kPa'), 'kv m³/h', 'Status'],
+      rows: [...hyd.consumers.values()].map((c) => [circuit(c.circuit), nm(c.id), f(c.mass, 0), f(c.loop.value), f(c.excess), f(c.balancingDp), f(c.balancingKv, 2), q(c.loop.quality)]),
+    },
+    valves: {
+      title: t('Regelventile', 'Control valves'), numeric: [1, 2, 3, 4, 5],
+      head: [t('Ventil', 'Valve'), 'DN', 'V̇ m³/h', 'kvs m³/h', 'Δp kPa', t('Autorität', 'Authority'), t('kvs-Herkunft', 'kvs source')],
+      rows: [...hyd.comps.values()].filter((c) => c.authority !== undefined).map((c) => [nm(c.id), String(c.dn), f(c.volume, 2), f(c.kvs?.value, 2), f(c.dp.value), f(c.authority, 2), c.kvs ? q(c.kvs.quality) : '']),
+    },
+    sections: {
+      title: t('Teilstrecken', 'Pipe sections'), numeric: [0, 2, 3, 4, 5, 6, 7, 8, 9],
+      head: ['Nr.', t('Teilstrecke', 'Section'), 'DN', 'ṁ kg/h', '°C', 'l m', 'v m/s', 'R Pa/m', t('Bögen', 'Elbows'), 'Δp kPa', 'Status'],
+      rows: [...hyd.sections.values()].map((x, i) => [String(i + 1), nm(x.id).replace(/ DN \d+$/, ''), String(x.dn), f(x.mass, 0), f(x.t), f(x.length, 2), f(x.v, 2), f(x.gradient, 0), String(x.elbows), f(x.dp, 2), q(x.quality)]),
+    },
+    bom: {
+      title: t('Stückliste', 'Bill of materials'), numeric: [1, 3],
+      head: [t('Position', 'Item'), 'DN', t('Ausführung', 'Specification'), t('Menge', 'Quantity'), t('Einheit', 'Unit'), t('Hersteller', 'Manufacturer'), t('Artikelnummer', 'Article number'), t('Datenquelle', 'Data source')],
+      rows: billOfMaterials(s).map((r) => [KIND[r.kind][lang === 'de' ? 0 : 1], r.dn2 ? `${r.dn}/${r.dn2}` : r.dn ? String(r.dn) : '', r.spec, f(r.qty, r.unit === 'm' ? 1 : 0), r.unit === 'm' ? 'm' : t('St.', 'pcs'), r.manufacturer, r.articleNo, r.source]),
+    },
+    issues: {
+      title: t('Prüfergebnisse', 'Check results'), numeric: [],
+      head: [t('Stufe', 'Severity'), t('Befund', 'Finding'), t('Bauteil', 'Component'), t('Vorschlag', 'Suggestion')],
+      rows: s.issues.map((i) => { const x = issueText(s, i, lang); return [i.severity === 'error' ? t('Fehler', 'Error') : i.severity === 'warning' ? t('Warnung', 'Warning') : 'Info', x.title, nm(i.target), x.fix]; }),
+    },
+  };
+}
+
+/** Excel-friendly CSV: semicolon and UTF-8 BOM for German, comma for English. */
+export function csv(t: Table, lang: Lang): string {
+  const sep = lang === 'de' ? ';' : ',';
+  // A leading =, +, - or @ would be run as a formula by spreadsheet programs.
+  const cell = (v: string) => { const x = /^[=+@\t]|^-(?![\d.,])/.test(v) ? `'${v}` : v; return /["\n;,]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x; };
+  return `\ufeff${[t.head, ...t.rows].map((r) => r.map(cell).join(sep)).join('\r\n')}\r\n`;
+}
+
+export function reportHtml(s: Solution, project: Project, lang: Lang, svg: string, now = new Date()): string {
+  const t = (de: string, en: string) => (lang === 'de' ? de : en);
+  const T = tables(s, lang);
+  const f = (x: number | null | undefined, d = 1) => fmt(lang, x, d);
+  const table = (x: Table) => `<h2>${esc(x.title)}</h2><table><thead><tr>${x.head.map((h, i) => `<th${x.numeric.includes(i) ? ' class=n' : ''}>${esc(h)}</th>`).join('')}</tr></thead><tbody>${x.rows.map((r) => `<tr>${r.map((c, i) => `<td${x.numeric.includes(i) ? ' class=n' : ''}>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+  const { flows, design } = s;
+  const missing = [...s.hyd.comps.values()].filter((c) => c.dp.value === null).length;
+  const facts: [string, string][] = [
+    [t('Gesamtleistung', 'Total load'), `${f(flows.totalKw)} kW`], [t('Erzeugerleistung', 'Generator output'), `${f(design.plant.generatorKw)} kW`],
+    [t('Erzeuger Vorlauf / Rücklauf', 'Generator supply / return'), `${f(design.plant.generatorSupplyT)} / ${f(flows.generatorReturnT)} °C`],
+    [t('Verteiler Vorlauf / Sammler', 'Header supply / return'), `${f(flows.headerSupplyT)} / ${f(flows.headerReturnT)} °C`],
+    [t('Rohrwerkstoff', 'Pipe material'), PIPE_STANDARD[design.rules.material]], [t('Auslegungsgrenzen', 'Sizing limits'), `${design.rules.maxGradient} Pa/m, ${f(design.rules.maxVelocity)} m/s`],
+  ];
+  return `<!doctype html><html lang="${lang}"><meta charset="utf-8"><title>${esc(project.name)}</title><style>
+@page{size:A4 landscape;margin:14mm}body{font:10.5pt/1.45 system-ui,sans-serif;color:#1b2529;margin:24px;max-width:1100px}h1{font-size:19pt;margin:0}h2{font-size:12.5pt;margin:24px 0 6px;break-after:avoid}
+table{border-collapse:collapse;width:100%;font-size:8.8pt}th,td{border-bottom:1px solid #cfd8dc;padding:3px 7px;text-align:left;vertical-align:top}th{border-bottom:1.5px solid #37474f}thead{display:table-header-group}tr{break-inside:avoid}.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.note{border:1px solid #b0bec5;padding:8px 12px;margin:14px 0}svg{max-width:100%;height:auto;max-height:165mm}dl{display:grid;grid-template-columns:max-content 1fr;gap:2px 18px}dt{color:#546e7a}dd{margin:0}</style>
+<h1>${esc(project.name)}</h1><p>${t('Berechnungsbericht Heizungsverteiler', 'Heating distributor calculation report')} · ${now.toLocaleString(lang === 'de' ? 'de-DE' : 'en-GB')} · ${t('Revision', 'Revision')} ${project.revisions.length ? project.revisions[project.revisions.length - 1]!.no : t('Arbeitsstand', 'working copy')}</p>
+<div class="note">${t('Vorläufige Auslegung, nicht geprüft und nicht freigegeben.', 'Preliminary design, not verified or approved.')} ${missing ? t(`${missing} Druckverluste fehlen; betroffene Förderhöhen sind mit „>“ als Mindestwerte gekennzeichnet.`, `${missing} pressure losses are missing; affected pump heads are marked “>” as minimum values.`) : ''} ${t('Einzelwiderstände beruhen auf allgemeinen ζ-Werten.', 'Local losses use generic ζ values.')}</div>
+<dl>${facts.map(([a, b]) => `<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join('')}</dl>
+<h2>${t('Anlagenschema', 'System schematic')}</h2>${svg}
+${table(T.pumps)}${table(T.valves)}${table(T.consumers)}${table(T.issues)}${table(T.sections)}${table(T.bom)}
+<h2>${t('Verfahren', 'Methods')}</h2><p>${t('Rohrreibung: Darcy-Weisbach mit Reibungszahl nach Colebrook-White (laminar 64/Re, Übergang linear zwischen Re 2320 und 4000). Stoffwerte: reines Wasser, Dichte nach Kell, Viskosität nach Vogel, cp = 4,19 kJ/(kg·K). Ventile: Δp = 100 kPa · (V̇/kv)² · ρ/1000. Glykolgemische werden nicht berechnet.', 'Pipe friction: Darcy-Weisbach with the Colebrook-White friction factor (64/Re when laminar, linear transition between Re 2320 and 4000). Fluid: pure water, density after Kell, viscosity after Vogel, cp = 4.19 kJ/(kg·K). Valves: Δp = 100 kPa · (V̇/kv)² · ρ/1000. Glycol mixtures are not calculated.')}</p></html>`;
+}

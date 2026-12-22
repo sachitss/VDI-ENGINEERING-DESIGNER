@@ -1,0 +1,11 @@
+node_modules/
+dist/
+# Manufacturer catalogues are licensed data and must never be committed.
+/catalogues/
+*.vdi
+*.VDI
+*.tga
+*.TGA
+*.accdb
+*.mdb
+*.laccdb
