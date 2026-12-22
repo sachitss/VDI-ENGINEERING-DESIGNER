@@ -38,6 +38,8 @@ export function kindsOf(part: number, name: string, type: string, family: string
   if (/zubehör|erweiterungsstück|accessor/i.test(`${name} ${type} ${family}`)) return [];
   // Self-acting regulators are listed with balancing valves but are calculated differently.
   if (/\bDDR\b|differenzdruck|durchflussregler|\d\s*-\s*\d+\s*kPa|regelkugelhahn/i.test(name)) return [];
+  // Change-over, multi-way and control ball valves are not shut-off valves.
+  if (/umschaltkugelhahn|\b[2-6]-w(eg)?\b.*kugelhahn|kugelhahn.*\b[2-6]-w(eg)?\b|kugelhahn.*\bkvs/i.test(name)) return [];
   if (part === 4) return ['pump'];
   if (part === 3 || part === 22) return ['generator'];
   if (part !== 2 && part !== 17) return [];
