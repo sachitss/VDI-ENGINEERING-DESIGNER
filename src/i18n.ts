@@ -1,7 +1,8 @@
+import { roofOf, type RoofSolid } from './core/roof';
 import type { Issue } from './core/checks';
 import type { DeviceKind, Signal } from './core/controls';
 import type { Solution } from './core/engine';
-import { fullName, type ConsumerType, type Kind, type Quality } from './core/model';
+import { fullName, type ConsumerType, type Kind, type Quality, type RoofType } from './core/model';
 
 export type Lang = 'de' | 'en';
 type Pair = readonly [de: string, en: string];
@@ -35,9 +36,27 @@ export const QUALITY: Record<Quality, Pair> = {
   estimate: ['Schätzung', 'Estimate'], missing: ['Fehlt', 'Missing'],
 };
 
+/** Members of a roof, what is built into it and what lies on it. */
+export const ROOF_PART: Record<RoofSolid['kind'], Pair> = {
+  rafter: ['Sparren', 'Rafter'], hip: ['Gratsparren', 'Hip rafter'], ridge: ['Firstpfette', 'Ridge purlin'], purlin: ['Mittelpfette', 'Purlin'], plate: ['Fußpfette', 'Wall plate'], collar: ['Kehlbalken', 'Collar beam'], post: ['Stiel', 'Post'], trimmer: ['Wechsel', 'Trimmer'],
+  cover: ['Dachdeckung', 'Roof covering'], lining: ['Innenbekleidung', 'Roof lining'], parapet: ['Attika', 'Parapet'], window: ['Dachfenster', 'Roof window'], chimney: ['Schornstein', 'Chimney'], vent: ['Dunstrohr', 'Vent pipe'], pv: ['Photovoltaikmodul', 'Photovoltaic module'], thermal: ['Sonnenkollektor', 'Solar thermal collector'],
+};
+export const ROOF_TYPE: Record<RoofType, Pair> = { flat: ['Flachdach', 'Flat roof'], mono: ['Pultdach', 'Mono-pitch roof'], gable: ['Satteldach', 'Gable roof'], hip: ['Walmdach', 'Hip roof'], halfhip: ['Krüppelwalmdach', 'Half-hip roof'], tent: ['Zeltdach', 'Tent roof'], mansard: ['Mansarddach', 'Mansard roof'] };
+const WIND: Pair[] = [['Nord', 'north'], ['Nordost', 'north-east'], ['Ost', 'east'], ['Südost', 'south-east'], ['Süd', 'south'], ['Südwest', 'south-west'], ['West', 'west'], ['Nordwest', 'north-west']];
+export const windOf = (azimuth: number, lang: Lang): string => WIND[Math.round(azimuth / 45) % 8]![lang === 'de' ? 0 : 1];
+
 /** Display name of a component, pipe or structure ID. */
 export function nameOf(s: Solution, id: string, lang: Lang): string {
   const L = (p: Pair) => p[lang === 'de' ? 0 : 1];
+  if (id === 'roof') return lang === 'de' ? 'Dach' : 'Roof';
+  if (id.startsWith('roof:')) {
+    const [, kind, no] = id.split(':') as [string, RoofSolid['kind'] | 'edge', string];
+    const slope = roofOf(s.design)?.slopes[Number(no) - 1];
+    const name = kind === 'edge' ? (lang === 'de' ? 'Rand der Dachfläche' : 'Edge of the slope') : L(ROOF_PART[kind]);
+    return slope && (kind === 'edge' || kind === 'cover' || kind === 'lining') ? `${name} ${windOf(slope.azimuth, lang)}` : `${name} ${no}`;
+  }
+  const onTop = s.design.building?.roof && [...s.design.building.roof.fittings, ...s.design.building.roof.solar].find((x) => x.id === id);
+  if (onTop) return onTop.name;
   if (id.startsWith('beam:')) return lang === 'de' ? 'Unterzug' : 'Beam';
   const circuit = (cid: string | null) => (cid === null ? (lang === 'de' ? 'Erzeugerkreis' : 'Generator circuit') : s.design.circuits.find((c) => c.id === cid)?.name ?? '');
   if (id.startsWith('circuit:')) return circuit(id.slice(8));
@@ -114,6 +133,13 @@ export const ISSUES: Record<string, Msg> = {
   velocity: (a) => ({ title: [`Geschwindigkeit ${n(a.v)} m/s über ${n(a.max)} m/s`, `Velocity ${n(a.v)} m/s above ${n(a.max)} m/s`], fix: ['Nächstgrößere Nennweite wählen.', 'Choose the next larger pipe size.'] }),
   gradient: (a) => ({ title: [`Rohrreibung ${n(a.r)} Pa/m über ${n(a.max)} Pa/m`, `Friction ${n(a.r)} Pa/m above ${n(a.max)} Pa/m`], fix: ['Nächstgrößere Nennweite wählen.', 'Choose the next larger pipe size.'] }),
   clash: (a) => ({ title: [`Kollision: ${n(a.an)} und ${n(a.bn)}`, `Clash: ${n(a.an)} and ${n(a.bn)}`], fix: ['Bauteil oder Unterzug verschieben.', 'Move the component or the beam.'] }),
+  clashRoof: (a) => ({ title: [`Kollision mit dem Dach: ${n(a.an)} und ${n(a.bn)}`, `Clash with the roof: ${n(a.an)} and ${n(a.bn)}`], fix: ['Bauteil verschieben oder Dach ändern. Für Dachfenster und Schornstein die Sparren auswechseln lassen.', 'Move the component or change the roof. For roof windows and chimneys have the rafters trimmed.'] }),
+  solarOver: (a) => ({ title: [`${n(a.an)} ragt ${n(a.mm)} mm über den Rand der Dachfläche`, `${n(a.an)} reaches ${n(a.mm)} mm beyond the edge of the roof slope`], fix: ['Feld im Dachplan verschieben oder Reihen und Spalten verringern.', 'Move the field in the roof plan or reduce its rows and columns.'] }),
+  solarEdge: (a) => ({ title: [`${n(a.an)}: ${n(a.mm)} mm zu nah am Rand der Dachfläche`, `${n(a.an)}: ${n(a.mm)} mm too close to the edge of the roof slope`], fix: ['Feld verschieben oder den Randabstand des Dachs prüfen.', 'Move the field or review the edge distance of the roof.'] }),
+  roofStatics: () => ({ title: ['Das Dachtragwerk ist nicht statisch berechnet', 'The roof structure has no structural calculation'], fix: ['Querschnitte und Abstände sind eingegebene Werte. Tragfähigkeit, auch mit Solaranlage, Schnee und Wind, durch eine Tragwerksplanung nachweisen lassen.', 'Sections and spacings are entered values. Have a structural engineer verify the load capacity, also with the solar panels, snow and wind.'] }),
+  openingRoof: (a) => ({ title: [`Oberkante liegt ${n(a.cm)} cm über der Dachschräge`, `The top is ${n(a.cm)} cm above the roof slope`], fix: ['Kniestock erhöhen, Öffnung in die Giebelwand setzen oder ein Dachfenster nehmen.', 'Raise the knee wall, put the opening in the gable wall or use a roof window.'] }),
+  solarLoose: () => ({ title: ['Sonnenkollektoren sind nicht an die Anlage angeschlossen', 'Solar thermal collectors are not connected to the system'], fix: ['Sie stehen in Dachplan, 3D, Stückliste und Kollisionsprüfung, aber noch nicht in Hydraulik und Wärmebilanz.', 'They are in the roof plan, 3D, bill of materials and clash test, but not yet in hydraulics or the heat balance.'] }),
+  solarRated: () => ({ title: ['Aperturfläche oder Leistung eines Moduls fehlt', 'Aperture area or power of a module is missing'], fix: ['Wert aus dem Datenblatt beim Solarfeld eintragen.', 'Enter the value from the data sheet at the solar field.'] }),
   clearance: (a) => ({ title: [`Nur ${n(a.mm)} mm Abstand: ${n(a.an)} und ${n(a.bn)}`, `Only ${n(a.mm)} mm clearance: ${n(a.an)} and ${n(a.bn)}`], fix: ['Abstand vergrößern oder Mindestabstand prüfen.', 'Increase the distance or review the minimum clearance.'] }),
   missingUnitDp: () => ({ title: ['Druckverlust der Inneneinheit fehlt', 'Pressure loss of the indoor unit is missing'], fix: ['Wert aus dem Datenblatt unter „Eigene Werte“ eintragen.', 'Enter the data sheet value under “Own values”.'] }),
   roomOverlap: (a) => ({ title: [`Raum ${n(a.name)} überdeckt einen anderen oder ragt aus dem Gebäude`, `Room ${n(a.name)} covers another room or leaves the building`], fix: ['Lage oder Größe ändern.', 'Change its position or size.'] }),

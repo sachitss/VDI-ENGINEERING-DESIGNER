@@ -36,6 +36,7 @@ Products come from the **VDI DMS Kit** (MS Access). The kit imports, stores and 
 14. **Display and orbit**: icons in every 3D view for shaded, shaded with edges, wireframe, facets, outlines and hidden line; orbit turns any view, also the plan, and never moves products.
 15. **Panels**: the left, right and bottom panels and their sections fold; the state is kept in the browser.
 16. **Building** (ribbon): *New house* starts with four storeys. Drag rooms on the floor plan, place doors, windows, radiators, floor heating zones, manifold, tank, riser shaft, outdoor unit and appliances. Pipes find their way by themselves: below the ceiling in the plant storey, in the floor build-up on the others, risers in the shaft. *Add what is missing* adds the usual valves, safety parts, actuators, sensors and controllers and lists them; it never changes what exists.
+    **Roof and solar** (ribbon, since 0.12): flat, mono-pitch, gable, hip, half-hip, tent and mansard roof with rafters, purlins, plates, collars, posts and covering. Photovoltaic fields and solar thermal collectors (own sizes or VDI 3805 part 19), roof windows, chimneys and vents are placed and moved in the roof plan. The clash test also covers the roof: structure and covering against everything else, panels against windows, chimneys and each other, and the distance of panels to the roof edge. It can be switched off.
 17. **Summary**: project overview, points to remember, potential error sources and next steps, all taken from the current design; also part of the report.
 18. **CAD**: floor plans as DXF and SVG, the model as 3D DXF, STL, OBJ and IFC4 with storeys, rooms, walls and field devices. DWG is not written; CAD programs open the DXF and save it as DWG.
 19. **Right mouse button** in the schematic, the floor plan and 3D: assign or replace the product (key T), change the type of a component, level of detail, view direction, visual style, zoom. In 3D a drag with the right button still moves the picture. A type can only be changed while no product is assigned.
@@ -54,7 +55,9 @@ Geometry limits: blocks whose size comes from a manufacturer formula and some tr
 - Components without a product have standard or placeholder dimensions; the clash check says how many.
 - Angle valves and other shapes without two opposite connections get no installed length from the database.
 - Heat demand of a room is area times an entered value, not a heat load calculation to EN 12831. The output of a radiator at the chosen temperature is not checked.
-- Rooms are rectangles; stairs, sloped roofs and curved walls are not modelled. Drinking water, waste water and electrical installation are not planned; cables are a proposal.
+- Roof: timber sizes and spacings are starting values and no structural calculation. One roof covers the whole house; dormers and L-shaped roofs are not modelled.
+- Solar: module sizes are starting values unless a product is assigned. The yield is entered, not calculated. Solar collectors are not connected to the heating circuit yet, and no inverter or cable is planned.
+- Rooms are rectangles; stairs and curved walls are not modelled. Drinking water, waste water and electrical installation are not planned; cables are a proposal.
 - Other disciplines (ventilation, sanitary, cooling, electrical, fire protection) are planned, see [docs/architecture.md](docs/architecture.md).
 
 Do not commit kit databases, VDI 3805 catalogues or guideline texts here; `.gitignore` excludes them.

@@ -3,8 +3,24 @@ import { billOfMaterials } from '../core/bom';
 import { radiatorOutputs } from '../core/radiator';
 import type { Solution } from '../core/engine';
 import type { Project } from '../core/model';
-import { fmt, issueText, type Lang } from '../i18n';
+import { ratingOf, roofOf } from '../core/roof';
+import { fmt, issueText, ROOF_TYPE, type Lang } from '../i18n';
 import type { Table } from './report';
+
+/** Roof and solar fields as lines of the summary. */
+function roofFacts(s: Solution, lang: Lang): [string, string][] {
+  const r = roofOf(s.design);
+  if (!r) return [];
+  const t = (de: string, en: string) => (lang === 'de' ? de : en);
+  const f = (x: number, d = 1) => fmt(lang, x, d);
+  const field = (kind: 'pv' | 'thermal') => { const own = r.solar.filter((x) => x.field.kind === kind); const known = own.map(ratingOf); return { n: own.reduce((a, x) => a + x.count, 0), area: own.reduce((a, x) => a + x.area, 0), sum: known.every((x) => x !== null) ? known.reduce<number>((a, x) => a + x!, 0) : null }; };
+  const [pv, st] = [field('pv'), field('thermal')];
+  return [
+    [t('Dach', 'Roof'), `${ROOF_TYPE[r.roof.type][lang === 'de' ? 0 : 1]}, ${f(r.slopes[0]!.pitch, 0)}°, ${f(r.slopes.reduce((a, x) => a + x.area, 0), 0)} m²`],
+    ...(pv.n ? [[t('Photovoltaik', 'Photovoltaics'), `${pv.n} ${t('Module', 'modules')}, ${pv.sum === null ? '' : `${f(pv.sum, 2)} kWp, `}${f(pv.area)} m²`] as [string, string]] : []),
+    ...(st.n ? [[t('Solarthermie', 'Solar thermal'), `${st.n} ${t('Kollektoren', 'collectors')}, ${f(st.area)} m² ${t('brutto', 'gross')}${st.sum === null ? '' : `, ${f(st.sum)} m² ${t('Apertur', 'aperture')}`}`] as [string, string]] : []),
+  ];
+}
 
 /** Summary of a project. Every number and every note comes from the current design. */
 export interface Overview { facts: [string, string][]; storeys: Table | null; remember: string[]; risks: string[]; next: string[] }
@@ -34,6 +50,7 @@ export function overview(s: Solution, project: Pick<Project, 'revisions'>, lang:
     ...(loop ? [[t('Heizrohr im Boden', 'Floor heating pipe'), `${f(loop, 0)} m`] as [string, string]] : []),
     [t('Regelung', 'Controls'), s.devices.length ? `${s.devices.length} ${t('Feldgeräte', 'field devices')}` : t('nicht geplant', 'not planned')],
     ...(passes.length ? [[t('Durchführungen', 'Penetrations'), `${passes.filter((p) => p.through !== 'floor').length} ${t('Wand', 'wall')}, ${passes.filter((p) => p.through === 'floor').length} ${t('Decke', 'floor')}`] as [string, string]] : []),
+    ...roofFacts(s, lang),
     [t('Kollisionen', 'Clashes'), String(s.clashes.length)],
     [t('Prüfung', 'Checks'), `${count('error')} ${t('Fehler', 'errors')}, ${count('warning')} ${t('Warnungen', 'warnings')}, ${count('info')} ${t('Hinweise', 'notes')}`],
     [t('Stand', 'Status'), last ? `${t('Revision', 'Revision')} ${last.no}${last.approved ? `, ${t('freigegeben', 'approved')}` : ''}` : t('keine Revision gesichert', 'no revision saved')],
@@ -62,6 +79,7 @@ export function overview(s: Solution, project: Pick<Project, 'revisions'>, lang:
   const rated = radiatorOutputs(d);
   if (rated.size) remember.push(t(`Die Leistung von ${rated.size} Heizkörpern ist aus den Herstellerdaten auf die gewählten Temperaturen umgerechnet (Bad 24 °C, Flur und Nebenräume 15 °C, sonst 20 °C).`, `The output of ${rated.size} radiators is converted from the manufacturer’s data to the chosen temperatures (bathrooms 24 °C, halls and side rooms 15 °C, otherwise 20 °C).`));
   if (rads > rated.size) risks.push(t('Die Leistung eines Heizkörpers bei der gewählten Temperatur ist nicht nachgerechnet. Datenblatt prüfen, besonders unter 50 °C Vorlauf.', 'The output of a radiator at the chosen temperature is not verified. Check the data sheet, above all below 50 °C supply.'));
+  if (b?.roof) risks.push(t('Das Dachtragwerk ist ein geometrisches Modell aus eingegebenen Maßen. Statik, Schnee- und Windlasten, Brandabstände und die Befestigung der Solaranlage sind nicht geprüft.', 'The roof structure is a geometric model of entered sizes. Structural design, snow and wind loads, fire distances and the fixing of the solar panels are not verified.'));
   if (b) risks.push(t('Wände und Decken sind vereinfacht. Tragwerk, Unterzüge und Treppen vor den Kernbohrungen mit den Bauplänen vergleichen.', 'Walls and slabs are simplified. Compare structure, beams and stairs with the building drawings before drilling.'));
   for (const i of s.issues.filter((x) => x.severity === 'error').slice(0, 5)) risks.unshift(`${t('Offener Fehler', 'Open error')}: ${issueText(s, i, lang).title}`);
 

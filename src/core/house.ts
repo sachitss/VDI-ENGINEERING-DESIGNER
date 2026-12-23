@@ -1,3 +1,5 @@
+import { roofOf } from './roof';
+import type { AnyShape } from './solid';
 import { ALONG, FACE, frameOf, manifoldLength, plantRoom, surface, wallPieces, wallsOf } from './building';
 import type { Body, Shape, Vec3 } from './geometry';
 import type { CircuitInput, Design, Network, Placement, ProductSnapshot, RoomUse } from './model';
@@ -352,16 +354,18 @@ function passes(design: Design, net: Network, sizes: Sizes, routes: Map<string, 
 }
 
 export const USE_ORDER: RoomUse[] = ['plant', 'storage', 'laundry', 'living', 'dining', 'kitchen', 'study', 'bedroom', 'bath', 'hall', 'other'];
-/** Building parts as boxes in plant coordinates, for the 3D view and the exports. */
-export function shellOf(design: Design): { min: Vec3; max: Vec3; kind: 'outer' | 'inner' | 'glass' | 'slab'; storey: number }[] {
+/** Building parts in plant coordinates, for the 3D view and the exports. A roof brings its own walls. */
+export function shellOf(design: Design): { shape: AnyShape; kind: 'outer' | 'inner' | 'glass' | 'slab'; storey: number; /** Belongs to the roof storey. */ roof?: boolean }[] {
   const b = design.building!;
   const { ox, oy, levels } = frameOf(b);
+  const roof = roofOf(design);
   const out: ReturnType<typeof shellOf> = [];
   b.storeys.forEach((s, i) => {
     if (!s.rooms.length) return;
     const z = levels[i]!;
-    out.push({ kind: 'slab', storey: i, min: [-b.outerWall - ox, -b.outerWall - oy, z - (i ? s.buildUp + s.slab : 0.25)], max: [b.length + b.outerWall - ox, b.width + b.outerWall - oy, z - (i ? s.buildUp : 0)] });
-    for (const w of wallPieces(b, s)) out.push({ kind: w.glass ? 'glass' : w.outer ? 'outer' : 'inner', storey: i, min: [w.min[0] - ox, w.min[1] - oy, w.min[2] + z - (i ? s.buildUp : 0) * (w.min[2] ? 0 : 1)], max: [w.max[0] - ox, w.max[1] - oy, w.max[2] + z] });
+    out.push({ kind: 'slab', storey: i, shape: { type: 'box', min: [-b.outerWall - ox, -b.outerWall - oy, z - (i ? s.buildUp + s.slab : 0.25)], max: [b.length + b.outerWall - ox, b.width + b.outerWall - oy, z - (i ? s.buildUp : 0)] } });
+    if (roof?.roof.open && roof.storey === i) return;
+    for (const w of wallPieces(b, s)) out.push({ kind: w.glass ? 'glass' : w.outer ? 'outer' : 'inner', storey: i, shape: { type: 'box', min: [w.min[0] - ox, w.min[1] - oy, w.min[2] + z - (i ? s.buildUp : 0) * (w.min[2] ? 0 : 1)], max: [w.max[0] - ox, w.max[1] - oy, w.max[2] + z] } });
   });
-  return out;
+  return [...out, ...(roof?.walls ?? []).map((w) => ({ ...w, ...(!roof!.roof.open && { roof: true }) }))];
 }

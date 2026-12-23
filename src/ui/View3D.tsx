@@ -6,8 +6,10 @@ import { rotate } from '../core/place';
 import { beams } from '../core/clash';
 import { gaps } from '../core/openings';
 import { LOOP, shellOf } from '../core/house';
+import { roofOf, roofSolids } from '../core/roof';
+import type { AnyShape } from '../core/solid';
 import type { Solution } from '../core/engine';
-import type { Shape, Vec3 } from '../core/geometry';
+import type { Vec3 } from '../core/geometry';
 import { addDimension, between, dimensionOf, withRoom } from '../core/measure';
 import { spaces } from '../core/space';
 import { arranged, axisBoxes, boxes, clickSelects, copies, groupsOf, intoRoom, isMovable, mirror, mirrored, moveBy, snapBox, toggle, union, unitsOf, withBundles, type Axis, type Box, type SnapOptions } from '../core/arrange';
@@ -39,10 +41,17 @@ function shownBox(sol: Solution, only: Vis['only']): Box | null {
   if (only === 'plant') return { min: [0, 0, 0], max: [room.length, room.width, room.height] };
   const f = frameOf(b);
   const [x0, y0, x1, y1] = [-b.outerWall - f.ox, -b.outerWall - f.oy, b.length + b.outerWall - f.ox, b.width + b.outerWall - f.oy];
+  const roof = roofOf(sol.design);
+  const top = roof && (only === 'house' || only === b.storeys.length || (roof.roof.open && only === roof.storey)) ? roof : null;
   const used = b.storeys.map((s, i) => ({ s, i })).filter(({ s, i }) => (only === 'house' ? s.rooms.length : i === only));
   const [lo, hi] = [used[0] ?? { s: b.storeys[0]!, i: 0 }, used[used.length - 1] ?? { s: b.storeys[0]!, i: 0 }];
   const min: Vec3 = [x0, y0, f.levels[lo.i]! - (lo.i ? lo.s.buildUp + lo.s.slab : 0.25)];
   const max: Vec3 = [x1, y1, f.levels[hi.i]! + hi.s.height];
+  if (top) {
+    const [p, q] = [top.footprint[0]!, top.footprint[2]!];
+    [min[0], min[1], max[0], max[1], max[2]] = [p[0], p[1], q[0], q[1], top.top];
+    if (only === b.storeys.length) min[2] = top.floor;
+  }
   if (b.outdoor && (only === 'house' || only === f.plant + 1)) { const [x, y] = [b.outdoor.x - f.ox, b.outdoor.y - f.oy]; min[0] = Math.min(min[0], x - 0.8); min[1] = Math.min(min[1], y - 0.8); max[0] = Math.max(max[0], x + 0.8); max[1] = Math.max(max[1], y + 0.8); }
   return { min, max };
 }
@@ -64,7 +73,14 @@ function pipeCurve(pts: Vec3[], od: number): THREE.CurvePath<THREE.Vector3> {
   return path;
 }
 
-function mesh(sh: Shape, mat: THREE.Material): THREE.Mesh {
+function mesh(sh: AnyShape, mat: THREE.Material): THREE.Mesh {
+  if (sh.type === 'convex') {
+    // y and z change places, so the corners of a face run the other way round.
+    const pts = sh.faces.flatMap((f) => f.slice(2).flatMap((_, i) => [f[0]!, f[i + 2]!, f[i + 1]!].map((k) => V(sh.points[k]!))));
+    const geometry = new THREE.BufferGeometry().setFromPoints(pts);
+    geometry.computeVertexNormals();
+    return new THREE.Mesh(geometry, mat);
+  }
   if (sh.type === 'box') {
     const [a, b] = [V(sh.min), V(sh.max)];
     const m = new THREE.Mesh(new THREE.BoxGeometry(b.x - a.x, b.y - a.y, b.z - a.z), mat);
@@ -203,13 +219,23 @@ function buildScene(sol: Solution, vis: Vis, ink: string): THREE.Group {
       solid([x - a, y - c, z], [x + a, y + c, z + i.size[2] / 1000], intOf(lookOf(objectType('appliance')).colour), i.id);
     }
     for (const v of sol.devices) if (v.at) solid([v.at[0] - 0.04, v.at[1] - 0.04, v.at[2] - 0.04], [v.at[0] + 0.04, v.at[1] + 0.04, v.at[2] + 0.04], intOf(lookOf(objectType(v.kind === 'controller' || v.kind === 'zoneController' ? 'controller' : v.kind === 'actuator' || v.kind === 'motor' ? 'actuator' : 'field')).colour), v.id);
+    const roof = roofOf(sol.design);
+    if (roof && (vis.only === 'house' || vis.only === house.storeys.length || (roof.roof.open && vis.only === roof.storey))) for (const x of roofSolids(sol.design)) {
+      const cover = x.group === 'cover';
+      if (!vis.structure && x.group !== 'solar') continue;
+      const colour = intOf(x.object && !vis.byMaterial ? objectColour(lib, objectType(x.object)) : materialType(lib, x.material).colour);
+      const m = mesh(x.shape, cover && !vis.cover ? mat(colour, { wireframe: false, transparent: true, opacity: 0.2, depthWrite: false }) : x.kind === 'window' ? mat(colour, { transparent: true, opacity: 0.6 }) : bodyMaterial(colour, vis));
+      m.userData = cover && !vis.cover ? { ghost: true } : { id: x.id };
+      g.add(m);
+      for (const e of linesOf(m.geometry, vis.shade, drawn ? ink : 0x24333a)) { e.position.copy(m.position); e.quaternion.copy(m.quaternion); g.add(e); }
+    }
     if (vis.structure) {
       const look = { outer: mat(shade('masonry'), { wireframe: false, transparent: true, opacity: 0.16, depthWrite: false }), inner: mat(shade('masonry'), { wireframe: false, transparent: true, opacity: 0.22, depthWrite: false }), slab: mat(shade('concrete'), { wireframe: false, transparent: true, opacity: vis.only === 'house' ? 0.3 : 0.75, depthWrite: vis.only !== 'house' }), glass: mat(shade('glass'), { wireframe: false, transparent: true, opacity: 0.4, depthWrite: false }) };
       const edges: THREE.Vector3[] = [];
       for (const w of shellOf(sol.design)) {
-        if (typeof vis.only === 'number' && w.storey !== vis.only) continue;
-        if (vis.only === 'plant' && w.kind === 'slab' && w.storey !== f.plant) continue;
-        const m = mesh({ type: 'box', min: w.min, max: w.max }, look[w.kind]);
+        if (typeof vis.only === 'number' && (vis.only === house.storeys.length ? !w.roof : w.storey !== vis.only || w.roof)) continue;
+        if (vis.only === 'plant' && ((w.kind === 'slab' && w.storey !== f.plant) || w.roof)) continue;
+        const m = mesh(w.shape, look[w.kind]);
         m.userData = { ghost: true };
         g.add(m);
         const at = new THREE.EdgesGeometry(m.geometry).getAttribute('position');

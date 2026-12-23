@@ -4,10 +4,11 @@ import type { Solution } from '../core/engine';
 import { heaterSize, LOOP, unitSize } from '../core/house';
 import type { ItemKind } from '../core/model';
 import { lighter, onPaper, system, systemOf, type Shown } from '../core/systems';
-import { DEVICE, fmt, nameOf, type Lang } from '../i18n';
+import { roofOf } from '../core/roof';
+import { DEVICE, windOf, fmt, nameOf, type Lang } from '../i18n';
 
 /** Floor plan of one storey as simple shapes: the screen, SVG and DXF draw the same list. Metres, y downwards. */
-export type Layer = 'WALL' | 'GLASS' | 'DOOR' | 'ROOM' | 'HEATER' | 'LOOP' | 'SUPPLY' | 'RETURN' | 'EQUIPMENT' | 'DEVICE' | 'SHAFT' | 'DIM';
+export type Layer = 'WALL' | 'GLASS' | 'DOOR' | 'ROOM' | 'HEATER' | 'LOOP' | 'SUPPLY' | 'RETURN' | 'EQUIPMENT' | 'DEVICE' | 'SHAFT' | 'ROOF' | 'RAFTER' | 'PURLIN' | 'FITTING' | 'SOLAR' | 'DIM';
 export type P2 = [number, number];
 /** `sys` = system of a pipe; it sets colour, line type and the layer in DXF. */
 export type Shape2 = { layer: Layer; id?: string; sys?: Shown } & (
@@ -19,7 +20,8 @@ export interface Plan { shapes: Shape2[]; min: P2; max: P2 }
 
 const ITEM: Record<ItemKind, string> = { washer: 'WM', dryer: 'TR', sink: '', freezer: 'GS', shelf: '' };
 
-export function planOf(s: Solution, storey: number, lang: Lang, o: { loops?: boolean; pipes?: boolean; devices?: boolean; dims?: boolean; items?: boolean } = {}): Plan {
+export function planOf(s: Solution, storey: number, lang: Lang, o: { loops?: boolean; pipes?: boolean; devices?: boolean; dims?: boolean; items?: boolean; frame?: boolean } = {}): Plan {
+  if (storey === s.design.building!.storeys.length) return roofPlan(s, lang, o);
   const { loops = true, pipes = true, devices = true, dims = true, items = true } = o;
   const d = s.design;
   const b = d.building!;
@@ -139,12 +141,59 @@ export function planOf(s: Solution, storey: number, lang: Lang, o: { loops?: boo
   if (b.outdoor && storey === f.plant + 1) { min[0] = Math.min(min[0], b.outdoor.x - 1); min[1] = Math.min(min[1], b.outdoor.y - 1); max[0] = Math.max(max[0], b.outdoor.x + 1); max[1] = Math.max(max[1], b.outdoor.y + 1); }
   return { shapes: out, min, max };
 }
+
+/** The roof from above: slopes, structure under the covering, roof windows and solar fields. */
+function roofPlan(s: Solution, lang: Lang, { frame = true, dims = true }: { frame?: boolean; dims?: boolean }): Plan {
+  const b = s.design.building!;
+  const f = frameOf(b);
+  const r = roofOf(s.design);
+  const out: Shape2[] = [];
+  const at = (p: readonly number[]): P2 => [p[0]! + f.ox, p[1]! + f.oy];
+  const o1 = b.outerWall;
+  const poly = (layer: Layer, pts: readonly (readonly number[])[], id: string | undefined, fill: boolean) => out.push({ layer, t: 'poly', close: true, fill, pts: pts.map(at), ...(id && { id }) });
+  if (r) {
+    for (const x of r.slopes) if (x.outline.length) poly('ROOF', x.outline, `roof:cover:${x.no + 1}`, true);
+    poly('WALL', [[-o1 - f.ox, -o1 - f.oy], [b.length + o1 - f.ox, -o1 - f.oy], [b.length + o1 - f.ox, b.width + o1 - f.oy], [-o1 - f.ox, b.width + o1 - f.oy]], undefined, false);
+    if (frame) for (const x of r.parts) {
+      if (x.kind === 'cover' || x.kind === 'lining' || x.kind === 'post') continue;
+      const q = x.shape;
+      const pts = q.type === 'convex' ? q.faces[0]!.map((i) => q.points[i]!) : q.type === 'box' ? [[q.min[0], q.min[1]], [q.max[0], q.min[1]], [q.max[0], q.max[1]], [q.min[0], q.max[1]]] : [];
+      poly(x.kind === 'rafter' || x.kind === 'hip' || x.kind === 'trimmer' || x.kind === 'collar' ? 'RAFTER' : 'PURLIN', pts, x.id, x.kind === 'parapet');
+    }
+    for (const x of r.solar) {
+      for (const m of x.outlines) poly('SOLAR', m, x.field.id, true);
+      if (dims) out.push({ layer: 'SOLAR', t: 'text', at: [x.field.x, x.field.y], text: `${x.field.name}: ${x.count}×`, size: 0.3, bold: true, id: x.field.id });
+    }
+    for (const x of r.fittings) {
+      const q = x.shape;
+      if (q.type === 'cyl') out.push({ layer: 'FITTING', t: 'circle', c: at(q.a), r: q.r, fill: true, id: x.item.id });
+      else poly('FITTING', q.type === 'convex' ? q.points.slice(0, 4) : [[q.min[0], q.min[1]], [q.max[0], q.min[1]], [q.max[0], q.max[1]], [q.min[0], q.max[1]]], x.item.id, true);
+    }
+    if (dims) for (const x of r.slopes) {
+      if (!x.outline.length) continue;
+      // An arrow at the lower edge shows where the water runs.
+      const u = x.outline.map((p) => p[0] * x.down[0] + p[1] * x.down[1]);
+      const low = Math.max(...u);
+      const foot = x.outline.filter((_, i) => low - u[i]! < 0.01);
+      const m = at([foot.reduce((a, p) => a + p[0], 0) / foot.length, foot.reduce((a, p) => a + p[1], 0) / foot.length]);
+      const p = (along: number, side: number): P2 => [m[0] + x.down[0] * along - x.down[1] * side, m[1] + x.down[1] * along + x.down[0] * side];
+      out.push({ layer: 'DIM', t: 'poly', pts: [p(0.1, 0), p(0.55, 0)] }, { layer: 'DIM', t: 'poly', pts: [p(0.4, -0.09), p(0.55, 0), p(0.4, 0.09)] });
+      const text = `${windOf(x.azimuth, lang)}, ${fmt(lang, x.pitch, 0)}°, ${fmt(lang, x.area, 1)} m²`;
+      out.push({ layer: 'DIM', t: 'text', at: p(x.down[0] ? 1.9 : 0.8, 0), text, size: 0.24 });
+    }
+  }
+  const xs = r ? r.footprint.map((p) => at(p)) : [[-o1, -o1], [b.length + o1, b.width + o1]] as P2[];
+  // Texts beside the left and right slopes need more room than those above and below.
+  const side = r?.slopes.some((x) => x.down[0]) ? 3.4 : 0.6;
+  return { shapes: out, min: [Math.min(...xs.map((p) => p[0])) - side, Math.min(...xs.map((p) => p[1])) - 1.3], max: [Math.max(...xs.map((p) => p[0])) + side, Math.max(...xs.map((p) => p[1])) + 1.9] };
+}
 const lanes = (s: Solution) => { const n = s.design.building!.storeys.length; return Math.max(1, new Set((s.geo.house?.passes ?? []).filter((p) => p.through === 'floor').map((p) => p.pipe)).size, n ? 1 : 0); };
 export const alongOf = (turns: number) => ALONG[turns]!;
 
 const INK: Record<Layer, [stroke: string, fill: string, width: number, colour: number]> = {
   WALL: ['#37474f', '#5f7078', 0.015, 7], GLASS: ['#4a90b8', '#cfe6f2', 0.012, 4], DOOR: ['#78909c', 'none', 0.015, 8], ROOM: ['none', '#fbfcfc', 0, 9], HEATER: ['#9a3412', '#f6c9ae', 0.015, 30],
-  LOOP: ['#e8a27c', 'none', 0.02, 31], SUPPLY: ['#c8402f', '#c8402f', 0.03, 1], RETURN: ['#2f69b3', '#2f69b3', 0.03, 5], EQUIPMENT: ['#455a64', '#d9e2e5', 0.015, 3], DEVICE: ['#5b3f9e', '#e5dcf7', 0.015, 6], SHAFT: ['#8d6e63', 'none', 0.02, 34], DIM: ['#607d8b', 'none', 0.01, 8],
+  LOOP: ['#e8a27c', 'none', 0.02, 31], SUPPLY: ['#c8402f', '#c8402f', 0.03, 1], RETURN: ['#2f69b3', '#2f69b3', 0.03, 5], EQUIPMENT: ['#455a64', '#d9e2e5', 0.015, 3], DEVICE: ['#5b3f9e', '#e5dcf7', 0.015, 6], SHAFT: ['#8d6e63', 'none', 0.02, 34],
+  ROOF: ['#7a4a3a', '#f3e4dc', 0.03, 14], RAFTER: ['#b08a55', 'none', 0.012, 42], PURLIN: ['#8a5a20', '#e6d3b5', 0.02, 32], FITTING: ['#37474f', '#cfe6f2', 0.025, 4], SOLAR: ['#8fb3dc', '#1d3557', 0.02, 150], DIM: ['#607d8b', 'none', 0.01, 8],
 };
 export const LAYERS = Object.keys(INK) as Layer[];
 export const colourOf = (l: Layer): number => INK[l][3];
@@ -155,7 +204,7 @@ export function shapeSvg(x: Shape2): string {
   // The pipe in the floor stays pale, so that rooms remain readable.
   const own = x.sys && onPaper(x.layer === 'LOOP' ? lighter(x.sys.colour, 0.45) : x.sys.colour);
   const [stroke, fill] = [own ?? s0, own ? (x.layer === 'LOOP' ? 'none' : own) : f0];
-  if (x.t === 'text') return `<text paint-order="stroke" stroke="#fff" stroke-width="${(x.size * 0.22).toFixed(3)}" stroke-linejoin="round" x="${x.at[0].toFixed(3)}" y="${x.at[1].toFixed(3)}" font-size="${x.size.toFixed(3)}" text-anchor="middle" dominant-baseline="central"${x.bold ? ' font-weight="600"' : ''} fill="${x.layer === 'ROOM' ? '#263238' : stroke}">${esc(x.text)}</text>`;
+  if (x.t === 'text') return `<text paint-order="stroke" stroke="#fff" stroke-width="${(x.size * 0.22).toFixed(3)}" stroke-linejoin="round" x="${x.at[0].toFixed(3)}" y="${x.at[1].toFixed(3)}" font-size="${x.size.toFixed(3)}" text-anchor="middle" dominant-baseline="central"${x.bold ? ' font-weight="600"' : ''} fill="${x.layer === 'ROOM' ? '#263238' : x.layer === 'SOLAR' ? '#1d3557' : stroke}">${esc(x.text)}</text>`;
   const style = `stroke="${stroke}" stroke-width="${x.t === 'poly' && x.width ? Math.max(w, x.width).toFixed(3) : w}"`;
   if (x.t === 'circle') return `<circle cx="${x.c[0].toFixed(3)}" cy="${x.c[1].toFixed(3)}" r="${x.r.toFixed(3)}" fill="${x.fill ? fill : 'none'}" ${style}/>`;
   if (x.t === 'arc') return `<path d="M${x.from.join(' ')}A${x.r} ${x.r} 0 0 ${(x.from[0] - x.c[0]) * (x.to[1] - x.c[1]) - (x.from[1] - x.c[1]) * (x.to[0] - x.c[0]) > 0 ? 1 : 0} ${x.to.join(' ')}" fill="none" ${style} stroke-dasharray="0.06 0.05"/>`;

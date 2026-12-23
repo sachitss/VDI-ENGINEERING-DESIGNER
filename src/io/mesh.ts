@@ -1,6 +1,8 @@
 import { frameOf } from '../core/building';
 import type { Solution } from '../core/engine';
-import type { Shape, Vec3 } from '../core/geometry';
+import type { Vec3 } from '../core/geometry';
+import { roofSolids } from '../core/roof';
+import type { AnyShape } from '../core/solid';
 import { LOOP, shellOf } from '../core/house';
 import { APP_NAME } from '../brand';
 import { materialType, objectColour, objectOf, objectOfPart, objectType, type MaterialId } from '../core/objects';
@@ -8,15 +10,17 @@ import { layerOf, lighter, rgbOf, system, systemOf, usedSystems } from '../core/
 import { layerTables, type LayerRow } from './dxf';
 
 /** The whole model as plain solids for CAD programs that read no building data. Millimetres, right-handed, z up. */
-export type MeshLayer = 'INSULATION' | 'EQUIPMENT' | 'HEATER' | 'LOOP' | 'WALL' | 'SLAB' | 'GLASS' | 'PRODUCT';
+export type MeshLayer = 'INSULATION' | 'EQUIPMENT' | 'HEATER' | 'LOOP' | 'WALL' | 'SLAB' | 'GLASS' | 'PRODUCT' | 'ROOF' | 'ROOF_FRAME' | 'SOLAR';
 /** Pipes lie on one layer per system, bodies carry the colour of their part type. */
 export interface Mesh { layer: string; aci: number; rgb: Vec3; name: string; points: Vec3[]; /** Convex polygons as point numbers, seen from outside. */ faces: number[][] }
-const ACI: Record<MeshLayer, number> = { INSULATION: 9, EQUIPMENT: 3, HEATER: 30, LOOP: 31, WALL: 8, SLAB: 252, GLASS: 4, PRODUCT: 6 };
+const ACI: Record<MeshLayer, number> = { INSULATION: 9, EQUIPMENT: 3, HEATER: 30, LOOP: 31, WALL: 8, SLAB: 252, GLASS: 4, PRODUCT: 6, ROOF: 14, ROOF_FRAME: 32, SOLAR: 150 };
 
 // The design counts y from the back wall into the room; other programs expect the mirrored, right-handed axes.
 const mm = (p: readonly number[]): Vec3 => [Math.round(p[0]! * 1e5) / 100, Math.round(-p[1]! * 1e5) / 100, Math.round(p[2]! * 1e5) / 100];
 
-function solid(s: Shape, sides: number): Pick<Mesh, 'points' | 'faces'> {
+function solid(s: AnyShape, sides: number): Pick<Mesh, 'points' | 'faces'> {
+  // Mirroring turns the order of the corners around.
+  if (s.type === 'convex') return { points: s.points.map(mm), faces: s.faces.map((f) => [...f].reverse()) };
   if (s.type === 'box') {
     const [a, b] = [s.min, s.max];
     const points = ([[a[0], b[1], a[2]], [b[0], b[1], a[2]], [b[0], a[1], a[2]], [a[0], a[1], a[2]], [a[0], b[1], b[2]], [b[0], b[1], b[2]], [b[0], a[1], b[2]], [a[0], a[1], b[2]]] as Vec3[]).map(mm);
@@ -43,7 +47,7 @@ export function meshes(s: Solution, name: (id: string) => string, o: { shell?: b
   const out: Mesh[] = [];
   const lib = s.design.library;
   const unit = (hex: string) => rgbOf(hex).map((v) => Math.round((v / 255) * 1000) / 1000) as Vec3;
-  const add = (layer: MeshLayer, label: string, shape: Shape, colour: string, n = sides) => out.push({ layer, aci: ACI[layer], rgb: unit(colour), name: label, ...solid(shape, n) });
+  const add = (layer: MeshLayer, label: string, shape: AnyShape, colour: string, n = sides) => out.push({ layer, aci: ACI[layer], rgb: unit(colour), name: label, ...solid(shape, n) });
   const material = (id: MaterialId) => materialType(lib, id).colour;
   const object = (id: string) => objectColour(lib, objectType(id));
   for (const [id, r] of s.geo.routes) {
@@ -73,7 +77,9 @@ export function meshes(s: Solution, name: (id: string) => string, o: { shell?: b
       add('EQUIPMENT', i.name, { type: 'box', min: [x - a, y - c, z], max: [x + a, y + c, z + i.size[2] / 1000] }, object('appliance'));
     }
     if (loops) for (const [id, l] of s.geo.house?.loops ?? []) for (let i = 1; i < l.line.length; i++) add('LOOP', name(id), { type: 'cyl', a: l.line[i - 1]!, b: l.line[i]!, r: LOOP.od / 2000 }, lighter(system(lib, 'FBV').colour, 0.25), 6);
-    if (shell) for (const w of shellOf(design(s))) add(w.kind === 'slab' ? 'SLAB' : w.kind === 'glass' ? 'GLASS' : 'WALL', house.storeys[w.storey]!.name, { type: 'box', min: w.min, max: w.max }, material(w.kind === 'slab' ? 'concrete' : w.kind === 'glass' ? 'glass' : 'masonry'));
+    if (shell) for (const w of shellOf(design(s))) add(w.kind === 'slab' ? 'SLAB' : w.kind === 'glass' ? 'GLASS' : 'WALL', house.storeys[w.storey]!.name, w.shape, material(w.kind === 'slab' ? 'concrete' : w.kind === 'glass' ? 'glass' : 'masonry'));
+    // The covering would hide everything below it, so it has a layer of its own.
+    if (shell) for (const x of roofSolids(s.design)) add(x.group === 'cover' ? 'ROOF' : x.group === 'solar' ? 'SOLAR' : 'ROOF_FRAME', name(x.id), x.shape, x.object ? object(x.object) : material(x.material));
   }
   return out;
 }

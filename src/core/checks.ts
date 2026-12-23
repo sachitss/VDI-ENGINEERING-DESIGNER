@@ -4,6 +4,8 @@ import { supportOf, type Geometry } from './geometry';
 import type { Hydraulics } from './hydraulics';
 import type { Design, Network } from './model';
 import type { Sizes } from './sizing';
+import { inAttic, roofOf } from './roof';
+import { DOOR_HEAD, WINDOW } from './openings';
 import { area, badRooms, frameOf, plantRoom } from './building';
 import { isPlaced } from './house';
 import { radiatorOutputs } from './radiator';
@@ -90,7 +92,7 @@ export function evaluate(design: Design, net: Network, flows: FlowResult, sizes:
   }
 
   for (const c of clashes) {
-    const code = c.kind === 'hard' ? 'clash' : c.kind === 'space' ? (c.b === 'room' ? 'spaceRoom' : 'space') : c.distance < 0 ? 'insulationCut' : 'clearance';
+    const code = c.space === 'edge' ? (c.kind === 'hard' ? 'solarOver' : 'solarEdge') : c.kind === 'hard' ? (c.a.startsWith('roof:') || c.b.startsWith('roof:') ? 'clashRoof' : 'clash') : c.kind === 'space' ? (c.b === 'room' ? 'spaceRoom' : 'space') : c.distance < 0 ? 'insulationCut' : 'clearance';
     add(c.kind === 'hard' ? 'error' : 'warning', 'geometry', code, c.a, { a: c.a, b: c.b, mm: f(Math.abs(c.distance) * 1000, 0), ...(c.space && { space: c.space }) });
   }
   if (geo.top > room.height) add('error', 'geometry', 'tooHigh', 'hs', { need: f(geo.top, 2), have: room.height });
@@ -129,6 +131,7 @@ function inside(d: Design, min: readonly number[], max: readonly number[]): bool
   const b = d.building!;
   const f = frameOf(b);
   const [x0, x1, y0, y1] = [min[0]! + f.ox, max[0]! + f.ox, min[1]! + f.oy, max[1]! + f.oy];
+  if (inAttic(d, min, max)) return true;
   if (x1 < 0 || y1 < 0 || x0 > b.length || y0 > b.width) return true;
   return b.storeys.some((s, i) => min[2]! > f.levels[i]! - 0.01 && max[2]! < f.levels[i]! + s.height + 0.01 && s.rooms.some((r) => x0 >= r.x - 0.01 && y0 >= r.y - 0.01 && x1 <= r.x + r.l + 0.01 && y1 <= r.y + r.w + 0.01));
 }
@@ -172,5 +175,19 @@ function house(d: Design, geo: Geometry, add: (severity: Severity, area: Issue['
   for (const id of geo.house?.forced ?? []) add('error', 'geometry', 'noRoute', id);
   const n = geo.house?.passes ?? [];
   if (n.length) add('info', 'geometry', 'passes', n[0]!.pipe, { walls: n.filter((x) => x.through !== 'floor').length, floors: n.filter((x) => x.through === 'floor').length });
+  const roof = roofOf(d);
+  if (roof) {
+    add('info', 'geometry', 'roofStatics', 'roof');
+    // In an open storey the top of a door or window has to stay below the slopes.
+    if (roof.roof.open) for (const o of b.storeys[roof.storey]!.openings) {
+      const { ox, oy } = frameOf(b);
+      const top = roof.floor + (o.kind === 'door' ? DOOR_HEAD : WINDOW[1]);
+      const end = (k: 1 | -1) => roof.under(Math.min(b.length, Math.max(0, o.x + (o.dir ? 0 : (k * o.width) / 2))) - ox, Math.min(b.width, Math.max(0, o.y + (o.dir ? (k * o.width) / 2 : 0))) - oy) ?? top;
+      if (Math.min(end(1), end(-1)) < top - 0.01) add('warning', 'geometry', 'openingRoof', o.id, { cm: f((top - Math.min(end(1), end(-1))) * 100, 0) });
+    }
+    const hot = roof.solar.filter((x) => x.field.kind === 'thermal');
+    if (hot.length) add('info', 'hydraulics', 'solarLoose', hot[0]!.field.id);
+    for (const x of roof.solar) if (x.field.rated === null) add('info', 'data', 'solarRated', x.field.id);
+  }
   if (b.outdoor && geo.house) add('info', 'geometry', 'outdoorFrost', 'gen');
 }

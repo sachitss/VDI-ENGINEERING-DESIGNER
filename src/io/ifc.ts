@@ -1,13 +1,15 @@
 import type { Solution } from '../core/engine';
-import type { Shape, Vec3 } from '../core/geometry';
+import type { Vec3 } from '../core/geometry';
 import { fullName, type ProductSnapshot } from '../core/model';
 import { frameOf } from '../core/building';
 import { shellOf } from '../core/house';
+import { roofOf, roofSolids, type RoofSolid } from '../core/roof';
+import type { AnyShape } from '../core/solid';
 import { APP_NAME, VERSION } from '../brand';
 import { materialType, objectColour, objectOf, objectOfPart, objectType } from '../core/objects';
 import { PIPE_STANDARD } from '../core/pipes';
 import { rgbOf, system, systemOf } from '../core/systems';
-import { DEVICE, nameOf, SIGNAL, type Lang } from '../i18n';
+import { DEVICE, nameOf, ROOF_PART, ROOF_TYPE, SIGNAL, type Lang } from '../i18n';
 
 const B64 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_$';
 
@@ -79,14 +81,17 @@ export function exportIfc(s: Solution, project: { id: string; name: string; auth
 
   // The design counts y from the back wall into the room, which is a left-handed system. IFC is
   // right-handed: without this step other programs would show the plant as its mirror image.
-  const flip = (sh: Shape): Shape => (sh.type === 'cyl'
+  const flip = (sh: AnyShape): AnyShape => (sh.type === 'convex' ? { ...sh, points: sh.points.map((p): Vec3 => [p[0], -p[1], p[2]]), faces: sh.faces.map((q) => [...q].reverse()) } : sh.type === 'cyl'
     ? { ...sh, a: [sh.a[0], -sh.a[1], sh.a[2]], b: [sh.b[0], -sh.b[1], sh.b[2]] }
     : { ...sh, min: [sh.min[0], -sh.max[1], sh.min[2]], max: [sh.max[0], -sh.min[1], sh.max[2]] });
 
-  const solid = (design: Shape, colour: string, inner = 0): string => {
+  const solid = (design: AnyShape, colour: string, inner = 0): string => {
     const sh = flip(design);
     let item: string;
-    if (sh.type === 'cyl') {
+    if (sh.type === 'convex') {
+      const tri = sh.faces.flatMap((q) => q.slice(2).map((_, i) => `(${q[0]! + 1},${q[i + 1]! + 1},${q[i + 2]! + 1})`));
+      item = e(`IFCTRIANGULATEDFACESET(${e(`IFCCARTESIANPOINTLIST3D(${list(sh.points.map((p) => list(p.map(real))))})`)},$,.T.,${list(tri)},$)`);
+    } else if (sh.type === 'cyl') {
       const d: Vec3 = [sh.b[0] - sh.a[0], sh.b[1] - sh.a[1], sh.b[2] - sh.a[2]];
       const len = Math.hypot(...d);
       const u = d.map((x) => x / len) as Vec3;
@@ -102,7 +107,7 @@ export function exportIfc(s: Solution, project: { id: string; name: string; auth
     e(`IFCSTYLEDITEM(${item},${list([styled(colour)])},$)`);
     return item;
   };
-  const shape = (items: string[]) => (items.length ? e(`IFCPRODUCTDEFINITIONSHAPE($,$,${list([e(`IFCSHAPEREPRESENTATION(${bodyCtx},'Body','SweptSolid',${list(items)})`)])})`) : '$');
+  const shape = (items: string[], type = 'SweptSolid') => (items.length ? e(`IFCPRODUCTDEFINITIONSHAPE($,$,${list([e(`IFCSHAPEREPRESENTATION(${bodyCtx},'Body','${type}',${list(items)})`)])})`) : '$');
 
   const elements: string[] = [];
   const ifcOf = new Map<string, string>();
@@ -224,8 +229,45 @@ export function exportIfc(s: Solution, project: { id: string; name: string; auth
       put(n, e(`${i.kind === 'sink' ? 'IFCSANITARYTERMINAL' : i.kind === 'shelf' ? 'IFCFURNITURE' : 'IFCELECTRICAPPLIANCE'}(${gid(i.id)},${oh},${str(i.name)},$,$,${place(stP)},${shape([solid({ type: 'box', min: [x - a, y - c, z], max: [x + a, y + c, z + i.size[2] / 1000] }, objectColour(lib, objectType('appliance')))])},${str(i.id)},${i.kind === 'washer' ? '.WASHINGMACHINE.' : i.kind === 'dryer' ? '.TUMBLEDRYER.' : i.kind === 'freezer' ? '.FREEZER.' : i.kind === 'sink' ? '.SINK.' : '.SHELF.'})`));
     }
     shellOf(design).forEach((w, k) => put(w.storey, w.kind === 'glass'
-      ? e(`IFCWINDOW(${gid(`shell|${k}`)},${oh},${str(lang === 'de' ? 'Fenster' : 'Window')},$,$,${place(stP)},${shape([solid({ type: 'box', min: w.min, max: w.max }, materialType(lib, 'glass').colour)])},$,$,$,.WINDOW.,$,$)`)
-      : e(`${w.kind === 'slab' ? 'IFCSLAB' : 'IFCWALL'}(${gid(`shell|${k}`)},${oh},${str(w.kind === 'slab' ? (lang === 'de' ? 'Decke' : 'Slab') : lang === 'de' ? 'Wand' : 'Wall')},$,$,${place(stP)},${shape([solid({ type: 'box', min: w.min, max: w.max }, w.kind === 'slab' ? materialType(lib, 'concrete').colour : WALLS)])},$,${w.kind === 'slab' ? '.FLOOR.' : '.STANDARD.'})`)));
+      ? e(`IFCWINDOW(${gid(`shell|${k}`)},${oh},${str(lang === 'de' ? 'Fenster' : 'Window')},$,$,${place(stP)},${shape([solid(w.shape, materialType(lib, 'glass').colour)], w.shape.type === 'convex' ? 'Tessellation' : undefined)},$,$,$,.WINDOW.,$,$)`)
+      : e(`${w.kind === 'slab' ? 'IFCSLAB' : 'IFCWALL'}(${gid(`shell|${k}`)},${oh},${str(w.kind === 'slab' ? (lang === 'de' ? 'Decke' : 'Slab') : lang === 'de' ? 'Wand' : 'Wall')},$,$,${place(stP)},${shape([solid(w.shape, w.kind === 'slab' ? materialType(lib, 'concrete').colour : WALLS)], w.shape.type === 'convex' ? 'Tessellation' : undefined)},$,${w.kind === 'slab' ? '.FLOOR.' : '.STANDARD.'})`)));
+    const roof = roofOf(design);
+    if (roof) {
+      const L = (p: readonly [string, string]) => p[lang === 'de' ? 0 : 1];
+      const CLASS: Record<RoofSolid['kind'], [cls: string, type: string]> = {
+        rafter: ['IFCMEMBER', '.RAFTER.'], hip: ['IFCMEMBER', '.RAFTER.'], trimmer: ['IFCMEMBER', '.MEMBER.'], collar: ['IFCMEMBER', '.COLLAR.'], post: ['IFCMEMBER', '.POST.'], ridge: ['IFCMEMBER', '.PURLIN.'], purlin: ['IFCMEMBER', '.PURLIN.'], plate: ['IFCMEMBER', '.PLATE.'],
+        cover: ['IFCSLAB', '.ROOF.'], lining: ['IFCCOVERING', '.CEILING.'], parapet: ['IFCWALL', '.PARAPET.'], window: ['IFCWINDOW', '.SKYLIGHT.'], chimney: ['IFCCHIMNEY', '.NOTDEFINED.'], vent: ['IFCPIPESEGMENT', '.RIGIDSEGMENT.'], pv: ['IFCSOLARDEVICE', '.SOLARPANEL.'], thermal: ['IFCSOLARDEVICE', '.SOLARCOLLECTOR.'],
+      };
+      const solids = roofSolids(design);
+      const parts: string[] = [];
+      const seen = new Map<string, number>();
+      for (const x of solids) {
+        // The two halves of a hip rafter are one member; the modules of a field are devices of their own.
+        if (x.kind === 'hip' && seen.has(x.id)) continue;
+        const n = (seen.get(x.id) ?? 0) + 1;
+        seen.set(x.id, n);
+        const all = x.kind === 'hip' ? solids.filter((y) => y.id === x.id) : [x];
+        const key = x.group === 'solar' ? `${x.id}|${n}` : x.id;
+        const [cls, type] = CLASS[x.kind];
+        const colour = x.object ? objectColour(lib, objectType(x.object)) : materialType(lib, x.material).colour;
+        const label = `${nameOf(s, x.id, lang)}${x.group === 'solar' ? ` ${n}` : ''}`;
+        const tail = cls === 'IFCWINDOW' ? `$,$,$,${type},$,$` : `$,${type}`;
+        const el = e(`${cls}(${gid(key)},${oh},${str(label)},$,${str(L(ROOF_PART[x.kind]))},${place(stP)},${shape(all.map((y) => solid(y.shape, colour)), x.shape.type === 'convex' ? 'Tessellation' : undefined)},${tail})`);
+        if (x.group === 'frame' || x.group === 'cover') parts.push(el); else put(roof.storey, el);
+        const field = x.group === 'solar' ? roof.solar.find((y) => y.field.id === x.id) : undefined;
+        if (field) {
+          const q = field.field;
+          pset(el, key, 'VED_Solar', [['Field', q.name], ['Length_mm', q.size[0]], ['Width_mm', q.size[1]], ['Thickness_mm', q.size[2]], [q.kind === 'pv' ? 'RatedPower_Wp' : 'ApertureArea_m2', q.rated], ['Tilt_deg', field.tilt], ['Azimuth_deg', field.azimuth], ['Basis', q.product ? 'manufacturer product, sizes as in the project' : 'entered values, no manufacturer data']]);
+          if (q.product) catalogue(el, key, q.product);
+        }
+        const part = roof.parts.find((y) => y.id === x.id);
+        if (part) pset(el, key, 'VED_Roof', [['Length_m', part.length], ['Area_m2', part.area], ['Basis', 'entered sizes, no structural calculation']]);
+      }
+      const T = { flat: 'FLAT_ROOF', mono: 'SHED_ROOF', gable: 'GABLE_ROOF', hip: 'HIP_ROOF', halfhip: 'HIPPED_GABLE_ROOF', tent: 'PAVILION_ROOF', mansard: 'MANSARD_ROOF' }[roof.roof.type];
+      const whole = e(`IFCROOF(${gid('roof')},${oh},${str(L(ROOF_TYPE[roof.roof.type]))},$,$,${place(stP)},$,$,.${T}.)`);
+      e(`IFCRELAGGREGATES(${gid('roofparts')},${oh},$,$,${whole},${list(parts)})`);
+      put(roof.storey, whole);
+    }
     house.storeys.forEach((x, i) => {
       const spaces = x.rooms.map((q) => {
         const el = e(`IFCSPACE(${gid(q.id)},${oh},${str(q.name)},$,$,${place(stP)},${shape([solid({ type: 'box', min: [q.x - f.ox + 0.06, q.y - f.oy + 0.06, f.levels[i]!], max: [q.x + q.l - f.ox - 0.06, q.y + q.w - f.oy - 0.06, f.levels[i]! + x.height] }, WALLS)])},${str(q.name)},.ELEMENT.,.INTERNAL.,$)`);

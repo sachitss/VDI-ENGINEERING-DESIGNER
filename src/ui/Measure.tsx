@@ -15,7 +15,7 @@ export const PRESETS = [0, 50, 100, 150, 200, 300, 500, 600, 800, 1000];
 /** Colours of the clear spaces in 3D and in the legend. */
 export const SPACE_COLOUR: Record<Space['kind'], string> = { product: '#3f7fd0', service: '#2e9d57', delivery: '#d98a1f', assembly: '#9a56c4', own: '#c24b7a', door: '#c8a21a', window: '#35a7b5' };
 type T = (de: string, en: string) => string;
-export const spaceName = (k: Space['kind'], t: T) => ({ product: t('Produktraum [970.11]', 'Product space [970.11]'), service: t('Bedienraum [970.12]', 'Service space [970.12]'), delivery: t('Einbringraum [970.13]', 'Delivery space [970.13]'), assembly: t('Montageraum [970.14]', 'Assembly space [970.14]'), own: t('Eigener Freiraum', 'Own clear space'), door: t('Freier Bereich an Türen', 'Free area at doors'), window: t('Freier Bereich an Fenstern', 'Free area at windows') })[k];
+export const spaceName = (k: Space['kind'] | 'edge', t: T) => ({ product: t('Produktraum [970.11]', 'Product space [970.11]'), service: t('Bedienraum [970.12]', 'Service space [970.12]'), delivery: t('Einbringraum [970.13]', 'Delivery space [970.13]'), assembly: t('Montageraum [970.14]', 'Assembly space [970.14]'), own: t('Eigener Freiraum', 'Own clear space'), door: t('Freier Bereich an Türen', 'Free area at doors'), window: t('Freier Bereich an Fenstern', 'Free area at windows'), edge: t('Randabstand', 'edge distance') })[k];
 
 const FACTOR = { mm: 1000, cm: 100, m: 1 };
 /** Text of a dimension. `v` in m. */
@@ -61,7 +61,7 @@ export function ClashFields() {
 export function ClashTab() {
   const { sol, lang, t, look } = useApp();
   const { d, r, set } = useRules();
-  const group: Record<ClashGroup, string> = { pipe: t('Rohr', 'Pipe'), comp: t('Bauteil', 'Component'), free: t('Freies Produkt', 'Free product'), beam: t('Unterzug', 'Beam') };
+  const group: Record<ClashGroup, string> = { pipe: t('Rohr', 'Pipe'), comp: t('Bauteil', 'Component'), free: t('Freies Produkt', 'Free product'), beam: t('Unterzug', 'Beam'), roof: t('Dachtragwerk', 'Roof structure'), top: t('Solar, Dachfenster, Schornstein', 'Solar, roof window, chimney') };
   const pair = (p: ClashPair, v: { off?: boolean; mm?: number }) => {
     const pairs = { ...r.pairs };
     const next = { ...pairs[p], ...v };
@@ -79,6 +79,7 @@ export function ClashTab() {
         <Check label={t('Weiche Kollisionen: Mindestabstand unterschritten', 'Soft clashes: closer than the minimum distance')} checked={r.soft} onChange={(soft) => set({ soft })} />
         <Check label={t('Freiräume: Körper im Bedien-, Montage- oder eigenen Freiraum', 'Clear spaces: bodies in a service, assembly or own clear space')} checked={r.space} onChange={(space) => set({ space })} />
         <Check label={t('Türen und Fenster: Körper in der Öffnung oder im freien Bereich davor', 'Doors and windows: bodies in the opening or in the free area in front of it')} checked={r.openings} onChange={(openings) => set({ openings })} />
+        <Check label={t('Dach: Körper im Tragwerk oder in der Dachdeckung, Solarfelder am Rand oder übereinander', 'Roof: bodies in the structure or the covering, solar fields at the edge or on each other')} checked={r.roof} onChange={(roof) => set({ roof })} />
         <Check label={t('Teile desselben Bündels nicht gegeneinander prüfen', 'Do not test parts of the same bundle against each other')} checked={r.skipBundles} onChange={(skipBundles) => set({ skipBundles })} />
         <div className="grid2">
           <Num label={t('Toleranz hart', 'Hard tolerance')} unit="mm" value={r.toleranceMm} max={100} onChange={(v) => set({ toleranceMm: v! })} />
@@ -98,10 +99,10 @@ export function ClashTab() {
         <button onClick={() => set(CLASH)}>{t('Voreinstellung', 'Defaults')}</button>
       </div>
       <div className="cres">
-        <p className="muted">{(Object.keys(kinds) as (keyof typeof kinds)[]).map((k) => `${kinds[k]}: ${count(k)}`).join(' · ')}. {t('Anklicken zeigt die Stelle in 3D. Geprüft werden die Hüllkörper, nicht die genaue Form.', 'Click a row to see it in 3D. The test uses envelopes, not the exact shape.')}</p>
+        <p className="muted">{(Object.keys(kinds) as (keyof typeof kinds)[]).map((k) => `${kinds[k]}: ${count(k)}`).join(' · ')}. {t('Anklicken zeigt die Stelle in 3D. Geprüft werden die Hüllkörper, nicht die genaue Form; Sparren und Pfetten mit ihrer schrägen Form.', 'Click a row to see it in 3D. The test uses envelopes, not the exact shape; rafters and purlins with their sloped shape.')}</p>
         {sol.clashes.length > 0 ? <table><thead><tr><th>{t('Art', 'Type')}</th><th>{t('Objekt', 'Object')}</th><th>{t('gegen', 'against')}</th><th className="n">{t('Maß', 'Size')}</th></tr></thead><tbody>{sol.clashes.slice(0, 300).map((c, i) => (
-          <tr key={i} className="click" onClick={() => look([c.a, c.b])}><td><button className="cell"><i className={`dot ${c.kind === 'hard' ? 'error' : 'warning'}`} /> {kinds[c.kind]}</button></td><td>{nameOf(sol, c.a, lang)}</td><td>{c.b === 'room' ? t('Raumgrenze', 'Room boundary') : nameOf(sol, c.b, lang)}{c.space && `, ${spaceName(c.space, t)}`}</td>
-            <td className="n">{c.distance < 0 ? `${fmt(lang, -c.distance * 1000, 0)} mm ${c.kind === 'space' ? (c.b === 'room' ? t('fehlen', 'short') : t('im Freiraum', 'inside')) : t('Überschneidung', 'overlap')}` : `${fmt(lang, c.distance * 1000, 0)} mm ${t('Abstand', 'distance')}`}</td></tr>
+          <tr key={i} className="click" onClick={() => look([c.a, c.b])}><td><button className="cell"><i className={`dot ${c.kind === 'hard' ? 'error' : 'warning'}`} /> {kinds[c.kind]}</button></td><td>{nameOf(sol, c.a, lang)}</td><td>{c.b === 'room' ? t('Raumgrenze', 'Room boundary') : nameOf(sol, c.b, lang)}{c.space && c.space !== 'edge' && `, ${spaceName(c.space, t)}`}</td>
+            <td className="n">{c.distance < 0 ? `${fmt(lang, -c.distance * 1000, 0)} mm ${c.space === 'edge' ? (c.kind === 'hard' ? t('über den Rand', 'beyond the edge') : t('zu nah', 'too close')) : c.kind === 'space' ? (c.b === 'room' ? t('fehlen', 'short') : t('im Freiraum', 'inside')) : t('Überschneidung', 'overlap')}` : `${fmt(lang, c.distance * 1000, 0)} mm ${t('Abstand', 'distance')}`}</td></tr>
         ))}</tbody></table> : <p className="empty">{t('Keine Kollision mit diesen Einstellungen.', 'No clash with these settings.')}</p>}
       </div>
     </div>

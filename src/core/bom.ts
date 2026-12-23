@@ -3,10 +3,13 @@ import type { Solution } from './engine';
 import { LOOP } from './house';
 import { fullName, type Kind } from './model';
 import { PIPE_STANDARD } from './pipes';
+import { roofOf, type RoofSolid } from './roof';
 
 export interface BomRow {
-  group: 'equipment' | 'control' | 'pipe' | 'fitting' | 'insulation';
-  kind: Kind | 'free' | 'device' | 'loop' | 'cabinet' | 'pipe' | 'elbow' | 'tee' | 'reducer' | 'insulation';
+  group: 'equipment' | 'control' | 'pipe' | 'fitting' | 'insulation' | 'solar' | 'roof';
+  kind: Kind | 'free' | 'device' | 'loop' | 'cabinet' | 'pipe' | 'elbow' | 'tee' | 'reducer' | 'insulation' | 'roof';
+  /** Kind of a roof member, fitting or solar field. */
+  roof?: RoofSolid['kind'];
   /** What a consumer is, so that the list says "Radiator" and not "Consumer". */
   use?: 'radiator' | 'dhw';
   /** Kind of a field device. */
@@ -15,14 +18,14 @@ export interface BomRow {
   part?: number;
   dn: number | null; dn2?: number;
   spec: string; manufacturer: string; articleNo: string; source: string;
-  qty: number; unit: 'pcs' | 'm';
+  qty: number; unit: 'pcs' | 'm' | 'm²';
 }
 
 /** Bill of materials, derived from the same network and geometry as every other output. */
 export function billOfMaterials(s: Solution): BomRow[] {
   const rows = new Map<string, BomRow>();
   const add = (r: BomRow) => {
-    const key = [r.kind, r.use, r.device, r.part, r.dn, r.dn2, r.spec, r.manufacturer, r.articleNo].join('|');
+    const key = [r.kind, r.use, r.device, r.roof, r.part, r.dn, r.dn2, r.spec, r.manufacturer, r.articleNo].join('|');
     const e = rows.get(key);
     if (e) e.qty += r.qty; else rows.set(key, { ...r });
   };
@@ -75,6 +78,22 @@ export function billOfMaterials(s: Solution): BomRow[] {
     const pipeDn = sizes.pipes.get(p.id)!.size.dn;
     if (dn && dn !== pipeDn) add({ group: 'fitting', kind: 'reducer', dn: Math.max(dn, pipeDn), dn2: Math.min(dn, pipeDn), spec: '', ...blank, qty: 1, unit: 'pcs' });
   }
-  const g = ['equipment', 'control', 'fitting', 'pipe', 'insulation'];
+  const roof = roofOf(design);
+  if (roof) {
+    const r = roof.roof;
+    for (const f of roof.solar) {
+      const pr = f.field.product;
+      add({ group: 'solar', kind: 'roof', roof: f.field.kind, dn: null, spec: [pr && fullName(pr), `${f.field.size.join(' × ')} mm`, f.field.rated !== null && `${f.field.rated} ${f.field.kind === 'pv' ? 'Wp' : 'm²'}`].filter(Boolean).join(', '), manufacturer: pr?.manufacturer ?? '', articleNo: pr?.articleNo ?? '', source: pr ? `${pr.source.file}, ${pr.source.dataDate}, ID ${pr.source.productId}` : '', qty: f.count, unit: 'pcs' });
+    }
+    for (const { item: i } of roof.fittings) add({ group: 'roof', kind: 'roof', roof: i.kind, dn: null, spec: i.kind === 'vent' ? `⌀ ${i.size[0]} mm` : `${i.size.join(' × ')} mm`, ...blank, qty: 1, unit: 'pcs' });
+    const timber = (w: number, h: number) => `${Math.round(w * 1000)} × ${Math.round(h * 1000)} mm`;
+    const sections: Partial<Record<RoofSolid['kind'], string>> = { rafter: timber(r.rafter.w, r.rafter.h), trimmer: timber(r.rafter.w, r.rafter.h), hip: timber(r.rafter.w + 0.04, r.rafter.h + Math.min(0.06, r.rafter.h / 3)), ridge: timber(r.purlin.w, r.purlin.h), purlin: timber(r.purlin.w, r.purlin.h), plate: '120 × 120 mm', post: '120 × 120 mm', collar: timber(0.06, Math.min(0.18, r.rafter.h)) };
+    for (const [kind, size] of Object.entries(sections) as [RoofSolid['kind'], string][]) {
+      const own = roof.parts.filter((p) => p.kind === kind);
+      if (own.length) add({ group: 'roof', kind: 'roof', roof: kind, dn: null, spec: `${size}, ${new Set(own.map((p) => p.id)).size}×`, ...blank, qty: own.reduce((a, p) => a + (p.length ?? 0), 0), unit: 'm' });
+    }
+    for (const kind of ['cover', 'lining'] as const) { const own = roof.parts.filter((p) => p.kind === kind); if (own.length) add({ group: 'roof', kind: 'roof', roof: kind, dn: null, spec: `${Math.round(r[kind] * 1000)} mm`, ...blank, qty: own.reduce((a, p) => a + (p.area ?? 0), 0), unit: 'm²' }); }
+  }
+  const g = ['equipment', 'solar', 'control', 'fitting', 'pipe', 'insulation', 'roof'];
   return [...rows.values()].sort((a, b) => g.indexOf(a.group) - g.indexOf(b.group) || a.kind.localeCompare(b.kind) || (a.dn ?? 0) - (b.dn ?? 0));
 }

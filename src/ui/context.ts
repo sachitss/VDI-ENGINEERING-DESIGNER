@@ -27,6 +27,8 @@ export interface Vis {
   ports: boolean;
   insulation: boolean;
   structure: boolean;
+  /** Roof covering drawn solid instead of see-through. */
+  cover: boolean;
   /** Measuring grid on the floor, the back wall and the left wall. */
   grid: boolean;
   gridBack: boolean;
@@ -44,7 +46,7 @@ export interface Vis {
   /** Part of a house that is shown: everything, the plant room, or one storey by its number. */
   only: 'house' | 'plant' | number;
 }
-export const VIS: Vis = { detail: 'coarse', shade: 'edges', orbit: false, spin: false, transparent: false, colours: true, ports: false, insulation: false, structure: true, grid: false, gridBack: false, gridLeft: false, gridStep: 0.5, envelopes: false, byMaterial: false, legend: true, spaces: false, measure: false, only: 'house' };
+export const VIS: Vis = { detail: 'coarse', shade: 'edges', orbit: false, spin: false, transparent: false, colours: true, ports: false, insulation: false, structure: true, cover: false, grid: false, gridBack: false, gridLeft: false, gridStep: 0.5, envelopes: false, byMaterial: false, legend: true, spaces: false, measure: false, only: 'house' };
 
 /** How dimensions are written. Kept on this computer, not in the project. */
 export interface DimOptions { show: boolean; /** Measured distances stay as dimensions. */ keep: boolean; unit: 'mm' | 'cm' | 'm'; decimals: number; mode: 'clear' | 'centre'; lines: 'axes' | 'direct' | 'both'; large: boolean }
@@ -58,9 +60,9 @@ export type Placing =
 /** window = drag a selection window, points = move from one picked point to another, mirror = pick the mirror line, objects = measure between two objects. */
 export type Tool = 'window' | 'points' | 'mirror' | 'objects' | null;
 /** What the pointer draws or places in the floor plan. */
-export type DrawTool = 'room' | 'door' | 'window' | 'radiator' | 'floor' | 'dhw' | 'manifold' | 'shaft' | 'outdoor' | ItemKind;
-export interface Drawing { use: RoomUse; name: string; /** Name used while the field is empty. */ fallback: string; /** Radiator, mm. */ length: number; height: number; /** 0 = usual spacing of the room. */ spacing: number; door: number; window: number }
-export interface PlanShow { loops: boolean; pipes: boolean; devices: boolean; dims: boolean; items: boolean }
+export type DrawTool = 'room' | 'door' | 'window' | 'radiator' | 'floor' | 'dhw' | 'manifold' | 'shaft' | 'outdoor' | 'pv' | 'thermal' | 'roofWindow' | 'chimney' | 'vent' | ItemKind;
+export interface Drawing { use: RoomUse; name: string; /** Name used while the field is empty. */ fallback: string; /** Radiator, mm. */ length: number; height: number; /** 0 = usual spacing of the room. */ spacing: number; door: number; window: number; /** Solar field. */ rows: number; cols: number; upright: boolean }
+export interface PlanShow { loops: boolean; pipes: boolean; devices: boolean; dims: boolean; items: boolean; /** Structure in the roof plan. */ frame: boolean }
 export type Form = 'move' | 'array' | 'mirror' | 'distance' | null;
 export interface Snap { objects: boolean; walls: boolean; grid: boolean; /** m */ step: number; /** Dragging moves objects; without it, it turns the view. */ drag: boolean }
 
@@ -102,6 +104,9 @@ export interface AppState {
   place: (p: Placing | null) => void;
   /** The kit database opened in this session; it is never stored by this application. */
   products: ProductDb | null;
+  /** The main database holds this part, but its product group is off in this project. */
+  asleep: (part: number) => boolean;
+  loadPart: (part: number) => void;
   /** Manufacturer, catalogue and part chosen in the ribbon or the product search. */
   choice: Choice;
   choices: Options;

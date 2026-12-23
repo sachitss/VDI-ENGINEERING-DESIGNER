@@ -7,7 +7,7 @@ import { overview } from './overview';
 import { DIN, onPaper, SCHEMES, systemId, systemOf, usedSystems, type Shown } from '../core/systems';
 import { planSvg } from './plan';
 import { APP_NAME, POWERED_BY, VERSION } from '../brand';
-import { DEVICE, SIGNAL, fmt, issueText, KIND, nameOf, QUALITY, type Lang } from '../i18n';
+import { DEVICE, SIGNAL, fmt, issueText, KIND, nameOf, QUALITY, type Lang, ROOF_PART } from '../i18n';
 
 const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
@@ -49,7 +49,7 @@ export function tables(s: Solution, lang: Lang): { pumps: Table; consumers: Tabl
     bom: {
       title: t('Stückliste', 'Bill of materials'), numeric: [1, 3],
       head: [t('Position', 'Item'), 'DN', t('Ausführung', 'Specification'), t('Menge', 'Quantity'), t('Einheit', 'Unit'), t('Hersteller', 'Manufacturer'), t('Artikelnummer', 'Article number'), t('Datenquelle', 'Data source')],
-      rows: billOfMaterials(s).map((r) => [r.kind === 'device' ? DEVICE[r.device!][lang === 'de' ? 0 : 1] : r.kind === 'loop' ? t('Heizrohr im Boden', 'Floor heating pipe') : r.kind === 'cabinet' ? t('Heizkreisverteiler im Schrank', 'Manifold in cabinet') : r.kind === 'free' ? partName(r.part!, lang) : r.use === 'radiator' ? t('Heizkörper', 'Radiator') : r.use === 'dhw' ? t('Warmwasserspeicher', 'Hot water tank') : KIND[r.kind][lang === 'de' ? 0 : 1], r.dn2 ? `${r.dn}/${r.dn2}` : r.dn ? String(r.dn) : '', r.spec, f(r.qty, r.unit === 'm' ? 1 : 0), r.unit === 'm' ? 'm' : t('St.', 'pcs'), r.manufacturer, r.articleNo, r.source]),
+      rows: billOfMaterials(s).map((r) => [r.kind === 'device' ? DEVICE[r.device!][lang === 'de' ? 0 : 1] : r.kind === 'loop' ? t('Heizrohr im Boden', 'Floor heating pipe') : r.kind === 'cabinet' ? t('Heizkreisverteiler im Schrank', 'Manifold in cabinet') : r.kind === 'free' ? partName(r.part!, lang) : r.kind === 'roof' ? ROOF_PART[r.roof!][lang === 'de' ? 0 : 1] : r.use === 'radiator' ? t('Heizkörper', 'Radiator') : r.use === 'dhw' ? t('Warmwasserspeicher', 'Hot water tank') : KIND[r.kind][lang === 'de' ? 0 : 1], r.dn2 ? `${r.dn}/${r.dn2}` : r.dn ? String(r.dn) : '', r.spec, f(r.qty, r.unit === 'pcs' ? 0 : 1), r.unit === 'pcs' ? t('St.', 'pcs') : r.unit, r.manufacturer, r.articleNo, r.source]),
     },
     controls: {
       title: t('Regelung', 'Controls'), numeric: [],
@@ -102,7 +102,7 @@ footer{margin-top:26px;border-top:1px solid #cfd8dc;padding-top:10px;display:fle
 <h1>${esc(project.name)}</h1><p>${t('Berechnungsbericht Heizungsverteiler', 'Heating distributor calculation report')} · ${now.toLocaleString(lang === 'de' ? 'de-DE' : 'en-GB')} · ${t('Revision', 'Revision')} ${project.revisions.length ? project.revisions[project.revisions.length - 1]!.no : t('Arbeitsstand', 'working copy')}</p>
 <div class="note">${t('Vorläufige Auslegung, nicht geprüft und nicht freigegeben.', 'Preliminary design, not verified or approved.')} ${missing ? t(`${missing} Druckverluste fehlen; betroffene Förderhöhen sind mit „>“ als Mindestwerte gekennzeichnet.`, `${missing} pressure losses are missing; affected pump heads are marked “>” as minimum values.`) : ''} ${t('Einzelwiderstände beruhen auf allgemeinen ζ-Werten.', 'Local losses use generic ζ values.')}</div>
 <dl>${facts.map(([a, b]) => `<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join('')}</dl>
-${design.building ? design.building.storeys.map((x, i) => (x.rooms.length ? `<h2>${esc(x.name)}</h2>${planSvg(s, i, lang, x.name)}` : '')).join('') : ''}
+${design.building ? design.building.storeys.map((x, i) => (x.rooms.length ? `<h2>${esc(x.name)}</h2>${planSvg(s, i, lang, x.name)}` : '')).join('') + (design.building.roof ? `<h2>${t('Dach', 'Roof')}</h2>${planSvg(s, design.building.storeys.length, lang, t('Dach', 'Roof'))}` : '') : ''}
 <h2>${t('Anlagenschema', 'System schematic')}</h2>${svg}
 <h2>${t('Systeme und Farben', 'Systems and colours')}</h2><table><thead><tr><th></th><th>Code</th><th>System</th><th>${t('Durchflussstoff nach DIN 2403', 'Medium after DIN 2403')}</th><th class=n>${t('Rohr m', 'Pipe m')}</th><th class=n>${t('AutoCAD-Farbe', 'AutoCAD colour')}</th></tr></thead><tbody>${systemTable(s).map(({ x, metres }) => `<tr><td><svg width="46" height="8"><line x1="0" x2="46" y1="4" y2="4" stroke="${onPaper(x.colour)}" stroke-width="4"${x.dashed ? ' stroke-dasharray="10 4"' : ''}/></svg></td><td>${esc(x.code)}</td><td>${esc(x.name[k])}</td><td>${x.din === undefined ? '' : esc(`${x.din} ${DIN[x.din].name[k]}, ${DIN[x.din].ral}`)}</td><td class=n>${f(metres)}</td><td class=n>${x.aci}</td></tr>`).join('')}</tbody></table><p>${esc(SCHEMES[design.library?.scheme ?? 'drawing'][k])}.</p>
 ${table(T.pumps)}${table(T.valves)}${table(T.consumers)}${table(T.issues)}${table(T.sections)}${table(T.bom)}${T.controls.rows.length ? table(T.controls) : ''}

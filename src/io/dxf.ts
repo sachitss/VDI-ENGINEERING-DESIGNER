@@ -83,7 +83,7 @@ export function planDxf(s: Solution, lang: Lang, storeys: number[]): string {
         for (let i = 1; i < pts.length; i++) { g(0, 'LINE'); g(8, layer); g(10, X(pts[i - 1]![0])); g(20, Y(pts[i - 1]![1])); g(11, X(pts[i]![0])); g(21, Y(pts[i]![1])); }
       }
     }
-    text('TITLE', [p.min[0] + 0.5, p.min[1] - 0.4], 0.5, s.design.building!.storeys[n]!.name, false);
+    text('TITLE', [p.min[0] + 0.5, p.min[1] - 0.4], 0.5, s.design.building!.storeys[n]?.name ?? (lang === 'de' ? 'Dach' : 'Roof'), false);
     x0 += p.max[0] - p.min[0] + 1;
   }
   g(0, 'ENDSEC'); g(0, 'EOF');

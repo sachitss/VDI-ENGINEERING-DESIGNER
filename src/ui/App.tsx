@@ -13,6 +13,9 @@ import type { Design, Kind, ProductSnapshot, Project } from '../core/model';
 import { layoutSchematic } from '../core/schematic';
 import { newProject } from '../core/template';
 import { emptyHouse, removeHouse } from '../core/building';
+import { onRoofId, ROOF_TYPES, setRoof, topStorey } from '../core/roof';
+import { ROOF_TYPE } from '../i18n';
+import { SolarFields } from './RoofPanel';
 import { completeDesign } from '../core/controls';
 import { KIND, nameOf, type Lang } from '../i18n';
 import { planDxf, schematicDxf } from '../io/dxf';
@@ -49,6 +52,8 @@ import { styles } from './ViewStyle';
 
 type View = 'schematic' | 'floor' | Camera;
 type Theme = 'light' | 'dark' | 'system';
+/** Tools that work in the roof plan. */
+const ON_ROOF: (DrawTool | null)[] = ['pv', 'thermal', 'roofWindow', 'chimney', 'vent'];
 /** Narrowest and widest properties panel, px. */
 const WIDE = [280, 640] as const;
 const THEMES: Theme[] = ['light', 'dark', 'system'];
@@ -73,7 +78,7 @@ export function App() {
   const [theme, setTheme] = useState<Theme>(() => { try { return THEMES.find((x) => x === localStorage.getItem('ved-theme')) ?? 'system'; } catch { return 'system'; } });
   const [view, setView] = useState<View>('schematic');
   /** The main database, and a database that was opened on its own and is used instead. */
-  const inUse = [...new Set([...Object.values(project.design.overrides).map((o) => o.product?.part), ...(project.design.free ?? []).map((x) => x.product.part)])].filter((x) => x !== undefined).sort((a, b) => a - b).join();
+  const inUse = [...new Set([...Object.values(project.design.overrides).map((o) => o.product?.part), ...(project.design.free ?? []).map((x) => x.product.part), ...(project.design.building?.roof?.solar ?? []).map((x) => x.product?.part)])].filter((x) => x !== undefined).sort((a, b) => a - b).join();
   const { dbs, setDbs: setDbsState, held, active, main, unpacking } = useCatalogue(project.groups, inUse, lang === 'de' ? 'Hauptdatenbank' : 'Main database', (e) => { wanted.current = null; setToast({ text: t(...why[e instanceof KitError ? e.code : 'failed']), bad: true }); });
   const dbsNow = useRef(dbs);
   const [single, setSingle] = useState<ProductDb | null>(null);
@@ -118,7 +123,7 @@ export function App() {
   const t = useCallback((de: string, en: string) => (lang === 'de' ? de : en), [lang]);
   const sol = useMemo(() => solve(project.design), [project.design]);
   // Undo can remove objects that are still selected.
-  const picked = useMemo(() => (picks.length > 1 ? picks.filter((id) => sol.net.components.has(id) || sol.net.pipes.has(id) || project.design.free?.some((x) => x.id === id)) : picks), [picks, sol, project.design]);
+  const picked = useMemo(() => (picks.length > 1 ? picks.filter((id) => sol.net.components.has(id) || sol.net.pipes.has(id) || project.design.free?.some((x) => x.id === id) || id.startsWith('roof:') || onRoofId(project.design.building, id)) : picks), [picks, sol, project.design]);
   const selected = picked.length === 1 ? picked[0]! : null;
   const movable = useMemo(() => withBundles(project.design, picked.filter((id) => isMovable(project.design, sol.geo, id))), [picked, project.design, sol]);
   /** Free products of the selection: they can also be copied, mirrored and removed together. */
@@ -128,12 +133,12 @@ export function App() {
   const [snap, setSnap] = useState<Snap>({ objects: true, walls: true, grid: false, step: 0.1, drag: true });
   const [storey, setStorey] = useState(0);
   const [draw, setDrawState] = useState<DrawTool | null>(null);
-  const [drawing, setDrawingState] = useState<Omit<Drawing, 'fallback'>>({ use: 'living', name: '', length: 1000, height: 600, spacing: 0, door: 0.9, window: 1.2 });
+  const [drawing, setDrawingState] = useState<Omit<Drawing, 'fallback'>>({ use: 'living', name: '', length: 1000, height: 600, spacing: 0, door: 0.9, window: 1.2, rows: 2, cols: 5, upright: true });
   const setDrawing = useCallback((p: Partial<Drawing>) => setDrawingState((x) => ({ ...x, ...p })), []);
-  const [planShow, setPlanShow] = useState<PlanShow>({ loops: true, pipes: true, devices: true, dims: true, items: true });
+  const [planShow, setPlanShow] = useState<PlanShow>({ loops: true, pipes: true, devices: true, dims: true, items: true, frame: true });
   const goPlan = useCallback(() => setView('floor'), []);
   const house = project.design.building;
-  useEffect(() => { if (!house) { setDrawState(null); setView((v) => (v === 'floor' ? 'schematic' : v)); } else setStorey((n) => Math.min(n, house.storeys.length - 1)); }, [house]);
+  useEffect(() => { if (!house) { setDrawState(null); setView((v) => (v === 'floor' ? 'schematic' : v)); } else { setStorey((n) => Math.min(n, house.storeys.length - (house.roof ? 0 : 1))); if (!house.roof) setDrawState((x) => (ON_ROOF.includes(x) ? null : x)); } }, [house]);
   const [ghosts, setGhosts] = useState<Box[]>([]);
   useEffect(() => { if (!movable.length) { setFormState(null); setToolState((x) => (x === 'points' || x === 'mirror' ? null : x)); } }, [movable]);
 
@@ -306,8 +311,8 @@ export function App() {
     [t('Stückliste CSV', 'Bill of materials CSV'), 'bom', () => download('_bom.csv', csv(tables(sol, lang).bom, lang), 'text/csv')],
     [t('Teilstrecken CSV', 'Sections CSV'), 'sections', () => download('_sections.csv', csv(tables(sol, lang).sections, lang), 'text/csv')],
     [t('Regelung CSV', 'Controls CSV'), 'controls', () => download('_controls.csv', csv(tables(sol, lang).controls, lang), 'text/csv')],
-    [t('Grundrisse DXF', 'Floor plans DXF'), 'plans', () => download('_plans.dxf', planDxf(sol, lang, house!.storeys.map((_, i) => i).filter((i) => house!.storeys[i]!.rooms.length)), 'image/vnd.dxf')],
-    [t('Grundriss SVG', 'Floor plan SVG'), 'plansvg', () => { const s = house!.storeys[storey]!; download(`_${s.name.replace(/[^\p{L}\p{N}]+/gu, '_')}.svg`, planSvg(sol, storey, lang, `${project.name}, ${s.name}`), 'image/svg+xml'); }],
+    [t('Grundrisse DXF', 'Floor plans DXF'), 'plans', () => download('_plans.dxf', planDxf(sol, lang, [...house!.storeys.map((_, i) => i).filter((i) => house!.storeys[i]!.rooms.length), ...(house!.roof ? [house!.storeys.length] : [])]), 'image/vnd.dxf')],
+    [t('Grundriss SVG', 'Floor plan SVG'), 'plansvg', () => { const s = house!.storeys[storey] ?? { name: t('Dach', 'Roof') }; download(`_${s.name.replace(/[^\p{L}\p{N}]+/gu, '_')}.svg`, planSvg(sol, storey, lang, `${project.name}, ${s.name}`), 'image/svg+xml'); }],
     [t('3D DXF', '3D DXF'), 'dxf3d', () => download('_3d.dxf', dxf3d(sol, meshes(sol, (id) => nameOf(sol, id, lang))), 'image/vnd.dxf')],
     ['STL', 'stl', () => download('.stl', stl(meshes(sol, (id) => nameOf(sol, id, lang))), 'model/stl')],
     ['OBJ', 'obj', () => download('.obj', obj(meshes(sol, (id) => nameOf(sol, id, lang))), 'model/obj')],
@@ -327,7 +332,7 @@ export function App() {
   const to3d = () => setView((v) => (v === 'schematic' || v === 'floor' ? 'persp' : v));
   const detail = (d: Vis['detail']) => { setVis({ detail: d }); if (!shown) to3d(); };
   const cam = (id: Camera, icon: string, label: string, key?: string, big?: boolean): Command => ({ icon, label, key, big, on: view === id, run: () => { setView(id); setFit((n) => n + 1); } });
-  const flag = (k: 'transparent' | 'colours' | 'ports' | 'insulation' | 'structure' | 'grid' | 'gridBack' | 'gridLeft' | 'envelopes' | 'spaces' | 'orbit' | 'spin' | 'byMaterial', icon: string, label: string): Command => ({ icon, label, on: vis[k], run: () => { setVis({ [k]: !vis[k] }); if (k !== 'spaces' || view !== 'floor') to3d(); } });
+  const flag = (k: 'transparent' | 'colours' | 'ports' | 'insulation' | 'structure' | 'grid' | 'gridBack' | 'gridLeft' | 'envelopes' | 'spaces' | 'orbit' | 'spin' | 'byMaterial' | 'cover', icon: string, label: string): Command => ({ icon, label, on: vis[k], run: () => { setVis({ [k]: !vis[k] }); if (k !== 'spaces' || view !== 'floor') to3d(); } });
   const shade = (k: Vis['shade'], icon: string, label: string): Command => ({ icon, label, on: vis.shade === k, run: () => { setVis({ shade: k }); to3d(); } });
   const panel = (k: keyof typeof panels, icon: string, label: string): Command => ({ icon, label, on: panels[k], run: () => setPanels({ ...panels, [k]: !panels[k] }) });
   const exporter = (id: string, big?: boolean): Command => { const [label, , run] = exporters.find((x) => x[1] === id)!; return { icon: 'export', label, run, big }; };
@@ -336,7 +341,7 @@ export function App() {
   const removable = loners.length > 0 || !!inHouse || (!!selected && !!sol.net.components.get(selected)?.chainItem);
   /** Tools of the 3D view: only one is active, and it needs a view of the room. */
   const setTool = (x: Tool) => { setToolState(x); if (x) { setPlacing(null); setArmed(null); setVis({ measure: false }); setDrawState(null); if (x !== 'window') to3d(); } };
-  const setDraw = (x: DrawTool | null) => { setDrawState(x); if (x) { setToolState(null); setPlacing(null); setArmed(null); setView('floor'); } };
+  const setDraw = (x: DrawTool | null) => { setDrawState(x); if (x) { setToolState(null); setPlacing(null); setArmed(null); setView('floor'); if (house) setStorey((n) => (ON_ROOF.includes(x) ? house.storeys.length : n === house.storeys.length ? topStorey(house) : n)); } if (x === 'pv') setDrawing({ rows: 2, cols: 5 }); if (x === 'thermal') setDrawing({ rows: 1, cols: 2 }); };
   const setForm = (x: Form) => { setFormState(x); if (x) { setToolState(null); setPanels((p) => ({ ...p, right: true })); to3d(); } };
   /** Places in the schematic or in 3D, whichever fits the product. */
   const place = (p: Placing | null) => {
@@ -350,6 +355,8 @@ export function App() {
   const inDb = useMemo(() => { const m = new Map<number, number>(); for (const x of products?.products ?? []) m.set(x.part, (m.get(x.part) ?? 0) + 1); return m; }, [products]);
   /** The main database holds this part, but the project does not load its product group. */
   const asleep = (no: number) => !single && held.has(no) && !active.has(no);
+  /** Loads the product group of a part for this project, without opening the product browser. */
+  const loadPart = (no: number) => setGroups([...new Set([...active].map(groupOf)), groupOf(no)]);
   /** Opens the product browser for a part; asks for the database first if none is open. -1 = any part. */
   const browse = (part: number, ids: string[] = []) => {
     setTargets(ids);
@@ -431,9 +438,9 @@ export function App() {
     parts.slice(1).forEach((u, i) => { d = addDimension(d, { a: id(parts[i]!), b: id(u), mode: dim.mode }); });
     if (d !== design) { change(d); setDim({ show: true }); to3d(); }
   };
-  const look = (ids: string[]) => { pick(ids.filter((id) => sol.net.components.has(id) || sol.net.pipes.has(id) || design.free?.some((x) => x.id === id))); to3d(); setTimeout(() => setFocus((n) => n + 1), 80); };
+  const look = (ids: string[]) => { pick(ids.filter((id) => sol.net.components.has(id) || sol.net.pipes.has(id) || design.free?.some((x) => x.id === id) || (id.startsWith('roof:') && !id.startsWith('roof:edge')) || onRoofId(house, id))); to3d(); setTimeout(() => setFocus((n) => n + 1), 80); };
   const clash = clashRules(design.rules);
-  const test = (k: 'hard' | 'soft' | 'space' | 'openings', icon: string, label: string, hint: string): Command => ({ icon, label, hint, on: clash[k], run: () => change({ ...design, rules: { ...design.rules, clash: { ...design.rules.clash, [k]: !clash[k] } } }) });
+  const test = (k: 'hard' | 'soft' | 'space' | 'openings' | 'roof', icon: string, label: string, hint: string): Command => ({ icon, label, hint, on: clash[k], run: () => change({ ...design, rules: { ...design.rules, clash: { ...design.rules.clash, [k]: !clash[k] } } }) });
   const everything = () => [...(design.free ?? []).map((x) => x.id), ...[...sol.net.components.values()].filter((x) => sol.geo.bodies.some((b) => b.comp === x.id)).map((x) => x.id)];
   const spaced: Command = { icon: 'gap', label: t('Fester Abstand', 'Fixed distance'), on: form === 'distance', off: none, hint: t('Auswahl in vorgegebenem Abstand zum ersten Objekt oder zur Wand anordnen', 'Place the selection at a given distance from the first object or a wall'), run: () => setForm(form === 'distance' ? null : 'distance') };
   const twin = (selected && design.free?.find((x) => x.id === selected)?.product) || undefined;
@@ -462,6 +469,20 @@ export function App() {
       draws('outdoor', 'p22', t('Außeneinheit', 'Outdoor unit'), t('Wärmepumpe als Splitgerät: Außeneinheit neben das Haus, Inneneinheit in den Technikraum', 'Heat pump as split unit: outdoor unit beside the house, indoor unit in the plant room'), true, anyRoom)] },
     { label: t('Geräte', 'Appliances'), items: (['washer', 'dryer', 'sink', 'freezer', 'shelf'] as const).map((k) => draws(k, k, ITEM_NAME[k][lang === 'de' ? 0 : 1], t('Neben eine Wand klicken', 'Click next to a wall'), false, anyRoom)) },
     { label: t('Armaturen und Regelung', 'Valves and controls'), items: [{ icon: 'complete', label: t('Fehlendes ergänzen', 'Add what is missing'), big: true, off: (!design.circuits.length && t('Zuerst Heizflächen setzen', 'Set heaters first')), hint: t('Ergänzt übliche Armaturen, Sicherheitsteile, Antriebe, Fühler und Regler. Vorhandenes bleibt.', 'Adds the usual valves, safety parts, actuators, sensors and controllers. Nothing existing changes.'), run: complete }] },
+  ] };
+  const noRoof = noHouse || (!house?.roof && t('Zuerst eine Dachform wählen', 'Choose a roof type first'));
+  const onTop = (k: DrawTool, icon: string, label: string, hint: string, big?: boolean) => ({ ...draws(k, icon, label, hint, big), off: noRoof });
+  const roofing: RibbonTab = { id: 'roof', label: t('Dach und Solar', 'Roof and solar'), groups: [
+    { label: t('Dachform', 'Roof type'), items: ROOF_TYPES.map((x): Command => ({ icon: `roof-${x}`, label: ROOF_TYPE[x][lang === 'de' ? 0 : 1].replace(/ roof$/, ''), big: true, on: house?.roof?.type === x, off: noHouse || anyRoom, hint: t('Setzt diese Dachform mit üblichen Startwerten. Maße rechts ändern.', 'Sets this roof type with usual starting values. Change the sizes on the right.'), run: () => { change(setRoof(design, x)); setStorey(house!.storeys.length); select('roof'); setPanels((p) => ({ ...p, right: true })); } })) },
+    { label: t('Dachansicht', 'Roof view'), items: [
+      { icon: 'floor', label: t('Dachplan', 'Roof plan'), off: noRoof, on: view === 'floor' && storey === house?.storeys.length, run: () => { setStorey(house!.storeys.length); setView('floor'); } },
+      { icon: 'house', label: t('Dach in 3D', 'Roof in 3D'), off: noRoof, on: vis.only === house?.storeys.length && view !== 'floor', run: () => { setVis({ only: house!.storeys.length }); to3d(); } },
+      { icon: 'params', label: t('Maße, Tragwerk', 'Sizes, structure'), off: noRoof, run: () => { select('roof'); setPanels((p) => ({ ...p, right: true })); } },
+      { ...flag('cover', 'glass', t('Deckung geschlossen', 'Solid covering')), hint: t('Dachdeckung in 3D deckend statt durchsichtig', 'Roof covering solid in 3D instead of see-through') }] },
+    { label: t('Dacheinbauten', 'Roof fittings'), items: [onTop('roofWindow', 'pane', t('Dachfenster', 'Roof window'), t('In den Dachplan klicken', 'Click in the roof plan')), onTop('chimney', 'chimney', t('Schornstein', 'Chimney'), t('In den Dachplan klicken', 'Click in the roof plan')), onTop('vent', 'shaft', t('Dunstrohr', 'Vent pipe'), t('In den Dachplan klicken', 'Click in the roof plan'))] },
+    { label: t('Solarfelder', 'Solar fields'), fields: house?.roof && <SolarFields />, items: [onTop('pv', 'pv', t('Photovoltaik', 'Photovoltaics'), t('Reihen und Spalten wählen, dann in den Dachplan klicken', 'Choose rows and columns, then click in the roof plan'), true), onTop('thermal', 'p19', t('Solarthermie', 'Solar thermal'), t('Reihen und Spalten wählen, dann in den Dachplan klicken', 'Choose rows and columns, then click in the roof plan'), true)] },
+    { label: t('Kollisionsprüfung', 'Clash test'), items: [test('roof', 'roof-gable', t('Dach prüfen', 'Test the roof'), t('Rohre, Bauteile und Geräte gegen Sparren, Pfetten und Deckung; Solarfelder gegen Rand, Dachfenster und einander', 'Pipes, components and appliances against rafters, purlins and covering; solar fields against edge, roof windows and each other')),
+      { icon: 'params', label: t('Ergebnis', 'Results'), run: () => { setBottomTab('clashes'); setPanels((p) => ({ ...p, bottom: true })); } }] },
   ] };
   // ---- Selecting and moving: on the start tab, on the tab Modify and in the right-click menu ----
   const selectAll: Command = { icon: 'all', label: t('Alles auswählen', 'Select all'), key: t('Strg+A', 'Ctrl+A'), hint: t('Alle Bauteile der Anlage und alle freien Produkte', 'All plant components and all free products'), run: () => pick(everything()) };
@@ -520,6 +541,7 @@ export function App() {
       ...(other.length ? [{ label: t('Weitere Blätter', 'Other parts'), items: other.map((no) => ({ ...partButton(no, ''), icon: 'product' })) }] : []),
     ] },
     building,
+    roofing,
     modify,
     { id: 'vdi', label: 'VDI 3805', groups: [
       { label: t('Daten', 'Data'), items: [c.main, c.data,
@@ -556,6 +578,7 @@ export function App() {
         { icon: 'pright', label: t('Freiraum eingeben', 'Enter clear space'), off: !groupable.length && t('Zuerst ein Objekt wählen', 'Select an object first'), run: () => { setPanels((p) => ({ ...p, right: true })); setVis({ spaces: true }); setTimeout(() => { const f = document.querySelector('.fold[data-id=clear]'); f?.querySelector<HTMLElement>('h3 button[aria-expanded=false]')?.click(); f?.scrollIntoView({ block: 'center' }); }, 60); } }] },
       { label: t('Kollisionsprüfung', 'Clash test'), fields: <ClashFields />, items: [
         test('openings', 'door', t('Türen und Fenster', 'Doors and windows'), t('Die Öffnung und der Bereich davor bleiben frei. Tiefe unten im Register Kollisionen, gezeichnet mit „Freiräume“.', 'The opening and the area in front of it stay free. Depth in the tab Clashes below, drawn with “Clear spaces”.')), test('hard', 'hard', t('Hart', 'Hard'), t('Körper, die sich überschneiden', 'Bodies that overlap')), test('soft', 'soft', t('Weich', 'Soft'), t('Körper, die näher als der Mindestabstand sind', 'Bodies closer than the minimum distance')), test('space', 'space', t('Freiraum', 'Space'), t('Körper im Freiraum eines anderen Objekts', 'Bodies in the clear space of another object')),
+        test('roof', 'roof-gable', t('Dach', 'Roof'), t('Dachtragwerk, Deckung, Solarfelder und Dacheinbauten', 'Roof structure, covering, solar fields and roof fittings')),
         { icon: 'params', label: t('Parameter, Ergebnis', 'Parameters, results'), big: true, on: panels.bottom && bottomTab === 'clashes', run: () => { setBottomTab('clashes'); setPanels((p) => ({ ...p, bottom: true })); } }] },
     ] },
     { id: 'view', label: t('Ansicht', 'View'), groups: [
@@ -656,7 +679,7 @@ export function App() {
   const shortcuts = [c.open, c.save, c.undo, c.redo, c.del, selectAll, quarter, tipping, c.insert, { ...replace, label: t('Produkt tauschen oder zuordnen', 'Replace or assign product') }, c.coarse, c.fine, c.fit, c.zoomIn, c.zoomOut, ...cameras, c.measure].filter((x) => x.key);
 
   return (
-    <Ctx.Provider value={{ lang, t, project, sol, selected, select, picked, pick, movable, tool, setTool, form, setForm, snap, ghosts, setGhosts, change, setProject: setProjectState, armed, arm: (k) => { arm(k); if (k) setView('schematic'); }, products, choice, choices, pickChoice, menuAt, zoomStep, reading: reading || (unpacking ? '…' : ''), vis, setVis, show, placing, place, dim, setDim, addDims, look, storey, setStorey, goPlan, draw, setDraw, drawing: { ...drawing, fallback }, setDrawing, plan: planShow, setPlan: setPlanShow }}>
+    <Ctx.Provider value={{ lang, t, project, sol, selected, select, picked, pick, movable, tool, setTool, form, setForm, snap, ghosts, setGhosts, change, setProject: setProjectState, armed, arm: (k) => { arm(k); if (k) setView('schematic'); }, products, asleep, loadPart, choice, choices, pickChoice, menuAt, zoomStep, reading: reading || (unpacking ? '…' : ''), vis, setVis, show, placing, place, dim, setDim, addDims, look, storey, setStorey, goPlan, draw, setDraw, drawing: { ...drawing, fallback }, setDrawing, plan: planShow, setPlan: setPlanShow }}>
       <div className="app" style={{ '--left': panels.left ? '290px' : '26px', '--right': panels.right ? `${wide}px` : '26px', '--bottom': panels.bottom ? (bottomTab === 'library' ? 'max(230px, 42vh)' : '230px') : '28px' } as React.CSSProperties} onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }} onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); void openDatabases([...e.dataTransfer.files]); } }}>
         <header className="top">
           <strong className="brand">{APP_NAME}<small>powered by BIMDAS</small></strong>

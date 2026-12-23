@@ -109,7 +109,8 @@ export interface Rules {
   clash?: Partial<ClashRules>;
 }
 
-export type ClashGroup = 'pipe' | 'comp' | 'free' | 'beam';
+/** roof = roof structure and covering, top = solar panels, roof windows, chimneys and vents. */
+export type ClashGroup = 'pipe' | 'comp' | 'free' | 'beam' | 'roof' | 'top';
 /** Two groups in the order of `ClashGroup`, e.g. "pipe-free". */
 export type ClashPair = `${ClashGroup}-${ClashGroup}`;
 export interface ClashRules {
@@ -121,6 +122,8 @@ export interface ClashRules {
   space: boolean;
   /** Doors and windows: nothing may cross them or stand in front of them. */
   openings: boolean;
+  /** Roof structure, covering and everything on the roof. */
+  roof: boolean;
   /** Clear depth in front of a door and of a window in mm. On the side to which a door opens, at least its width counts. */
   doorMm: number; windowMm: number;
   /** Minimum clear distance of the test in mm. Null = the one the plant is laid out with, `Rules.clearanceMm`. */
@@ -134,7 +137,7 @@ export interface ClashRules {
   /** Exceptions: pairs that are not tested, or have their own minimum distance in mm. */
   pairs: Partial<Record<ClashPair, { off?: boolean; mm?: number }>>;
 }
-export const CLASH: ClashRules = { hard: true, soft: true, space: true, distanceMm: null, toleranceMm: 0, insulation: 'soft', skipBundles: false, pairs: {}, openings: true, doorMm: 600, windowMm: 300 };
+export const CLASH: ClashRules = { hard: true, soft: true, space: true, distanceMm: null, toleranceMm: 0, insulation: 'soft', skipBundles: false, pairs: {}, openings: true, roof: true, doorMm: 600, windowMm: 300 };
 export const clashRules = (r: Rules): ClashRules => ({ ...CLASH, ...r.clash });
 
 export interface RoomInput {
@@ -325,6 +328,74 @@ export interface Building {
   outdoor?: { x: number; y: number; turns: 0 | 1 | 2 | 3 };
   /** Field devices are planned; those listed in `off` are left out. */
   controls?: { off: string[] };
+  /** Absent in projects saved before version 0.12 and while the house has no roof. */
+  roof?: Roof;
+}
+
+export type RoofType = 'flat' | 'mono' | 'gable' | 'hip' | 'halfhip' | 'tent' | 'mansard';
+/** Roof over the outer walls. Sizes are entered by the engineer; nothing here is a structural calculation. Lengths in m, angles in degrees. */
+export interface Roof {
+  type: RoofType;
+  /** Direction of the ridge and of the eaves in the plan. Without meaning for hip and tent roofs. */
+  ridge: 'x' | 'y';
+  /** Mono-pitch or flat roof that falls to the back or to the left. */
+  flip?: boolean;
+  /** Pitch of the main slopes; of the upper ones of a mansard roof. */
+  pitch: number;
+  /** Second pitch: hip ends of a hip or half-hip roof, lower slopes of a mansard roof. */
+  pitch2: number;
+  /** Half-hip: part of the roof height that the hip end cuts off. Mansard: height of the lower slopes in m. */
+  part: number;
+  /** The rooms of the top storey reach up to the slopes. Otherwise there is a ceiling and an attic above it. */
+  open?: boolean;
+  /** Load-bearing ceiling under the attic. */
+  ceiling: number;
+  /** Height of the wall under the eaves above the floor of the attic or of the open storey. */
+  knee: number;
+  eaves: number; verge: number;
+  rafter: { w: number; h: number; spacing: number };
+  /** Purlins between eaves and ridge on each slope. */
+  purlins: number; purlin: { w: number; h: number };
+  collar?: boolean; posts?: boolean;
+  /** Battens and covering above the rafters; lining under the rafters of an open storey. */
+  cover: number; lining: number;
+  /** Flat roof: height of the parapet above the covering. */
+  parapet: number;
+  /** Distance of panels to the edge of a slope. */
+  margin: number;
+  /** Compass direction of the upper edge of the plan. 0 = north. */
+  north: number;
+  fittings: RoofFitting[]; solar: SolarField[];
+}
+/** Roof window, chimney or vent pipe. x, y = middle in the plan, m. */
+export interface RoofFitting {
+  id: string; kind: 'window' | 'chimney' | 'vent'; name: string; x: number; y: number;
+  /** Width along the eaves, length up the slope (window) or depth (chimney), mm. A vent uses the first one as diameter. */
+  size: [number, number];
+  /** Height above the covering, mm. */
+  above: number;
+  /** Rafters in the way are cut and carried by trimmers. */
+  trim?: boolean;
+}
+export interface SolarField {
+  id: string; kind: 'pv' | 'thermal'; name: string;
+  /** Middle of the field in the plan, m. The slope follows from it. */
+  x: number; y: number;
+  rows: number; cols: number;
+  /** Long side of the module up the slope. */
+  upright: boolean;
+  /** Length, width and thickness of one module, mm. */
+  size: P3;
+  /** PV: rated power of one module, W. Thermal: aperture area of one collector, m². Null = not known. */
+  rated: number | null;
+  /** Gap between modules and distance between covering and module, mm. */
+  gap: number; standoff: number;
+  /** Racks on a flat roof: tilt, free distance between rows in m, and the side they face (0 = lower edge of the plan, then clockwise seen from above). */
+  tilt: number; rowGap: number; face: 0 | 1 | 2 | 3;
+  /** Yearly yield per kWp or per m² of aperture, entered from a calculation. */
+  yield: number | null;
+  /** Collector of a manufacturer, VDI 3805 part 19. */
+  product?: ProductSnapshot;
 }
 
 export interface Design {

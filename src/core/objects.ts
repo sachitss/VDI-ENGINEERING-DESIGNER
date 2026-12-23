@@ -15,12 +15,12 @@ export interface ObjectType {
   /** Blatt of VDI 3805. */
   part?: number;
 }
-export type MaterialId = 'steel' | 'copper' | 'stainless' | 'pex' | 'insulation' | 'brass' | 'castIron' | 'coated' | 'enamel' | 'galvanised' | 'plastic' | 'concrete' | 'masonry' | 'glass' | 'frame';
+export type MaterialId = 'steel' | 'copper' | 'stainless' | 'pex' | 'insulation' | 'brass' | 'castIron' | 'coated' | 'enamel' | 'galvanised' | 'plastic' | 'concrete' | 'masonry' | 'glass' | 'frame' | 'timber' | 'tile';
 
 const o = (id: string, group: ObjectGroup, de: string, en: string, colour: string, look: MaterialId, cls: string, type: string, part?: number): ObjectType => ({ id, group, name: [de, en], colour, look, ifc: [cls, `.${type}.`], ...(part && { part }) });
 export const OBJECTS: ObjectType[] = [
   o('boiler', 'source', 'Heizkessel', 'Boiler', '#5b7f86', 'coated', 'IFCBOILER', 'WATER', 3), o('heatPump', 'source', 'Wärmepumpe', 'Heat pump', '#7c8f98', 'coated', 'IFCUNITARYEQUIPMENT', 'USERDEFINED', 22), o('indoor', 'source', 'Inneneinheit der Wärmepumpe', 'Indoor unit of the heat pump', '#8fa3ab', 'coated', 'IFCUNITARYEQUIPMENT', 'USERDEFINED', 22),
-  o('heatExchanger', 'source', 'Wärmeübertrager', 'Heat exchanger', '#4a6a86', 'coated', 'IFCHEATEXCHANGER', 'PLATE', 11), o('solar', 'source', 'Sonnenkollektor', 'Solar collector', '#27415e', 'glass', 'IFCSOLARDEVICE', 'SOLARCOLLECTOR', 19),
+  o('heatExchanger', 'source', 'Wärmeübertrager', 'Heat exchanger', '#4a6a86', 'coated', 'IFCHEATEXCHANGER', 'PLATE', 11), o('solar', 'source', 'Sonnenkollektor', 'Solar collector', '#27415e', 'glass', 'IFCSOLARDEVICE', 'SOLARCOLLECTOR', 19), o('pv', 'source', 'Photovoltaikmodul', 'Photovoltaic module', '#16243c', 'glass', 'IFCSOLARDEVICE', 'SOLARPANEL'),
   o('buffer', 'store', 'Pufferspeicher', 'Buffer tank', '#b4bdc2', 'insulation', 'IFCTANK', 'STORAGE', 20), o('dhwTank', 'store', 'Trinkwasserspeicher', 'Hot water tank', '#c3ccd1', 'insulation', 'IFCTANK', 'STORAGE', 20),
   o('separator', 'store', 'Hydraulische Weiche', 'Hydraulic separator', '#8d9aa1', 'coated', 'IFCTANK', 'USERDEFINED'), o('expansion', 'store', 'Ausdehnungsgefäß', 'Expansion vessel', '#c0392b', 'coated', 'IFCTANK', 'PRESSUREVESSEL'),
   o('pump', 'pump', 'Umwälzpumpe', 'Circulating pump', '#1f5fa8', 'castIron', 'IFCPUMP', 'CIRCULATOR', 4),
@@ -63,7 +63,7 @@ export const MATERIALS: MaterialType[] = [
   m('steel', 'Stahlrohr', 'Steel pipe', '#6d767b', 0.6, 0.5, ['EN 10255 / EN 10220', 'EN 10255 / EN 10220']), m('copper', 'Kupferrohr', 'Copper pipe', '#c27a4e', 0.7, 0.35, ['EN 1057', 'EN 1057']), m('stainless', 'Edelstahl', 'Stainless steel', '#c4cbcf', 0.75, 0.28),
   m('pex', 'Kunststoffrohr, Heizrohr im Boden', 'Plastic pipe, floor heating pipe', '#e6e1d6', 0, 0.6), m('insulation', 'Dämmung', 'Insulation', '#dfe5e7', 0.05, 0.8), m('brass', 'Messing, Rotguss', 'Brass, gunmetal', '#c9a55a', 0.65, 0.35),
   m('castIron', 'Gusseisen, lackiert', 'Cast iron, painted', '#34556e', 0.3, 0.5), m('coated', 'Stahlblech, beschichtet', 'Sheet steel, coated', '#a3adb2', 0.15, 0.5), m('enamel', 'Lack oder Emaille, weiß', 'White paint or enamel', '#f3f5f4', 0.05, 0.4), m('galvanised', 'Stahlblech, verzinkt', 'Sheet steel, galvanised', '#b5bdc1', 0.6, 0.42), m('plastic', 'Kunststoffgehäuse', 'Plastic housing', '#e4e6e3', 0, 0.55),
-  m('concrete', 'Beton', 'Concrete', '#aab6ba', 0, 0.95), m('masonry', 'Mauerwerk, Putz', 'Masonry, plaster', '#c3cdd0', 0, 0.95), m('glass', 'Glas', 'Glass', '#8fc4de', 0.1, 0.1), m('frame', 'Stahlprofil, Unterzug', 'Steel section, beam', '#7f8b90', 0.4, 0.6),
+  m('concrete', 'Beton', 'Concrete', '#aab6ba', 0, 0.95), m('masonry', 'Mauerwerk, Putz', 'Masonry, plaster', '#c3cdd0', 0, 0.95), m('glass', 'Glas', 'Glass', '#8fc4de', 0.1, 0.1), m('frame', 'Stahlprofil, Unterzug', 'Steel section, beam', '#7f8b90', 0.4, 0.6), m('timber', 'Bauholz', 'Structural timber', '#c69a5e', 0, 0.8), m('tile', 'Dachdeckung', 'Roof covering', '#a4513c', 0, 0.85),
 ];
 const matById = new Map(MATERIALS.map((x) => [x.id, x]));
 export const materialType = (lib: Library | undefined, id: MaterialId): MaterialType => { const x = matById.get(id)!; const own = lib?.materials?.[id]; return isColour(own) ? { ...x, colour: own } : x; };

@@ -6,6 +6,9 @@ import { sameMaker } from '../products/changes';
 import { snapshotOf } from '../products/kit';
 import type { Building, Design, ItemKind, Opening, RoomUse } from '../core/model';
 import { DEVICE, fmt, nameOf, SIGNAL } from '../i18n';
+import { heightsOf, ratingOf, roofOf, setRoof } from '../core/roof';
+import { ROOF_TYPE } from '../i18n';
+import { roofProps } from './RoofPanel';
 import { useApp } from './context';
 import { Badge, Check, Num, Pick, Row, Text } from './fields';
 import { Fold, ProductData } from './ProductData';
@@ -42,7 +45,14 @@ export function HouseTab() {
   const b = d.building;
   if (!b) return <section><p className="muted">{t('Dieses Projekt besteht nur aus dem Technikraum. Ein Haus mit Geschossen beginnt unter „Gebäude“, „Neues Haus“.', 'This project is a plant room only. A house with storeys starts under “Building”, “New house”.')}</p></section>;
   const heaters = (room: string) => d.circuits.flatMap((c) => c.consumers.filter((u) => u.place?.room === room).map((u) => ({ id: `${c.id}.${u.id}`, c, u })));
+  const roof = roofOf(d);
   return <>
+    <Fold id="storey-roof" title={t('Dach', 'Roof')} note={roof ? ROOF_TYPE[roof.roof.type][lang === 'de' ? 0 : 1] : ''} open>
+      {roof ? <><div className="addrow"><button className={storey === b.storeys.length ? 'primary' : ''} onClick={() => { setStorey(b.storeys.length); goPlan(); }}>{t('Dachplan', 'Roof plan')}</button><button className={selected === 'roof' ? 'on' : ''} onClick={() => select('roof')}>{t('Form und Tragwerk', 'Type and structure')}</button></div>
+        <ul className="tree">{roof.solar.map((x) => <li key={x.field.id}><button className={selected === x.field.id ? 'on' : ''} onClick={() => { setStorey(b.storeys.length); select(x.field.id); goPlan(); }}><b>{x.field.name}</b><span>{x.count} × {ratingOf(x) !== null && `· ${fmt(lang, ratingOf(x)!, 1)} ${x.field.kind === 'pv' ? 'kWp' : 'm²'}`}</span></button></li>)}
+          {roof.roof.fittings.map((x) => <li key={x.id}><button className={selected === x.id ? 'on' : ''} onClick={() => { setStorey(b.storeys.length); select(x.id); goPlan(); }}><b>{x.name}</b></button></li>)}</ul></>
+        : <div className="addrow"><button onClick={() => { change(setRoof(d, 'gable')); select('roof'); }}>+ {t('Satteldach', 'Gable roof')}</button><span className="muted">{t('Weitere Formen im Register „Dach und Solar“.', 'More types on the tab “Roof and solar”.')}</span></div>}
+    </Fold>
     {b.storeys.map((s, i) => [s, i] as const).reverse().map(([s, i]) => (
       <Fold key={s.id} id={`storey-${i}`} title={s.name} note={`${fmt(lang, s.rooms.reduce((a, r) => a + area(r), 0), 0)} m²`} open>
         <div className="addrow"><button className={storey === i ? 'primary' : ''} onClick={() => { setStorey(i); goPlan(); }}>{t('Grundriss', 'Floor plan')}</button>
@@ -123,6 +133,8 @@ export function HeaterFold({ id }: { id: string }) {
 export function houseProps(d: Design, id: string): (() => React.ReactNode) | null {
   const b = d.building;
   if (!b) return null;
+  const roof = roofProps(d, id);
+  if (roof) return roof;
   if (b.storeys.some((s) => s.rooms.some((r) => r.id === id))) return () => <RoomProps id={id} />;
   if (b.storeys.some((s) => s.id === id)) return () => <StoreyProps id={id} />;
   if (b.storeys.some((s) => s.openings.some((o) => o.id === id))) return () => <OpeningProps id={id} />;
@@ -142,6 +154,7 @@ function RoomProps({ id }: { id: string }) {
   const set = (p: Parameters<typeof editRoom>[2]) => change(editRoom(d, id, p));
   const own = d.circuits.flatMap((c) => c.consumers.filter((u) => u.place?.room === id).map((u) => ({ id: `${c.id}.${u.id}`, name: `${u.name}, ${c.name}`, kw: u.loadKw })));
   const net = (r.l - surface(b, r, 1) - surface(b, r, 3)) * (r.w - surface(b, r, 0) - surface(b, r, 2));
+  const under = heightsOf(d, r);
   return <div className="scroll"><section>
     <Head id={id} />
     {badRooms(b, s).includes(id) && <div className="note error"><b>{t('Raum überschneidet sich', 'Room overlaps')}</b>{t('Maße ändern.', 'Change its size.')}</div>}
@@ -153,6 +166,7 @@ function RoomProps({ id }: { id: string }) {
     </div>
     <Row label={t('Fläche, Achsmaß', 'Area, wall axes')}>{fmt(lang, area(r), 1)} m²</Row>
     <Row label={t('Fläche, licht', 'Area, clear')}>{fmt(lang, net, 1)} m²</Row>
+    {under && <><Row label={t('Höhe ab 2 m', '2 m high or more')}>{fmt(lang, under.high, 1)} m²</Row><Row label={t('Höhe 1 bis 2 m', '1 to 2 m high')}>{fmt(lang, under.middle, 1)} m²</Row><Row label={t('Höhe unter 1 m', 'Less than 1 m high')}>{fmt(lang, under.low, 1)} m²</Row><Row label={t('Wohnfläche unter der Schräge (WoFlV § 4)', 'Living area under the slope (WoFlV § 4)')}>{fmt(lang, under.high + under.middle / 2, 1)} m² <Badge q="calculated" /></Row><p className="muted">{t('Ab 2 m Höhe zählt die Fläche ganz, von 1 bis 2 m halb. Innenwände, Heizkörper und Einbauten sind nicht abgezogen.', 'Area counts fully from 2 m of height and half from 1 to 2 m. Heaters and built-in parts are not deducted.')}</p></>}
     <Row label={t('Wärmebedarf', 'Heat demand')}>{fmt(lang, area(r) * r.demand, 0)} W <Badge q="estimate" /></Row>
     <p className="muted">{t('Fläche mal eingegebener Wert. Das ersetzt keine Heizlastberechnung nach DIN EN 12831.', 'Area times the entered value. This does not replace a heat load calculation to EN 12831.')}</p>
   </section>
