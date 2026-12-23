@@ -37,10 +37,14 @@ export interface Vis {
   /** Clear spaces of manufacturers and of the project. */
   spaces: boolean;
   measure: boolean;
+  /** Pipes and bodies in the colour of their material instead of system and part type. */
+  byMaterial: boolean;
+  /** Colours of the systems in the drawing area. */
+  legend: boolean;
   /** Part of a house that is shown: everything, the plant room, or one storey by its number. */
   only: 'house' | 'plant' | number;
 }
-export const VIS: Vis = { detail: 'coarse', shade: 'edges', orbit: false, spin: false, transparent: false, colours: true, ports: false, insulation: false, structure: true, grid: false, gridBack: false, gridLeft: false, gridStep: 0.5, envelopes: false, spaces: false, measure: false, only: 'house' };
+export const VIS: Vis = { detail: 'coarse', shade: 'edges', orbit: false, spin: false, transparent: false, colours: true, ports: false, insulation: false, structure: true, grid: false, gridBack: false, gridLeft: false, gridStep: 0.5, envelopes: false, byMaterial: false, legend: true, spaces: false, measure: false, only: 'house' };
 
 /** How dimensions are written. Kept on this computer, not in the project. */
 export interface DimOptions { show: boolean; /** Measured distances stay as dimensions. */ keep: boolean; unit: 'mm' | 'cm' | 'm'; decimals: number; mode: 'clear' | 'centre'; lines: 'axes' | 'direct' | 'both'; large: boolean }

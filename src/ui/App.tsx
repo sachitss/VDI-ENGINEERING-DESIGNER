@@ -1,7 +1,7 @@
 import { ALL, choose, optionsFor, type Choice } from '../products/choice';
 import { ChoiceFields } from './ChoiceFields';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { VERSION } from '../brand';
+import { APP_NAME, VERSION } from '../brand';
 import { solve } from '../core/engine';
 import { align, boxes, commonParent, distribute, freeName, dissolve, makeGroup, moveBy, removeAll, turn, unitsOf, withBundles, withoutLost, type Axis, type Box, type Side } from '../core/arrange';
 import { removeItem } from '../core/edit';
@@ -247,7 +247,7 @@ export function App() {
   const to3d = () => setView((v) => (v === 'schematic' || v === 'floor' ? 'persp' : v));
   const detail = (d: Vis['detail']) => { setVis({ detail: d }); if (!shown) to3d(); };
   const cam = (id: Camera, icon: string, label: string, key?: string, big?: boolean): Command => ({ icon, label, key, big, on: view === id, run: () => { setView(id); setFit((n) => n + 1); } });
-  const flag = (k: 'transparent' | 'colours' | 'ports' | 'insulation' | 'structure' | 'grid' | 'gridBack' | 'gridLeft' | 'envelopes' | 'spaces' | 'orbit' | 'spin', icon: string, label: string): Command => ({ icon, label, on: vis[k], run: () => { setVis({ [k]: !vis[k] }); to3d(); } });
+  const flag = (k: 'transparent' | 'colours' | 'ports' | 'insulation' | 'structure' | 'grid' | 'gridBack' | 'gridLeft' | 'envelopes' | 'spaces' | 'orbit' | 'spin' | 'byMaterial', icon: string, label: string): Command => ({ icon, label, on: vis[k], run: () => { setVis({ [k]: !vis[k] }); to3d(); } });
   const shade = (k: Vis['shade'], icon: string, label: string): Command => ({ icon, label, on: vis.shade === k, run: () => { setVis({ shade: k }); to3d(); } });
   const panel = (k: keyof typeof panels, icon: string, label: string): Command => ({ icon, label, on: panels[k], run: () => setPanels({ ...panels, [k]: !panels[k] }) });
   const exporter = (id: string, big?: boolean): Command => { const [label, , run] = exporters.find((x) => x[1] === id)!; return { icon: 'export', label, run, big }; };
@@ -301,6 +301,8 @@ export function App() {
   const other = [...inDb.keys()].filter((no) => !PARTS.some((x) => x.no === no)).sort((a, b) => a - b);
   const themes: Record<Theme, [string, string]> = { light: ['sun', t('Hell', 'Light')], dark: ['moon', t('Dunkel', 'Dark')], system: ['screen', t('Wie Windows', 'Like Windows')] };
   const themeGroup = { label: t('Farbschema', 'Colour theme'), items: THEMES.map((k): Command => ({ icon: themes[k][0], label: themes[k][1], big: true, on: theme === k, run: () => setTheme(k) })) };
+  const library = { icon: 'library', label: t('Farb- und Systembibliothek', 'Colour and system library'), big: true, on: panels.bottom && bottomTab === 'library', run: () => { setBottomTab('library'); setPanels((p) => ({ ...p, bottom: true })); } };
+  const colourGroup = { label: t('Systemfarben', 'System colours'), items: [library, { icon: 'legend', label: t('Legende', 'Legend'), on: vis.legend, run: () => setVis({ legend: !vis.legend }) }, flag('byMaterial', 'material', t('Nach Material', 'By material'))] };
   const levels = { label: 'VDI 3805', items: [c.symbol, c.coarse, c.fine] };
   // ---- Modify: works on free products; plant components can only be the reference ----
   const design = project.design;
@@ -443,10 +445,11 @@ export function App() {
       { label: t('Kamera', 'Camera'), items: [c.fit, ...cameras] }, { label: t('Visualisierung', 'Visual style'), items: shades },
       { label: t('Drehen', 'Turn'), items: [flag('orbit', 'orbit', 'Orbit'), flag('spin', 'spin', t('Automatisch', 'Automatic'))] },
       { label: t('Anzeigen', 'Show'), items: [flag('insulation', 'insulation', t('Dämmung', 'Insulation')), flag('structure', 'structure', t('Baukörper', 'Structure')), flag('grid', 'grid', t('Messraster', 'Measuring grid'))] },
+      colourGroup,
       { label: t('Fenster', 'Panels'), items: [panel('left', 'pleft', t('Anlage und Produkte', 'System and products')), panel('right', 'pright', t('Eigenschaften', 'Properties')), panel('bottom', 'pbottom', t('Unteres Fenster', 'Bottom panel'))] },
       themeGroup,
     ] },
-    { id: 'settings', label: t('Einstellungen', 'Settings'), groups: [{ label: t('Sprache', 'Language'), items: [c.language] }, themeGroup] },
+    { id: 'settings', label: t('Einstellungen', 'Settings'), groups: [{ label: t('Sprache', 'Language'), items: [c.language] }, themeGroup, colourGroup] },
     { id: 'help', label: t('Hilfe', 'Help'), groups: [{ label: t('Hilfe', 'Help'), items: [{ icon: 'keys', label: t('Tastenkürzel', 'Shortcuts'), big: true, run: () => setHelp('keys') }, { icon: 'info', label: t('Über', 'About'), big: true, run: () => setHelp('about') }] }] },
   ];
   const run = (x: Command) => { if (!x.off) x.run(); };
@@ -489,9 +492,9 @@ export function App() {
 
   return (
     <Ctx.Provider value={{ lang, t, project, sol, selected, select, picked, pick, movable, tool, setTool, form, setForm, snap, ghosts, setGhosts, change, setProject: setProjectState, armed, arm: (k) => { arm(k); if (k) setView('schematic'); }, products, choice, choices, pickChoice, vis, setVis, show, placing, place, dim, setDim, addDims, look, storey, setStorey, goPlan, draw, setDraw, drawing: { ...drawing, fallback }, setDrawing, plan: planShow, setPlan: setPlanShow }}>
-      <div className="app" style={{ '--left': panels.left ? '290px' : '26px', '--right': panels.right ? `${wide}px` : '26px', '--bottom': panels.bottom ? '230px' : '28px' } as React.CSSProperties} onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }} onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); void openDatabase(e.dataTransfer.files[0]!); } }}>
+      <div className="app" style={{ '--left': panels.left ? '290px' : '26px', '--right': panels.right ? `${wide}px` : '26px', '--bottom': panels.bottom ? (bottomTab === 'library' ? 'max(230px, 42vh)' : '230px') : '28px' } as React.CSSProperties} onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }} onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); void openDatabase(e.dataTransfer.files[0]!); } }}>
         <header className="top">
-          <strong className="brand">VDI Engineering Designer</strong>
+          <strong className="brand">{APP_NAME}<small>powered by BIMDAS</small></strong>
           <input className="pname" aria-label={t('Projektname', 'Project name')} value={project.name} onChange={(e) => setProjectState({ ...project, name: e.target.value })} />
           <span className="spacer" />
           <button className={`saved${stored === 'no' || !folderOk ? ' bad' : ''}`} onClick={() => setSaving(true)} title={t('Sicherungen und Projekte öffnen', 'Open backups and projects')}>{stored === 'no' ? t('Wird hier nicht gespeichert', 'Not saved here') : !folderOk ? t('Gespeichert, aber Sicherungsordner nicht erreichbar', 'Saved, but backup folder not available') : savedAt ? `✓ ${t('Gespeichert', 'Saved')} ${savedAt.toLocaleTimeString(lang === 'de' ? 'de-DE' : 'en-GB', { hour: '2-digit', minute: '2-digit' })}` : t('Speichert …', 'Saving …')}</button>
@@ -513,7 +516,7 @@ export function App() {
         {saving && <BackupDialog stored={stored === 'yes'} every={every} setEvery={setEvery} backUp={backUp} load={load} download={save} onClose={closeSaving} />}
         {shown && <ProductView product={shown} onClose={closeProduct} />}
         {help && <div className="modal" onMouseDown={(e) => { if (e.target === e.currentTarget) setHelp(null); }}><div className="dialog small" role="dialog" aria-modal aria-label={help === 'keys' ? t('Tastenkürzel', 'Shortcuts') : t('Über', 'About')}>
-          <header><h2>{help === 'keys' ? t('Tastenkürzel', 'Shortcuts') : 'VDI Engineering Designer'}</h2><button autoFocus onClick={() => setHelp(null)}>{t('Schließen', 'Close')}</button></header>
+          <header><h2>{help === 'keys' ? t('Tastenkürzel', 'Shortcuts') : APP_NAME}</h2><button autoFocus onClick={() => setHelp(null)}>{t('Schließen', 'Close')}</button></header>
           <div className="scroll"><section>{help === 'keys' ? <dl>{shortcuts.map((x) => [<dt key={`${x.label}k`}>{x.key}</dt>, <dd key={x.label}>{x.label}</dd>])}<dt>{t('Strg+Klick', 'Ctrl+click')}</dt><dd>{t('Zur Auswahl dazunehmen oder herausnehmen', 'Add to or take out of the selection')}</dd><dt>{t('Pfeiltasten, Bild auf/ab', 'Arrow keys, Page up/down')}</dt><dd>{t('Freie Produkte um die Rasterweite verschieben, mit Umschalt um 1 cm', 'Move free products by the grid step, with Shift by 1 cm')}</dd><dt>{t('Strg+F1', 'Ctrl+F1')}</dt><dd>{t('Menüband ein- oder ausklappen', 'Show or hide the ribbon')}</dd></dl>
             : <><p>{t(`Version ${VERSION}. Produktdaten kommen aus der Access-Datenbank des VDI DMS Kit. Ergebnisse sind nicht zertifiziert und vor der Ausführung fachlich zu prüfen.`, `Version ${VERSION}. Product data come from the Access database of the VDI DMS Kit. Results are not certified and need professional review before construction.`)}</p><Powered /></>}</section></div>
         </div></div>}

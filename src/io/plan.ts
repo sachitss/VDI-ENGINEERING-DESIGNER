@@ -2,12 +2,14 @@ import { ALONG, area, FACE, frameOf, wallPieces } from '../core/building';
 import type { Solution } from '../core/engine';
 import { heaterSize, LOOP, unitSize } from '../core/house';
 import type { ItemKind } from '../core/model';
+import { lighter, onPaper, system, systemOf, type Shown } from '../core/systems';
 import { DEVICE, fmt, nameOf, type Lang } from '../i18n';
 
 /** Floor plan of one storey as simple shapes: the screen, SVG and DXF draw the same list. Metres, y downwards. */
 export type Layer = 'WALL' | 'GLASS' | 'DOOR' | 'ROOM' | 'HEATER' | 'LOOP' | 'SUPPLY' | 'RETURN' | 'EQUIPMENT' | 'DEVICE' | 'SHAFT' | 'DIM';
 export type P2 = [number, number];
-export type Shape2 = { layer: Layer; id?: string } & (
+/** `sys` = system of a pipe; it sets colour, line type and the layer in DXF. */
+export type Shape2 = { layer: Layer; id?: string; sys?: Shown } & (
   | { t: 'poly'; pts: P2[]; close?: boolean; fill?: boolean; width?: number }
   | { t: 'arc'; c: P2; r: number; from: P2; to: P2 }
   | { t: 'circle'; c: P2; r: number; fill?: boolean }
@@ -29,10 +31,11 @@ export function planOf(s: Solution, storey: number, lang: Lang, o: { loops?: boo
   /** Rectangle with its back towards −face. */
   const turned = (x: number, y: number, l: number, w: number, turns: number): [number, number, number, number] => { const [a, c] = turns % 2 ? [w / 2, l / 2] : [l / 2, w / 2]; return [x - a, y - c, x + a, y + c]; };
 
+  const floorPipe = system(d.library, 'FBV');
   for (const r of st.rooms) box('ROOM', r.x, r.y, r.x + r.l, r.y + r.w, r.id);
   if (loops) for (const c of d.circuits) for (const u of c.consumers) {
     const loop = s.geo.house?.loops.get(`${c.id}.${u.id}`);
-    if (loop && u.place?.storey === st.id) out.push({ layer: 'LOOP', t: 'poly', id: `${c.id}.${u.id}`, pts: loop.line.map((p) => [p[0] + f.ox, p[1] + f.oy]), width: LOOP.od / 1000 });
+    if (loop && u.place?.storey === st.id) out.push({ layer: 'LOOP', t: 'poly', id: `${c.id}.${u.id}`, sys: floorPipe, pts: loop.line.map((p) => [p[0] + f.ox, p[1] + f.oy]), width: LOOP.od / 1000 });
   }
   for (const w of wallPieces(b, st)) {
     if (w.glass) { box('GLASS', w.min[0], w.min[1], w.max[0], w.max[1]); continue; }
@@ -92,14 +95,15 @@ export function planOf(s: Solution, storey: number, lang: Lang, o: { loops?: boo
       if (!p) continue;
       const od = s.sizes.pipes.get(id)!.size.od / 1000;
       const layer = p.side === 's' ? 'SUPPLY' : 'RETURN';
+      const sys = systemOf(d, p);
       let run: P2[] = [];
-      const flush = () => { if (run.length > 1) out.push({ layer, t: 'poly', pts: run, id, width: od }); run = []; };
+      const flush = () => { if (run.length > 1) out.push({ layer, t: 'poly', pts: run, id, width: od, sys }); run = []; };
       for (let i = 1; i < r.length; i++) {
         const [a, c] = [r[i - 1]!, r[i]!];
         const flat = Math.abs(a[2] - c[2]) < 0.01;
         if (flat && a[2] > low && a[2] < z0 + st.height + 0.01) { if (!run.length) run.push([a[0] + f.ox, a[1] + f.oy]); run.push([c[0] + f.ox, c[1] + f.oy]); continue; }
-        if (!flat && Math.min(a[2], c[2]) < z0 && Math.max(a[2], c[2]) > z0 + st.height) { flush(); out.push({ layer, t: 'circle', c: [a[0] + f.ox, a[1] + f.oy], r: od, id, fill: true }); }
-        else if (!flat && run.length === 0 && Math.abs(a[2] - c[2]) > 1 && Math.max(a[2], c[2]) > low && Math.min(a[2], c[2]) < z0 + st.height) out.push({ layer, t: 'circle', c: [a[0] + f.ox, a[1] + f.oy], r: od, id });
+        if (!flat && Math.min(a[2], c[2]) < z0 && Math.max(a[2], c[2]) > z0 + st.height) { flush(); out.push({ layer, t: 'circle', c: [a[0] + f.ox, a[1] + f.oy], r: od, id, fill: true, sys }); }
+        else if (!flat && run.length === 0 && Math.abs(a[2] - c[2]) > 1 && Math.max(a[2], c[2]) > low && Math.min(a[2], c[2]) < z0 + st.height) out.push({ layer, t: 'circle', c: [a[0] + f.ox, a[1] + f.oy], r: od, id, sys });
       }
       flush();
     }
@@ -146,7 +150,10 @@ export const colourOf = (l: Layer): number => INK[l][3];
 const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
 export function shapeSvg(x: Shape2): string {
-  const [stroke, fill, w] = INK[x.layer];
+  const [s0, f0, w] = INK[x.layer];
+  // The pipe in the floor stays pale, so that rooms remain readable.
+  const own = x.sys && onPaper(x.layer === 'LOOP' ? lighter(x.sys.colour, 0.45) : x.sys.colour);
+  const [stroke, fill] = [own ?? s0, own ? (x.layer === 'LOOP' ? 'none' : own) : f0];
   if (x.t === 'text') return `<text paint-order="stroke" stroke="#fff" stroke-width="${(x.size * 0.22).toFixed(3)}" stroke-linejoin="round" x="${x.at[0].toFixed(3)}" y="${x.at[1].toFixed(3)}" font-size="${x.size.toFixed(3)}" text-anchor="middle" dominant-baseline="central"${x.bold ? ' font-weight="600"' : ''} fill="${x.layer === 'ROOM' ? '#263238' : stroke}">${esc(x.text)}</text>`;
   const style = `stroke="${stroke}" stroke-width="${x.t === 'poly' && x.width ? Math.max(w, x.width).toFixed(3) : w}"`;
   if (x.t === 'circle') return `<circle cx="${x.c[0].toFixed(3)}" cy="${x.c[1].toFixed(3)}" r="${x.r.toFixed(3)}" fill="${x.fill ? fill : 'none'}" ${style}/>`;

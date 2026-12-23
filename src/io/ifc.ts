@@ -1,9 +1,12 @@
 import type { Solution } from '../core/engine';
 import type { Shape, Vec3 } from '../core/geometry';
-import { fullName, type Component, type ProductSnapshot } from '../core/model';
+import { fullName, type ProductSnapshot } from '../core/model';
 import { frameOf } from '../core/building';
 import { shellOf } from '../core/house';
-import { VERSION } from '../brand';
+import { APP_NAME, VERSION } from '../brand';
+import { materialType, objectColour, objectOf, objectOfPart, objectType } from '../core/objects';
+import { PIPE_STANDARD } from '../core/pipes';
+import { rgbOf, system, systemOf } from '../core/systems';
 import { DEVICE, nameOf, SIGNAL, type Lang } from '../i18n';
 
 const B64 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_$';
@@ -21,36 +24,6 @@ export function ifcGuid(key: string): string {
 
 const str = (t: string) => `'${t.replace(/\\/g, '\\\\').replace(/'/g, "''").replace(/[^\x20-\x7e]+/g, (m) => `\\X2\\${[...Array(m.length).keys()].map((i) => m.charCodeAt(i).toString(16).toUpperCase().padStart(4, '0')).join('')}\\X0\\`)}'`;
 const real = (x: number) => { const t = Number(x.toFixed(6)).toString(); return /[.e]/.test(t) ? t.replace('e', 'E') : `${t}.`; };
-
-function entity(c: Component, s: Solution): [cls: string, type: string] {
-  switch (c.kind) {
-    case 'generator': return s.design.plant.generatorType === 'boiler' ? ['IFCBOILER', '.WATER.'] : s.design.plant.generatorType === 'heatpump' ? ['IFCUNITARYEQUIPMENT', '.USERDEFINED.'] : ['IFCHEATEXCHANGER', '.PLATE.'];
-    case 'separator': return s.design.plant.decoupling === 'buffer' ? ['IFCTANK', '.STORAGE.'] : ['IFCTANK', '.USERDEFINED.'];
-    case 'headerS': case 'headerR': return ['IFCPIPEFITTING', '.USERDEFINED.'];
-    case 'tee': case 'bypassTee': return ['IFCPIPEFITTING', '.JUNCTION.'];
-    case 'shutoff': return ['IFCVALVE', '.ISOLATING.'];
-    case 'mix3': return ['IFCVALVE', '.MIXING.'];
-    case 'check': return ['IFCVALVE', '.CHECK.'];
-    case 'balancing': return ['IFCVALVE', '.REGULATING.'];
-    case 'safety': return ['IFCVALVE', '.PRESSURERELIEF.'];
-    case 'strainer': return ['IFCFILTER', '.STRAINER.'];
-    case 'sensor': return ['IFCSENSOR', '.TEMPERATURESENSOR.'];
-    case 'flowmeter': return ['IFCFLOWMETER', '.WATERMETER.'];
-    case 'pump': return ['IFCPUMP', '.CIRCULATOR.'];
-    case 'indoor': return ['IFCUNITARYEQUIPMENT', '.USERDEFINED.'];
-    case 'zoneValve': return ['IFCVALVE', '.REGULATING.'];
-    case 'limiter': return ['IFCSENSOR', '.TEMPERATURESENSOR.'];
-    case 'gauge': return ['IFCSENSOR', '.PRESSURESENSOR.'];
-    case 'airSep': return ['IFCFILTER', '.USERDEFINED.'];
-    case 'vent': return ['IFCVALVE', '.AIRRELEASE.'];
-    case 'drain': return ['IFCVALVE', '.DRAWOFFCOCK.'];
-    case 'expansion': return ['IFCTANK', '.PRESSUREVESSEL.'];
-    case 'consumer': {
-      const t = s.design.circuits.find((x) => x.id === c.circuit)!.type;
-      return t === 'radiator' ? ['IFCSPACEHEATER', '.RADIATOR.'] : t === 'floor' ? ['IFCSPACEHEATER', '.USERDEFINED.'] : t === 'dhw' ? ['IFCTANK', '.STORAGE.'] : t === 'ahu' ? ['IFCUNITARYEQUIPMENT', '.AIRHANDLER.'] : ['IFCUNITARYEQUIPMENT', '.USERDEFINED.'];
-    }
-  }
-}
 
 /** Class of a free-standing product by its VDI 3805 part. The exact type is left open where the part does not define it. */
 const FREE: Record<number, [cls: string, type: string]> = {
@@ -70,9 +43,9 @@ export function exportIfc(s: Solution, project: { id: string; name: string; auth
   const dir = (v: readonly number[]) => e(`IFCDIRECTION(${list(v.map(real))})`);
 
   const person = e(`IFCPERSON($,${str(project.author || 'n/a')},$,$,$,$,$,$)`);
-  const org = e(`IFCORGANIZATION($,'VDI Engineering Designer',$,$,$)`);
+  const org = e(`IFCORGANIZATION($,'${APP_NAME}',$,$,$)`);
   const po = e(`IFCPERSONANDORGANIZATION(${person},${org},$)`);
-  const app = e(`IFCAPPLICATION(${org},'${VERSION}','VDI Engineering Designer','VED')`);
+  const app = e(`IFCAPPLICATION(${org},'${VERSION}','${APP_NAME}','VED')`);
   const oh = e(`IFCOWNERHISTORY(${po},${app},$,.NOCHANGE.,$,$,$,${Math.floor(now.getTime() / 1000)})`);
   const units = e(`IFCUNITASSIGNMENT(${list([
     e('IFCSIUNIT(*,.LENGTHUNIT.,$,.METRE.)'), e('IFCSIUNIT(*,.AREAUNIT.,$,.SQUARE_METRE.)'), e('IFCSIUNIT(*,.VOLUMEUNIT.,$,.CUBIC_METRE.)'),
@@ -99,7 +72,10 @@ export function exportIfc(s: Solution, project: { id: string; name: string; auth
   e(`IFCRELAGGREGATES(${gid('agg3')},${oh},$,$,${bld},${list(house ? levels : [storey])})`);
 
   const style = (r: number, g: number, b: number) => e(`IFCSURFACESTYLE($,.BOTH.,${list([e(`IFCSURFACESTYLESHADING(${e(`IFCCOLOURRGB($,${real(r)},${real(g)},${real(b)})`)},0.)`)])})`);
-  const styles = { s: style(0.78, 0.22, 0.18), r: style(0.16, 0.38, 0.72), n: style(0.55, 0.6, 0.64), w: style(0.82, 0.84, 0.85) };
+  const lib = s.design.library;
+  const styles = new Map<string, string>();
+  const styled = (hex: string) => { if (!styles.has(hex)) styles.set(hex, style(...(rgbOf(hex).map((v) => v / 255) as [number, number, number]))); return styles.get(hex)!; };
+  const [WALLS, PLAIN] = [materialType(lib, 'masonry').colour, objectColour(lib, objectType('field'))];
 
   // The design counts y from the back wall into the room, which is a left-handed system. IFC is
   // right-handed: without this step other programs would show the plant as its mirror image.
@@ -107,7 +83,7 @@ export function exportIfc(s: Solution, project: { id: string; name: string; auth
     ? { ...sh, a: [sh.a[0], -sh.a[1], sh.a[2]], b: [sh.b[0], -sh.b[1], sh.b[2]] }
     : { ...sh, min: [sh.min[0], -sh.max[1], sh.min[2]], max: [sh.max[0], -sh.min[1], sh.max[2]] });
 
-  const solid = (design: Shape, colour: keyof typeof styles, inner = 0): string => {
+  const solid = (design: Shape, colour: string, inner = 0): string => {
     const sh = flip(design);
     let item: string;
     if (sh.type === 'cyl') {
@@ -123,7 +99,7 @@ export function exportIfc(s: Solution, project: { id: string; name: string; auth
       const p2 = e(`IFCAXIS2PLACEMENT2D(${pt([w / 2, dp / 2])},$)`);
       item = e(`IFCEXTRUDEDAREASOLID(${e(`IFCRECTANGLEPROFILEDEF(.AREA.,$,${p2},${real(w)},${real(dp)})`)},${e(`IFCAXIS2PLACEMENT3D(${pt(sh.min)},${zAxis},${xAxis})`)},${zAxis},${real(h)})`);
     }
-    e(`IFCSTYLEDITEM(${item},${list([styles[colour]])},$)`);
+    e(`IFCSTYLEDITEM(${item},${list([styled(colour)])},$)`);
     return item;
   };
   const shape = (items: string[]) => (items.length ? e(`IFCPRODUCTDEFINITIONSHAPE($,$,${list([e(`IFCSHAPEREPRESENTATION(${bodyCtx},'Body','SweptSolid',${list(items)})`)])})`) : '$');
@@ -132,6 +108,8 @@ export function exportIfc(s: Solution, project: { id: string; name: string; auth
   const ifcOf = new Map<string, string>();
   const pipeOf = new Map<string, string>();
   const systems = new Map<string, string[]>();
+  /** Pipes by system of the library, next to the circuits. */
+  const media = new Map<string, string[]>();
   const toSystem = (circuit: string | null, id: string) => { const k = circuit ?? ''; systems.set(k, [...(systems.get(k) ?? []), id]); };
   const pset = (el: string, key: string, name: string, props: [string, string | number | null | undefined][]) => {
     const ps = props.filter(([, v]) => v !== null && v !== undefined && v !== '').map(([n, v]) => e(`IFCPROPERTYSINGLEVALUE(${str(n)},$,${typeof v === 'number' ? `IFCREAL(${real(v)})` : `IFCLABEL(${str(String(v).slice(0, 255))})`},$)`));
@@ -154,8 +132,9 @@ export function exportIfc(s: Solution, project: { id: string; name: string; auth
 
   const { net, design, geo, hyd, sizes } = s;
   for (const c of net.components.values()) {
-    const [cls, type] = entity(c, s);
-    const items = geo.bodies.filter((b) => b.comp === c.id && !b.detail).map((b) => solid(b.shape, c.kind === 'headerS' ? 's' : c.kind === 'headerR' ? 'r' : 'n'));
+    const part = objectOf(design, c);
+    const [cls, type] = part.ifc;
+    const items = geo.bodies.filter((b) => b.comp === c.id && !b.detail).map((b) => solid(b.shape, c.kind.startsWith('header') ? systemOf(design, { circuit: null, side: c.kind === 'headerS' ? 's' : 'r' }).colour : objectColour(lib, part)));
     const el = e(`${cls}(${gid(c.id)},${oh},${str(nameOf(s, c.id, lang))},$,${str(c.kind)},${place(stP)},${shape(items)},${str(c.id)},${type})`);
     elements.push(el);
     ifcOf.set(c.id, el);
@@ -176,12 +155,15 @@ export function exportIfc(s: Solution, project: { id: string; name: string; auth
   for (const p of net.pipes.values()) {
     const sec = hyd.sections.get(p.id)!;
     const size = sizes.pipes.get(p.id)!.size;
+    const sys = systemOf(design, p);
     const r = geo.routes.get(p.id) ?? [];
-    const items = r.slice(1).map((b, i) => solid({ type: 'cyl', a: r[i]!, b, r: size.od / 2000 }, p.side, size.id / 2000));
+    const items = r.slice(1).map((b, i) => solid({ type: 'cyl', a: r[i]!, b, r: size.od / 2000 }, sys.colour, size.id / 2000));
     const el = e(`IFCPIPESEGMENT(${gid(p.id)},${oh},${str(nameOf(s, p.id, lang))},$,${str(p.role)},${place(stP)},${shape(items)},${str(p.id)},.RIGIDSEGMENT.)`);
     elements.push(el);
     pipeOf.set(p.id, el);
     toSystem(p.circuit, el);
+    media.set(sys.id, [...(media.get(sys.id) ?? []), el]);
+    pset(el, p.id, 'VED_System', [['Code', sys.code], ['System', sys.name[lang === 'de' ? 0 : 1]], ['DIN2403_Group', sys.din === undefined ? null : String(sys.din)], ['Colour_RGB', rgbOf(sys.colour).join(' ')]]);
     pset(el, p.id, 'VED_Design', [
       ['NominalDiameter', size.dn], ['OuterDiameter_mm', size.od], ['WallThickness_mm', size.wall], ['TotalLength_m', sec.length], ['LengthOutsideModel_m', p.length ?? 0],
       ['MassFlow_kgh', sec.mass], ['Velocity_ms', sec.v], ['Temperature_C', sec.t], ['FrictionGradient_Pam', sec.gradient], ['PressureLoss_kPa', sec.dp], ['PressureLossQuality', sec.quality],
@@ -192,7 +174,7 @@ export function exportIfc(s: Solution, project: { id: string; name: string; auth
   }
   (design.free ?? []).forEach((x, i) => {
     const [cls, type] = FREE[x.product.part] ?? ['IFCBUILDINGELEMENTPROXY', '.NOTDEFINED.'];
-    const el = e(`${cls}(${gid(x.id)},${oh},${str(fullName(x.product))},$,${str(`VDI 3805-${x.product.part}`)},${place(stP)},${shape([solid(geo.free[i]!.shape, 'n')])},${str(x.id)},${type})`);
+    const el = e(`${cls}(${gid(x.id)},${oh},${str(fullName(x.product))},$,${str(`VDI 3805-${x.product.part}`)},${place(stP)},${shape([solid(geo.free[i]!.shape, objectColour(lib, objectOfPart(x.product.part)))])},${str(x.id)},${type})`);
     ifcOf.set(x.id, el);
     pset(el, x.id, 'VED_Design', [['GeometryBasis', x.basis], ['Connected', 'no']]);
     catalogue(el, x.id, x.product);
@@ -231,7 +213,7 @@ export function exportIfc(s: Solution, project: { id: string; name: string; auth
       const cls = v.kind === 'controller' || v.kind === 'zoneController' ? ['IFCCONTROLLER', '.PROGRAMMABLE.'] : v.kind === 'roomThermostat' ? ['IFCUNITARYCONTROLELEMENT', '.THERMOSTAT.'] : v.kind === 'actuator' || v.kind === 'motor' ? ['IFCACTUATOR', '.ELECTRICACTUATOR.'] : v.kind === 'head' ? ['IFCACTUATOR', '.THERMOSTATICACTUATOR.'] : ['outdoorSensor', 'tankSensor', 'pipeSensor'].includes(v.kind) ? ['IFCSENSOR', '.TEMPERATURESENSOR.'] : null;
       if (!cls || !v.at) continue;
       const p = v.at;
-      const el = e(`${cls[0]}(${gid(v.id)},${oh},${str(`${v.tag} ${DEVICE[v.kind][lang === 'de' ? 0 : 1]}`)},$,$,${place(stP)},${shape([solid({ type: 'box', min: [p[0] - 0.04, p[1] - 0.02, p[2] - 0.04], max: [p[0] + 0.04, p[1] + 0.02, p[2] + 0.04] }, 'n')])},${str(v.tag)},${cls[1]})`);
+      const el = e(`${cls[0]}(${gid(v.id)},${oh},${str(`${v.tag} ${DEVICE[v.kind][lang === 'de' ? 0 : 1]}`)},$,$,${place(stP)},${shape([solid({ type: 'box', min: [p[0] - 0.04, p[1] - 0.02, p[2] - 0.04], max: [p[0] + 0.04, p[1] + 0.02, p[2] + 0.04] }, PLAIN)])},${str(v.tag)},${cls[1]})`);
       pset(el, v.id, 'VED_Control', [['Signal', SIGNAL[v.signal][lang === 'de' ? 0 : 1]], ['Controller', v.to], ['CableProposal', v.cable], ['ActsOn', nameOf(s, v.on, lang)]]);
       put(Math.max(0, v.storey ? house.storeys.findIndex((x) => x.id === v.storey) : at(p[2])), el);
     }
@@ -239,14 +221,14 @@ export function exportIfc(s: Solution, project: { id: string; name: string; auth
       const n = house.storeys.findIndex((x) => x.id === i.storey);
       const [a, c] = i.turns % 2 ? [i.size[1] / 2000, i.size[0] / 2000] : [i.size[0] / 2000, i.size[1] / 2000];
       const [x, y, z] = [i.x - f.ox, i.y - f.oy, f.levels[n]!];
-      put(n, e(`${i.kind === 'sink' ? 'IFCSANITARYTERMINAL' : i.kind === 'shelf' ? 'IFCFURNITURE' : 'IFCELECTRICAPPLIANCE'}(${gid(i.id)},${oh},${str(i.name)},$,$,${place(stP)},${shape([solid({ type: 'box', min: [x - a, y - c, z], max: [x + a, y + c, z + i.size[2] / 1000] }, 'n')])},${str(i.id)},${i.kind === 'washer' ? '.WASHINGMACHINE.' : i.kind === 'dryer' ? '.TUMBLEDRYER.' : i.kind === 'freezer' ? '.FREEZER.' : i.kind === 'sink' ? '.SINK.' : '.SHELF.'})`));
+      put(n, e(`${i.kind === 'sink' ? 'IFCSANITARYTERMINAL' : i.kind === 'shelf' ? 'IFCFURNITURE' : 'IFCELECTRICAPPLIANCE'}(${gid(i.id)},${oh},${str(i.name)},$,$,${place(stP)},${shape([solid({ type: 'box', min: [x - a, y - c, z], max: [x + a, y + c, z + i.size[2] / 1000] }, objectColour(lib, objectType('appliance')))])},${str(i.id)},${i.kind === 'washer' ? '.WASHINGMACHINE.' : i.kind === 'dryer' ? '.TUMBLEDRYER.' : i.kind === 'freezer' ? '.FREEZER.' : i.kind === 'sink' ? '.SINK.' : '.SHELF.'})`));
     }
     shellOf(design).forEach((w, k) => put(w.storey, w.kind === 'glass'
-      ? e(`IFCWINDOW(${gid(`shell|${k}`)},${oh},${str(lang === 'de' ? 'Fenster' : 'Window')},$,$,${place(stP)},${shape([solid({ type: 'box', min: w.min, max: w.max }, 'w')])},$,$,$,.WINDOW.,$,$)`)
-      : e(`${w.kind === 'slab' ? 'IFCSLAB' : 'IFCWALL'}(${gid(`shell|${k}`)},${oh},${str(w.kind === 'slab' ? (lang === 'de' ? 'Decke' : 'Slab') : lang === 'de' ? 'Wand' : 'Wall')},$,$,${place(stP)},${shape([solid({ type: 'box', min: w.min, max: w.max }, 'w')])},$,${w.kind === 'slab' ? '.FLOOR.' : '.STANDARD.'})`)));
+      ? e(`IFCWINDOW(${gid(`shell|${k}`)},${oh},${str(lang === 'de' ? 'Fenster' : 'Window')},$,$,${place(stP)},${shape([solid({ type: 'box', min: w.min, max: w.max }, materialType(lib, 'glass').colour)])},$,$,$,.WINDOW.,$,$)`)
+      : e(`${w.kind === 'slab' ? 'IFCSLAB' : 'IFCWALL'}(${gid(`shell|${k}`)},${oh},${str(w.kind === 'slab' ? (lang === 'de' ? 'Decke' : 'Slab') : lang === 'de' ? 'Wand' : 'Wall')},$,$,${place(stP)},${shape([solid({ type: 'box', min: w.min, max: w.max }, w.kind === 'slab' ? materialType(lib, 'concrete').colour : WALLS)])},$,${w.kind === 'slab' ? '.FLOOR.' : '.STANDARD.'})`)));
     house.storeys.forEach((x, i) => {
       const spaces = x.rooms.map((q) => {
-        const el = e(`IFCSPACE(${gid(q.id)},${oh},${str(q.name)},$,$,${place(stP)},${shape([solid({ type: 'box', min: [q.x - f.ox + 0.06, q.y - f.oy + 0.06, f.levels[i]!], max: [q.x + q.l - f.ox - 0.06, q.y + q.w - f.oy - 0.06, f.levels[i]! + x.height] }, 'w')])},${str(q.name)},.ELEMENT.,.INTERNAL.,$)`);
+        const el = e(`IFCSPACE(${gid(q.id)},${oh},${str(q.name)},$,$,${place(stP)},${shape([solid({ type: 'box', min: [q.x - f.ox + 0.06, q.y - f.oy + 0.06, f.levels[i]!], max: [q.x + q.l - f.ox - 0.06, q.y + q.w - f.oy - 0.06, f.levels[i]! + x.height] }, WALLS)])},${str(q.name)},.ELEMENT.,.INTERNAL.,$)`);
         pset(el, q.id, 'VED_Room', [['Use', q.use], ['Area_m2', q.l * q.w], ['HeatDemand_Wm2', q.demand], ['HeatDemandBasis', 'entered value, no heat load calculation']]);
         return el;
       });
@@ -261,6 +243,14 @@ export function exportIfc(s: Solution, project: { id: string; name: string; auth
     e(`IFCRELASSIGNSTOGROUP(${gid(`sysrel|${k}`)},${oh},$,$,${list(ids)},$,${sys})`);
     e(`IFCRELSERVICESBUILDINGS(${gid(`sysbld|${k}`)},${oh},$,$,${sys},${list([bld])})`);
   }
+  for (const [k, ids] of media) {
+    const x = system(lib, k);
+    const sys = e(`IFCDISTRIBUTIONSYSTEM(${gid(`medium|${k}`)},${oh},${str(x.code)},$,$,${str(x.name[lang === 'de' ? 0 : 1])},.${x.ifc}.)`);
+    e(`IFCRELASSIGNSTOGROUP(${gid(`mediumrel|${k}`)},${oh},$,$,${list(ids)},$,${sys})`);
+    e(`IFCRELSERVICESBUILDINGS(${gid(`mediumbld|${k}`)},${oh},$,$,${sys},${list([bld])})`);
+  }
+  // Only the pipe material is part of the design; what a product is made of is for its manufacturer to say.
+  if (pipeOf.size) e(`IFCRELASSOCIATESMATERIAL(${gid('pipematerial')},${oh},$,$,${list([...pipeOf.values()])},${e(`IFCMATERIAL(${str(materialType(lib, design.rules.material).name[lang === 'de' ? 0 : 1])},${str(PIPE_STANDARD[design.rules.material])},$)`)})`);
   const ts = now.toISOString().slice(0, 19);
-  return `ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('ViewDefinition [ReferenceView_V1.2]'),'2;1');\nFILE_NAME(${str(`${project.name}.ifc`)},'${ts}',(${str(project.author)}),(''),'VDI Engineering Designer ${VERSION}','VDI Engineering Designer ${VERSION}','');\nFILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\n${lines.join('\n')}\nENDSEC;\nEND-ISO-10303-21;\n`;
+  return `ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('ViewDefinition [ReferenceView_V1.2]'),'2;1');\nFILE_NAME(${str(`${project.name}.ifc`)},'${ts}',(${str(project.author)}),(''),'${APP_NAME} ${VERSION}','${APP_NAME} ${VERSION}','');\nFILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\n${lines.join('\n')}\nENDSEC;\nEND-ISO-10303-21;\n`;
 }

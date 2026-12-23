@@ -11,24 +11,23 @@ import { spaces } from '../core/space';
 import { boxes, clickSelects, copies, groupsOf, intoRoom, mirror, mirrored, moveBy, snapBox, toggle, union, unitsOf, type Axis, type Box, type SnapOptions } from '../core/arrange';
 import { addFree, editFree } from '../core/edit';
 import { freeBox, onWall, supportOf } from '../core/geometry';
-import { fullName, type Dimension, type FreeProduct, type ShapeLevel } from '../core/model';
+import { fullName, type Dimension, type FreeProduct, type Pipe, type ShapeLevel } from '../core/model';
 import { nameOf } from '../i18n';
 import { useApp, type Camera, type Placing, type Vis } from './context';
 import { dimLines, dimText, SPACE_COLOUR, spaceName } from './Measure';
 import { turning, useInk, ViewStyle } from './ViewStyle';
 import { StoreyBar } from './FloorPlan';
 import { DetailSwitch } from './DetailSwitch';
+import { SystemLegend } from './Library';
+import { materialType, objectColour, objectOf, objectOfPart, objectType, pipeMaterial, type MaterialId, type ObjectType } from '../core/objects';
+import { intOf, lighter, onPaper, system, systemOf } from '../core/systems';
 import { bodyMaterial, inlineMatrix, linesOf, lineStyle, levelGeometry, pickLevel, portMarks, UPRIGHT } from './solids';
 
 /** Engine coordinates are z-up; three.js is y-up. */
 const V = (p: Vec3) => new THREE.Vector3(p[0], p[2], p[1]);
-const COLOURS: Record<string, number> = {
-  s: 0xc8402f, r: 0x2f69b3, generator: 0x5b7f86, separator: 0x7d929b, pump: 0x2f3b40, mix3: 0xd98a2b, shutoff: 0x8b9aa1, strainer: 0x8a7a55,
-  check: 0x6f8f6a, balancing: 0x3f8f7a, sensor: 0xb9c2c6, safety: 0xb03a5b, expansion: 0xb0413e, flowmeter: 0x6c5fa8, bypassTee: 0x2f69b3, tee: 0x888888,
-  indoor: 0x5b7f86, zoneValve: 0x8b9aa1, limiter: 0xb03a5b, airSep: 0x7d929b, vent: 0xb9c2c6, drain: 0x8b9aa1, gauge: 0xb9c2c6, consumer: 0xe9ecec,
-};
 
-const FREE_COLOUR = 0x6f8791;
+type Look = { colour: string; metal?: number; rough?: number };
+const paint = (x: Look, vis: Vis) => bodyMaterial(intOf(x.colour), vis, x);
 
 /** Space a house view shows, in plant coordinates. Null for a project that is only a plant room. */
 function shownBox(sol: Solution, only: Vis['only']): Box | null {
@@ -125,6 +124,11 @@ export function detailCount(sol: Solution, detail: Vis['detail']): { shown: numb
 function buildScene(sol: Solution, vis: Vis, ink: string): THREE.Group {
   const g = new THREE.Group();
   const drawn = lineStyle(vis.shade);
+  const lib = sol.design.library;
+  const shade = (id: MaterialId) => intOf(materialType(lib, id).colour);
+  /** Pipes by system or by pipe material, bodies by part type or by material. */
+  const look = (p: Pick<Pipe, 'circuit' | 'side'>): Look => (vis.byMaterial ? materialType(lib, pipeMaterial(sol.design.rules.material)) : systemOf(sol.design, p));
+  const lookOf = (x: ObjectType): Look => (vis.byMaterial ? materialType(lib, x.look) : { colour: objectColour(lib, x) });
   const mat = (c: number, o: Partial<THREE.MeshStandardMaterialParameters> = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.55, metalness: 0.15, side: THREE.DoubleSide, wireframe: vis.shade === 'facets', ...(vis.transparent ? { transparent: true, opacity: 0.35, depthWrite: false } : {}), polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1, ...o });
   for (const [id, pts] of sol.geo.routes) {
     const p = sol.net.pipes.get(id);
@@ -132,19 +136,19 @@ function buildScene(sol: Solution, vis: Vis, ink: string): THREE.Group {
     const r = sol.sizes.pipes.get(id)!.size.od / 2000;
     const n = Math.max(2, (pts.length - 1) * 14);
     const curve = pipeCurve(pts, r * 2);
-    const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, n, r, 18), bodyMaterial(COLOURS[p.side]!, vis));
+    const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, n, r, 18), paint(look(p), vis));
     tube.userData.id = id;
     g.add(tube);
     // In the line styles pipes keep the colour of supply and return.
-    if (drawn) g.add(...linesOf(tube.geometry, vis.shade, COLOURS[p.side]!));
+    if (drawn) g.add(...linesOf(tube.geometry, vis.shade, intOf(onPaper(systemOf(sol.design, p).colour))));
     if (vis.insulation && sol.design.rules.insulationMm) {
-      const t = new THREE.Mesh(new THREE.TubeGeometry(curve, n, r + sol.design.rules.insulationMm / 1000, 18), mat(0xdfe5e7, { transparent: true, opacity: 0.35, depthWrite: false }));
+      const t = new THREE.Mesh(new THREE.TubeGeometry(curve, n, r + sol.design.rules.insulationMm / 1000, 18), mat(intOf(materialType(lib, 'insulation').colour), { transparent: true, opacity: 0.35, depthWrite: false }));
       t.userData.ghost = true;
       g.add(t);
     }
   }
   const real = new Set<string>();
-  const all = [...[...sol.net.components.values()].map((c) => ({ id: c.id, colour: COLOURS[c.kind], shape: sol.design.overrides[c.id]?.product?.shape })), ...(sol.design.free ?? []).map((x) => ({ id: x.id, colour: FREE_COLOUR, shape: x.product.shape }))];
+  const all = [...[...sol.net.components.values()].map((c) => ({ id: c.id, type: objectOf(sol.design, c), shape: sol.design.overrides[c.id]?.product?.shape })), ...(sol.design.free ?? []).map((x) => ({ id: x.id, type: objectOfPart(x.product.part), shape: x.product.shape }))];
   for (const c of all) {
     const p = placed(sol, c.id, vis.detail);
     if (!p) continue;
@@ -152,7 +156,7 @@ function buildScene(sol: Solution, vis: Vis, ink: string): THREE.Group {
     const part = new THREE.Group();
     part.applyMatrix4(p.matrix);
     for (const [rgb, geometry] of levelGeometry(p.level)) {
-      const m = new THREE.Mesh(geometry, bodyMaterial(vis.colours ? rgb : c.colour ?? 0x888888, vis));
+      const m = new THREE.Mesh(geometry, vis.byMaterial ? paint(lookOf(c.type), vis) : bodyMaterial(vis.colours ? rgb : intOf(objectColour(lib, c.type)), vis));
       m.userData = { id: c.id, shared: true };
       part.add(m);
       for (const e of linesOf(geometry, vis.shade, drawn ? ink : 0x24333a, drawn ? 1 : 0.55)) { e.userData = { shared: true }; part.add(e); }
@@ -163,8 +167,12 @@ function buildScene(sol: Solution, vis: Vis, ink: string): THREE.Group {
   for (const b of [...sol.geo.bodies, ...sol.geo.free]) {
     if (real.has(b.comp)) continue;
     const c = sol.net.components.get(b.comp);
-    const colour = !c ? FREE_COLOUR : c.kind === 'headerS' ? COLOURS.s! : c.kind === 'headerR' ? COLOURS.r! : COLOURS[c.kind] ?? 0x888888;
-    const m = mesh(b.shape, bodyMaterial(colour, vis));
+    const free = sol.design.free?.find((x) => x.id === b.comp);
+    const type = c ? objectOf(sol.design, c) : b.comp.startsWith('manifold:') ? objectType('manifold') : free ? objectOfPart(free.product.part) : objectType('product');
+    // Headers belong to the generator circuit and take its colours.
+    const face = c?.kind.startsWith('header') ? look({ circuit: null, side: c.kind === 'headerS' ? 's' : 'r' }) : lookOf(type);
+    const colour = intOf(face.colour);
+    const m = mesh(b.shape, paint(face, vis));
     m.userData.id = b.comp;
     g.add(m);
     if (drawn || b.shape.type === 'box' || c?.kind === 'separator') for (const e of linesOf(m.geometry, vis.shade, drawn ? (c?.kind.startsWith('header') ? colour : ink) : 0x24333a)) {
@@ -176,7 +184,7 @@ function buildScene(sol: Solution, vis: Vis, ink: string): THREE.Group {
   if (house) {
     const f = frameOf(house);
     if (vis.only !== 'plant') for (const [id, l] of sol.geo.house?.loops ?? []) {
-      const tube = new THREE.Mesh(new THREE.TubeGeometry(pipeCurve(l.line, LOOP.od / 1000), Math.max(2, (l.line.length - 1) * 4), LOOP.od / 2000, 6), bodyMaterial(0xe08a5a, vis));
+      const tube = new THREE.Mesh(new THREE.TubeGeometry(pipeCurve(l.line, LOOP.od / 1000), Math.max(2, (l.line.length - 1) * 4), LOOP.od / 2000, 6), paint(vis.byMaterial ? materialType(lib, 'pex') : { colour: lighter(system(lib, 'FBV').colour, 0.25) }, vis));
       tube.userData.id = id;
       g.add(tube);
     }
@@ -189,11 +197,11 @@ function buildScene(sol: Solution, vis: Vis, ink: string): THREE.Group {
     for (const i of house.items) {
       const [a, c] = i.turns % 2 ? [i.size[1] / 2000, i.size[0] / 2000] : [i.size[0] / 2000, i.size[1] / 2000];
       const [x, y, z] = [i.x - f.ox, i.y - f.oy, f.levels[house.storeys.findIndex((s) => s.id === i.storey)]!];
-      solid([x - a, y - c, z], [x + a, y + c, z + i.size[2] / 1000], 0xc9d3d8, i.id);
+      solid([x - a, y - c, z], [x + a, y + c, z + i.size[2] / 1000], intOf(lookOf(objectType('appliance')).colour), i.id);
     }
-    for (const v of sol.devices) if (v.at) solid([v.at[0] - 0.04, v.at[1] - 0.04, v.at[2] - 0.04], [v.at[0] + 0.04, v.at[1] + 0.04, v.at[2] + 0.04], 0x7a5bc0, v.id);
+    for (const v of sol.devices) if (v.at) solid([v.at[0] - 0.04, v.at[1] - 0.04, v.at[2] - 0.04], [v.at[0] + 0.04, v.at[1] + 0.04, v.at[2] + 0.04], intOf(lookOf(objectType(v.kind === 'controller' || v.kind === 'zoneController' ? 'controller' : v.kind === 'actuator' || v.kind === 'motor' ? 'actuator' : 'field')).colour), v.id);
     if (vis.structure) {
-      const look = { outer: mat(0xc3cdd0, { wireframe: false, transparent: true, opacity: 0.16, depthWrite: false }), inner: mat(0xc9d1d3, { wireframe: false, transparent: true, opacity: 0.22, depthWrite: false }), slab: mat(0xaab6ba, { wireframe: false, transparent: true, opacity: vis.only === 'house' ? 0.3 : 0.75, depthWrite: vis.only !== 'house' }), glass: mat(0x8fc4de, { wireframe: false, transparent: true, opacity: 0.4, depthWrite: false }) };
+      const look = { outer: mat(shade('masonry'), { wireframe: false, transparent: true, opacity: 0.16, depthWrite: false }), inner: mat(shade('masonry'), { wireframe: false, transparent: true, opacity: 0.22, depthWrite: false }), slab: mat(shade('concrete'), { wireframe: false, transparent: true, opacity: vis.only === 'house' ? 0.3 : 0.75, depthWrite: vis.only !== 'house' }), glass: mat(shade('glass'), { wireframe: false, transparent: true, opacity: 0.4, depthWrite: false }) };
       const edges: THREE.Vector3[] = [];
       for (const w of shellOf(sol.design)) {
         if (typeof vis.only === 'number' && w.storey !== vis.only) continue;
@@ -231,17 +239,17 @@ function buildScene(sol: Solution, vis: Vis, ink: string): THREE.Group {
   if (vis.envelopes) for (const b of boxes(sol.design, sol.geo).values()) hull(b, 0x3b6f9c, 0.08);
   if (vis.spaces) for (const s of spaces(sol.design, sol.net, sol.geo)) hull(s, SPACE_COLOUR[s.kind], 0.16);
   if (vis.structure) {
-    const wall = mat(0xc9d1d3, { wireframe: false, transparent: true, opacity: 0.28, depthWrite: false });
+    const wall = mat(shade('masonry'), { wireframe: false, transparent: true, opacity: 0.28, depthWrite: false });
     const box = (min: Vec3, max: Vec3, id?: string, m: THREE.Material = wall, face?: string) => { const x = mesh({ type: 'box', min, max }, m); if (id) x.userData.id = id; else x.userData = { ghost: true, face }; g.add(x); };
     if (!house) {
-    box([-0.2, -0.2, -0.15], [room.length + 0.2, room.width, 0], undefined, mat(0xb9c3c6, { wireframe: false }), 'room:floor');
+    box([-0.2, -0.2, -0.15], [room.length + 0.2, room.width, 0], undefined, mat(shade('concrete'), { wireframe: false }), 'room:floor');
     box([-0.2, -0.2, 0], [room.length + 0.2, 0, room.height], undefined, wall, 'room:back');
     box([-0.2, 0, 0], [0, room.width, room.height], undefined, wall, 'room:left');
     // The ceiling is only outlined so that it does not cover the plant.
     const [a, b, c, d] = [[0, 0], [room.length, 0], [room.length, room.width], [0, room.width]].map(([x, y]) => V([x!, y!, room.height])) as [THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3];
     g.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints([a, b, b, c, c, d, d, a]), new THREE.LineBasicMaterial({ color: 0x8fa1a8 })));
     }
-    for (const b of beams(sol.design)) if (b.shape.type === 'box') box(b.shape.min, b.shape.max, b.comp, mat(0x9aa6aa, { transparent: true, opacity: 0.75 }));
+    for (const b of beams(sol.design)) if (b.shape.type === 'box') box(b.shape.min, b.shape.max, b.comp, mat(shade('frame'), { transparent: true, opacity: 0.75 }));
   }
   for (const c of sol.clashes) {
     const s = new THREE.Mesh(new THREE.SphereGeometry(0.07, 20, 14), new THREE.MeshBasicMaterial({ color: c.kind === 'hard' ? 0xff2d2d : c.kind === 'space' ? 0xc24bd6 : 0xffa200, transparent: true, opacity: 0.8, depthTest: false }));
@@ -764,6 +772,7 @@ export function View3D({ preset, fit, focus }: { preset: Camera; fit: number; fo
       <div ref={tags} className="tags" />
       {sol.design.building && <StoreyBar all />}
       {vis.spaces && <ul className="legend">{legend.length ? legend.map((k) => <li key={k}><i style={{ background: SPACE_COLOUR[k] }} />{spaceName(k, t)}</li>) : <li>{t('Keine Freiräume: die Produkte liefern keine, und es sind keine eigenen eingegeben.', 'No clear spaces: the products supply none, and no own ones are entered.')}</li>}</ul>}
+      {vis.legend && !vis.spaces && <SystemLegend solid />}
       {failed && <div className="empty">{t('Dieser Browser stellt kein WebGL bereit. Schema und Berechnung funktionieren weiter.', 'This browser does not provide WebGL. The schematic and calculation still work.')}</div>}
       <div className="canvas-tools">
         <DetailSwitch />

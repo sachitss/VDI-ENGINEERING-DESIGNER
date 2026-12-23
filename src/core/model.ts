@@ -1,3 +1,5 @@
+import type { Library } from './systems';
+
 /** Shared project model. Every engine reads this; none of them depends on the UI. */
 
 /** Where a number comes from. The UI and all reports always show it. */
@@ -319,6 +321,8 @@ export interface Design {
   dimensions?: Dimension[];
   /** Absent in projects that consist of the plant room only. */
   building?: Building;
+  /** Own colours and codes. Absent while the libraries are used as delivered. */
+  library?: Library;
 }
 
 /** Dimension that stays in the model. Between two objects it follows them, between two points it is fixed. */

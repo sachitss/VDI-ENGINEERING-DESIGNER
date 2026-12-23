@@ -7,12 +7,13 @@ import { affectedComponents } from '../products/changes';
 import { snapshotOf } from '../products/kit';
 import { nameOf } from '../i18n';
 import { useApp } from './context';
+import { LibraryTab } from './Library';
 import { ClashTab } from './Measure';
 import { Fold } from './ProductData';
 import { placementBox } from './solids';
 import { PROP } from './Properties';
 
-export type BottomTab = 'issues' | 'clashes' | 'pumps' | 'consumers' | 'sections' | 'bom' | 'controls' | 'summary' | 'updates' | 'revisions';
+export type BottomTab = 'library' | 'issues' | 'clashes' | 'pumps' | 'consumers' | 'sections' | 'bom' | 'controls' | 'summary' | 'updates' | 'revisions';
 
 type Tab = BottomTab;
 
@@ -54,7 +55,7 @@ export function BottomPanel({ tab, setTab, onHide }: { tab: Tab; setTab: (t: Tab
   const n = (s: string) => sol.issues.filter((i) => i.severity === s).length;
   const tabs: [Tab, string][] = [
     ['issues', t('Prüfung', 'Checks')], ['clashes', `${t('Kollisionen', 'Clashes')}${sol.clashes.length ? ` (${sol.clashes.length})` : ''}`], ['pumps', t('Pumpen und Ventile', 'Pumps and valves')], ['consumers', t('Abgleich', 'Balancing')], ['sections', t('Teilstrecken', 'Sections')], ['bom', t('Stückliste', 'Bill of materials')], ...(sol.design.building ? [['controls', t('Regelung', 'Controls')] as [Tab, string]] : []), ['summary', t('Zusammenfassung', 'Summary')],
-    ['updates', `${t('Produktänderungen', 'Product changes')}${updates.length ? ` (${updates.length})` : ''}`], ['revisions', `${t('Revisionen', 'Revisions')}${project.revisions.length ? ` (${project.revisions.length})` : ''}`],
+    ['library', t('Systeme und Farben', 'Systems and colours')], ['updates', `${t('Produktänderungen', 'Product changes')}${updates.length ? ` (${updates.length})` : ''}`], ['revisions', `${t('Revisionen', 'Revisions')}${project.revisions.length ? ` (${project.revisions.length})` : ''}`],
   ];
   const save = (approved: boolean) => {
     const no = (project.revisions[project.revisions.length - 1]?.no ?? 0) + 1;
@@ -69,6 +70,7 @@ export function BottomPanel({ tab, setTab, onHide }: { tab: Tab; setTab: (t: Tab
       </nav>
       <div className="scroll">
         {tab === 'issues' && (sol.issues.length ? <IssueList /> : <p className="empty">{t('Keine Befunde. Das ersetzt keine fachliche Prüfung.', 'No findings. This does not replace an engineering review.')}</p>)}
+        {tab === 'library' && <LibraryTab />}
         {tab === 'clashes' && <ClashTab />}
         {tab === 'pumps' && <><Grid table={T.pumps} ids={[...sol.hyd.pumps.keys()]} /><Grid table={T.valves} ids={[...sol.hyd.comps.values()].filter((c) => c.authority !== undefined).map((c) => c.id)} /></>}
         {tab === 'consumers' && <Grid table={T.consumers} ids={[...sol.hyd.consumers.keys()]} />}

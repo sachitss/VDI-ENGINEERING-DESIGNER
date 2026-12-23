@@ -2,14 +2,16 @@ import { frameOf } from '../core/building';
 import type { Solution } from '../core/engine';
 import type { Shape, Vec3 } from '../core/geometry';
 import { LOOP, shellOf } from '../core/house';
+import { APP_NAME } from '../brand';
+import { materialType, objectColour, objectOf, objectOfPart, objectType, type MaterialId } from '../core/objects';
+import { layerOf, lighter, rgbOf, system, systemOf, usedSystems } from '../core/systems';
+import { layerTables, type LayerRow } from './dxf';
 
 /** The whole model as plain solids for CAD programs that read no building data. Millimetres, right-handed, z up. */
-export type MeshLayer = 'SUPPLY' | 'RETURN' | 'INSULATION' | 'EQUIPMENT' | 'HEATER' | 'LOOP' | 'WALL' | 'SLAB' | 'GLASS' | 'PRODUCT';
-export interface Mesh { layer: MeshLayer; name: string; points: Vec3[]; /** Convex polygons as point numbers, seen from outside. */ faces: number[][] }
-const COLOUR: Record<MeshLayer, [index: number, rgb: Vec3]> = {
-  SUPPLY: [1, [0.78, 0.25, 0.18]], RETURN: [5, [0.18, 0.41, 0.7]], INSULATION: [9, [0.87, 0.9, 0.91]], EQUIPMENT: [3, [0.36, 0.5, 0.53]], HEATER: [30, [0.95, 0.95, 0.93]],
-  LOOP: [31, [0.91, 0.64, 0.49]], WALL: [8, [0.79, 0.82, 0.83]], SLAB: [252, [0.7, 0.74, 0.75]], GLASS: [4, [0.7, 0.85, 0.93]], PRODUCT: [6, [0.44, 0.53, 0.57]],
-};
+export type MeshLayer = 'INSULATION' | 'EQUIPMENT' | 'HEATER' | 'LOOP' | 'WALL' | 'SLAB' | 'GLASS' | 'PRODUCT';
+/** Pipes lie on one layer per system, bodies carry the colour of their part type. */
+export interface Mesh { layer: string; aci: number; rgb: Vec3; name: string; points: Vec3[]; /** Convex polygons as point numbers, seen from outside. */ faces: number[][] }
+const ACI: Record<MeshLayer, number> = { INSULATION: 9, EQUIPMENT: 3, HEATER: 30, LOOP: 31, WALL: 8, SLAB: 252, GLASS: 4, PRODUCT: 6 };
 
 // The design counts y from the back wall into the room; other programs expect the mirrored, right-handed axes.
 const mm = (p: readonly number[]): Vec3 => [Math.round(p[0]! * 1e5) / 100, Math.round(-p[1]! * 1e5) / 100, Math.round(p[2]! * 1e5) / 100];
@@ -39,18 +41,28 @@ function solid(s: Shape, sides: number): Pick<Mesh, 'points' | 'faces'> {
 export function meshes(s: Solution, name: (id: string) => string, o: { shell?: boolean; loops?: boolean; insulation?: boolean; sides?: number } = {}): Mesh[] {
   const { shell = true, loops = true, insulation = false, sides = 12 } = o;
   const out: Mesh[] = [];
-  const add = (layer: MeshLayer, label: string, shape: Shape, n = sides) => out.push({ layer, name: label, ...solid(shape, n) });
+  const lib = s.design.library;
+  const unit = (hex: string) => rgbOf(hex).map((v) => Math.round((v / 255) * 1000) / 1000) as Vec3;
+  const add = (layer: MeshLayer, label: string, shape: Shape, colour: string, n = sides) => out.push({ layer, aci: ACI[layer], rgb: unit(colour), name: label, ...solid(shape, n) });
+  const material = (id: MaterialId) => materialType(lib, id).colour;
+  const object = (id: string) => objectColour(lib, objectType(id));
   for (const [id, r] of s.geo.routes) {
     const p = s.net.pipes.get(id);
     if (!p) continue;
+    const sys = systemOf(s.design, p);
+    const pipe = { layer: layerOf(sys), aci: sys.aci, rgb: unit(sys.colour), name: name(id) };
     const rad = s.sizes.pipes.get(id)!.size.od / 2000;
     for (let i = 1; i < r.length; i++) {
-      add(p.side === 's' ? 'SUPPLY' : 'RETURN', name(id), { type: 'cyl', a: r[i - 1]!, b: r[i]!, r: rad });
-      if (insulation) add('INSULATION', name(id), { type: 'cyl', a: r[i - 1]!, b: r[i]!, r: rad + s.design.rules.insulationMm / 1000 });
+      out.push({ ...pipe, ...solid({ type: 'cyl', a: r[i - 1]!, b: r[i]!, r: rad }, sides) });
+      if (insulation) add('INSULATION', name(id), { type: 'cyl', a: r[i - 1]!, b: r[i]!, r: rad + s.design.rules.insulationMm / 1000 }, material('insulation'));
     }
   }
-  for (const b of s.geo.bodies) add(s.net.components.get(b.comp)?.kind === 'consumer' ? 'HEATER' : 'EQUIPMENT', name(b.comp), b.shape);
-  for (const b of s.geo.free) add('PRODUCT', name(b.comp), b.shape);
+  for (const b of s.geo.bodies) {
+    const c = s.net.components.get(b.comp);
+    const colour = !c ? object(b.comp.startsWith('manifold:') ? 'manifold' : 'product') : c.kind.startsWith('header') ? systemOf(s.design, { circuit: null, side: c.kind === 'headerS' ? 's' : 'r' }).colour : objectColour(lib, objectOf(s.design, c));
+    add(c?.kind === 'consumer' ? 'HEATER' : 'EQUIPMENT', name(b.comp), b.shape, colour);
+  }
+  for (const b of s.geo.free) add('PRODUCT', name(b.comp), b.shape, objectColour(lib, objectOfPart(s.design.free!.find((x) => x.id === b.comp)!.product.part)));
   const house = s.design.building;
   if (house) {
     const f = frameOf(house);
@@ -58,10 +70,10 @@ export function meshes(s: Solution, name: (id: string) => string, o: { shell?: b
       const st = house.storeys.findIndex((x) => x.id === i.storey);
       const [a, c] = i.turns % 2 ? [i.size[1] / 2000, i.size[0] / 2000] : [i.size[0] / 2000, i.size[1] / 2000];
       const [x, y, z] = [i.x - f.ox, i.y - f.oy, f.levels[st]!];
-      add('EQUIPMENT', i.name, { type: 'box', min: [x - a, y - c, z], max: [x + a, y + c, z + i.size[2] / 1000] });
+      add('EQUIPMENT', i.name, { type: 'box', min: [x - a, y - c, z], max: [x + a, y + c, z + i.size[2] / 1000] }, object('appliance'));
     }
-    if (loops) for (const [id, l] of s.geo.house?.loops ?? []) for (let i = 1; i < l.line.length; i++) add('LOOP', name(id), { type: 'cyl', a: l.line[i - 1]!, b: l.line[i]!, r: LOOP.od / 2000 }, 6);
-    if (shell) for (const w of shellOf(design(s))) add(w.kind === 'slab' ? 'SLAB' : w.kind === 'glass' ? 'GLASS' : 'WALL', house.storeys[w.storey]!.name, { type: 'box', min: w.min, max: w.max });
+    if (loops) for (const [id, l] of s.geo.house?.loops ?? []) for (let i = 1; i < l.line.length; i++) add('LOOP', name(id), { type: 'cyl', a: l.line[i - 1]!, b: l.line[i]!, r: LOOP.od / 2000 }, lighter(system(lib, 'FBV').colour, 0.25), 6);
+    if (shell) for (const w of shellOf(design(s))) add(w.kind === 'slab' ? 'SLAB' : w.kind === 'glass' ? 'GLASS' : 'WALL', house.storeys[w.storey]!.name, { type: 'box', min: w.min, max: w.max }, material(w.kind === 'slab' ? 'concrete' : w.kind === 'glass' ? 'glass' : 'masonry'));
   }
   return out;
 }
@@ -74,7 +86,7 @@ export function stl(list: Mesh[]): ArrayBuffer {
   const n = list.reduce((a, m) => a + m.faces.reduce((c, f) => c + f.length - 2, 0), 0);
   const buf = new ArrayBuffer(84 + n * 50);
   const v = new DataView(buf);
-  new Uint8Array(buf).set(new TextEncoder().encode('VDI Engineering Designer, mm').slice(0, 80));
+  new Uint8Array(buf).set(new TextEncoder().encode(`${APP_NAME}, mm`).slice(0, 80));
   v.setUint32(80, n, true);
   let at = 84;
   for (const m of list) for (const f of m.faces) for (const t of fan(f)) {
@@ -90,11 +102,11 @@ export function stl(list: Mesh[]): ArrayBuffer {
 
 /** Wavefront OBJ with one object per part. Colours follow the widespread "v x y z r g b" form, so that no second file is needed. */
 export function obj(list: Mesh[]): string {
-  const out = ['# VDI Engineering Designer, mm, z up'];
+  const out = [`# ${APP_NAME}, mm, z up`];
   let base = 1;
   list.forEach((m, i) => {
     out.push(`g ${m.layer}`, `o ${i + 1}_${m.name.replace(/[^\p{L}\p{N}]+/gu, '_')}`);
-    const rgb = COLOUR[m.layer][1].join(' ');
+    const rgb = m.rgb.join(' ');
     for (const p of m.points) out.push(`v ${p.join(' ')} ${rgb}`);
     for (const f of m.faces) out.push(`f ${f.map((k) => k + base).join(' ')}`);
     base += m.points.length;
@@ -106,11 +118,10 @@ export function obj(list: Mesh[]): string {
 export function dxf3d(s: Solution, list: Mesh[]): string {
   const out: (string | number)[] = [];
   const g = (c: number, v: string | number) => out.push(c, v);
-  const layers: [string, number][] = [...(Object.keys(COLOUR) as MeshLayer[]).map((k): [string, number] => [k, COLOUR[k][0]]), ['AXIS_SUPPLY', 1], ['AXIS_RETURN', 5]];
+  const systems = usedSystems(s.design, s.net.pipes.values());
+  const layers: LayerRow[] = [...list.map((m): LayerRow => [m.layer, m.aci]), ...systems.map((x): LayerRow => [`AXIS_${layerOf(x).slice(5)}`, x.aci, x.dashed])];
   g(0, 'SECTION'); g(2, 'HEADER'); g(9, '$ACADVER'); g(1, 'AC1009'); g(9, '$INSUNITS'); g(70, 4); g(0, 'ENDSEC');
-  g(0, 'SECTION'); g(2, 'TABLES'); g(0, 'TABLE'); g(2, 'LAYER'); g(70, layers.length);
-  for (const [name, colour] of layers) { g(0, 'LAYER'); g(2, name); g(70, 0); g(62, colour); g(6, 'CONTINUOUS'); }
-  g(0, 'ENDTAB'); g(0, 'ENDSEC'); g(0, 'SECTION'); g(2, 'ENTITIES');
+  g(0, 'SECTION'); g(2, 'TABLES'); layerTables(g, layers, 150, 60); g(0, 'ENDSEC'); g(0, 'SECTION'); g(2, 'ENTITIES');
   for (const m of list) for (const f of m.faces) {
     // A face has four corners at most; larger ends are split.
     const parts = f.length <= 4 ? [f] : Array.from({ length: Math.ceil((f.length - 2) / 2) }, (_, i) => [f[0]!, f[2 * i + 1]!, f[2 * i + 2]!, f[Math.min(2 * i + 3, f.length - 1)]!]);
@@ -118,7 +129,7 @@ export function dxf3d(s: Solution, list: Mesh[]): string {
   }
   for (const [id, r] of s.geo.routes) {
     const p = s.net.pipes.get(id);
-    if (p) for (let i = 1; i < r.length; i++) { const [a, b] = [mm(r[i - 1]!), mm(r[i]!)]; g(0, 'LINE'); g(8, p.side === 's' ? 'AXIS_SUPPLY' : 'AXIS_RETURN'); g(10, a[0]); g(20, a[1]); g(30, a[2]); g(11, b[0]); g(21, b[1]); g(31, b[2]); }
+    if (p) for (let i = 1; i < r.length; i++) { const [a, b] = [mm(r[i - 1]!), mm(r[i]!)]; g(0, 'LINE'); g(8, `AXIS_${layerOf(systemOf(s.design, p)).slice(5)}`); g(10, a[0]); g(20, a[1]); g(30, a[2]); g(11, b[0]); g(21, b[1]); g(31, b[2]); }
   }
   g(0, 'ENDSEC'); g(0, 'EOF');
   return `${out.join('\r\n')}\r\n`;

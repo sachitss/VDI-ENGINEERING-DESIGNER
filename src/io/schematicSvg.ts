@@ -1,4 +1,5 @@
 import type { Solution } from '../core/engine';
+import { onPaper, systemOf } from '../core/systems';
 import type { Prim, Schematic } from '../core/schematic';
 import { fmt, nameOf, type Lang } from '../i18n';
 
@@ -10,7 +11,7 @@ export function schematicSvg(s: Solution, sch: Schematic, lang: Lang): string {
     ? `<${p.close ? 'polygon' : 'polyline'} points="${p.pts.map((q) => q.join(',')).join(' ')}" fill="${p.fill ? '#fff' : 'none'}"${p.dash ? ' stroke-dasharray="3 2"' : ''}/>`
     : p.t === 'circle' ? `<circle cx="${p.c[0]}" cy="${p.c[1]}" r="${p.r}" fill="${p.fill ? '#fff' : 'none'}"/>`
       : `<text transform="translate(${p.at[0]} ${p.at[1]}) rotate(${-rot})" font-size="${p.size}" text-anchor="middle" dominant-baseline="central" fill="#1b2529" stroke="none">${esc(p.text)}</text>`;
-  const lines = sch.lines.map((l) => { const p = s.net.pipes.get(l.pipe)!; return `<polyline points="${l.pts.map((q) => q.join(',')).join(' ')}" fill="none" stroke="${p.side === 's' ? '#c0392b' : '#2563a8'}" stroke-width="1.8"/>`; }).join('');
+  const lines = sch.lines.map((l) => { const p = s.net.pipes.get(l.pipe)!; return `<polyline points="${l.pts.map((q) => q.join(',')).join(' ')}" fill="none" stroke="${onPaper(systemOf(s.design, p).colour)}" stroke-width="1.8"${p.side === 'r' ? ' stroke-dasharray="9 3"' : ''}/>`; }).join('');
   const symbols = sch.symbols.map((y) => `<g transform="translate(${y.x} ${y.y}) rotate(${y.rot})" stroke="#1b2529" stroke-width="1.2">${y.prims.map((p) => prim(p, y.rot)).join('')}</g>`).join('');
   const text = (x: number, y: number, t: string, size = 9, bold = false) => `<text x="${x}" y="${y}" font-size="${size}"${bold ? ' font-weight="600"' : ''}>${esc(t)}</text>`;
   const labels = sch.symbols.filter((y) => ['generator', 'separator', 'consumer'].includes(y.kind)).map((y) => text(y.x, y.kind === 'consumer' ? y.y - 20 : y.y - 8, nameOf(s, y.comp, lang))).join('');

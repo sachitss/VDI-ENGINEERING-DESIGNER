@@ -2,6 +2,9 @@ import { groupsOf, membersOf, removeAll } from '../core/arrange';
 import { ArrangeForm, SelectionProps } from './Arrange';
 import { editFree, removeItem, setOverride } from '../core/edit';
 import { onWall, supportOf, type Vec3 } from '../core/geometry';
+import { Swatch } from './Library';
+import { objectOf } from '../core/objects';
+import { systemOf } from '../core/systems';
 import { fullName, type CircuitInput, type ConsumerInput, type Material, type ProductSnapshot, type PropKey } from '../core/model';
 import { PIPE_SIZES, PIPE_STANDARD, PIPE_DENSITY, ROUGHNESS, type PipeSize } from '../core/pipes';
 import { uid } from '../core/template';
@@ -122,6 +125,7 @@ function PipeProps({ id }: { id: string }) {
       <Row label={t('Masse gefüllt, ohne Dämmung', 'Mass, filled, without insulation')}>{fmt(lang, facts.kg + facts.water)} kg <Badge q="calculated" /></Row>
     </Fold>
     <Fold id="course" title={t('Verlauf', 'Course')} open>
+      <Row label="System"><Swatch x={systemOf(sol.design, pipe)} /> {systemOf(sol.design, pipe).code}, {systemOf(sol.design, pipe).name[lang === 'de' ? 0 : 1]}</Row>
       <Row label={t('Seite', 'Side')}>{pipe.side === 's' ? t('Vorlauf', 'supply') : t('Rücklauf', 'return')}</Row>
       <Row label={t('Von', 'From')}><button className="link" onClick={() => select(pipe.from.c)}>{nameOf(sol, pipe.from.c, lang)}</button></Row>
       <Row label={t('Nach', 'To')}><button className="link" onClick={() => select(pipe.to.c)}>{nameOf(sol, pipe.to.c, lang)}</button></Row>
@@ -134,6 +138,7 @@ function CompProps({ id }: { id: string }) {
   const { sol, lang, t, change, project, select, show } = useApp();
   const k = lang === 'de' ? 0 : 1;
   const c = sol.net.components.get(id)!;
+  const part = objectOf(sol.design, c);
   const r = sol.hyd.comps.get(id);
   const o = project.design.overrides[id];
   const pump = sol.hyd.pumps.get(id);
@@ -145,6 +150,8 @@ function CompProps({ id }: { id: string }) {
       <section>
         <h2>{nameOf(sol, id, lang)}</h2>
         <p className="muted">{KIND[c.kind][k]}</p>
+        <Row label={t('Bauteilart', 'Part type')}>{part.name[k]}</Row>
+        <Row label="IFC">{part.ifc[0]}{part.ifc[1] !== '.USERDEFINED.' && part.ifc[1] !== '.NOTDEFINED.' && ` ${part.ifc[1].replace(/\./g, '')}`}</Row>
         <Issues ids={[id]} />
         {pump && <>
           <Row label={t('Förderstrom', 'Flow')}>{fmt(lang, pump.volume, 2)} m³/h</Row>

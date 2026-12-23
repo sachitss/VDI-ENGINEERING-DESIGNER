@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { addHeater, addItem, addManifold, addOpening, addOutdoor, addRoom, editBuilding, editRoom, inRoom, ITEM_SIZE, manifoldLength, moveTo, onRoomWall, roomAt, TANK, wallsOf } from '../core/building';
 import type { Design, HouseRoom } from '../core/model';
 import { fmt, nameOf } from '../i18n';
+import { SystemLegend } from './Library';
 import { deviceTitle, planOf, shapeSvg, type P2, type Shape2 } from '../io/plan';
 import { useApp } from './context';
 import { ITEM_NAME } from './House';
@@ -11,7 +12,7 @@ const CATCH = 12;
 
 /** Interactive floor plan: rooms are drawn, everything else is placed, picked and moved on it. */
 export function FloorPlan({ fit }: { fit: number }) {
-  const { sol, lang, t, change, selected, select, storey, draw, setDraw, drawing, plan: show, setPlan } = useApp();
+  const { sol, lang, t, change, selected, select, storey, draw, setDraw, drawing, plan: show, setPlan, vis } = useApp();
   const { design } = sol;
   const b = design.building!;
   const at = Math.min(storey, b.storeys.length - 1);
@@ -179,6 +180,7 @@ export function FloorPlan({ fit }: { fit: number }) {
         {!st.rooms.length && !rect && <text x={b.length / 2} y={b.width / 2} fontSize={16 * u} textAnchor="middle" className="draft-text">{t('Raum wählen und hier aufziehen', 'Choose a room and drag it here')}</text>}
       </svg>
       <StoreyBar />
+      {vis.legend && !draw && <SystemLegend />}
       <div className="canvas-tools"><span className="layers">{([['pipes', t('Leitungen', 'Pipes')], ['loops', t('Heizrohr im Boden', 'Floor pipe')], ['devices', t('Feldgeräte', 'Devices')], ['items', t('Geräte', 'Appliances')], ['dims', t('Maße', 'Sizes')]] as const).map(([k, l]) => <button key={k} aria-pressed={show[k]} onClick={() => setPlan({ ...show, [k]: !show[k] })}>{l}</button>)}</span><button onClick={() => setView(null)}>{t('Einpassen', 'Fit')}</button></div>
       {note ? <div className="hint bad" role="alert">{note}</div> : what ? <div className="hint" role="status">{what}</div> : selected && name(selected) !== selected ? <div className="hint">{name(selected)}</div> : null}
     </div>

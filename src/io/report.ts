@@ -4,8 +4,9 @@ import { partName } from '../products/registry';
 import type { Project } from '../core/model';
 import { PIPE_STANDARD } from '../core/pipes';
 import { overview } from './overview';
+import { DIN, onPaper, SCHEMES, systemId, systemOf, usedSystems, type Shown } from '../core/systems';
 import { planSvg } from './plan';
-import { POWERED_BY } from '../brand';
+import { APP_NAME, POWERED_BY, VERSION } from '../brand';
 import { DEVICE, SIGNAL, fmt, issueText, KIND, nameOf, QUALITY, type Lang } from '../i18n';
 
 const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -41,9 +42,9 @@ export function tables(s: Solution, lang: Lang): { pumps: Table; consumers: Tabl
       rows: [...hyd.comps.values()].filter((c) => c.authority !== undefined).map((c) => [nm(c.id), String(c.dn), f(c.volume, 2), f(c.kvs?.value, 2), f(c.dp.value), f(c.authority, 2), c.kvs ? q(c.kvs.quality) : '']),
     },
     sections: {
-      title: t('Teilstrecken', 'Pipe sections'), numeric: [0, 2, 3, 4, 5, 6, 7, 8, 9],
-      head: ['Nr.', t('Teilstrecke', 'Section'), 'DN', 'ṁ kg/h', '°C', 'l m', 'v m/s', 'R Pa/m', t('Bögen', 'Elbows'), 'Δp kPa', 'Status'],
-      rows: [...hyd.sections.values()].map((x, i) => [String(i + 1), nm(x.id).replace(/ DN \d+$/, ''), String(x.dn), f(x.mass, 0), f(x.t), f(x.length, 2), f(x.v, 2), f(x.gradient, 0), String(x.elbows), f(x.dp, 2), q(x.quality)]),
+      title: t('Teilstrecken', 'Pipe sections'), numeric: [0, 3, 4, 5, 6, 7, 8, 9, 10],
+      head: ['Nr.', t('Teilstrecke', 'Section'), 'System', 'DN', 'ṁ kg/h', '°C', 'l m', 'v m/s', 'R Pa/m', t('Bögen', 'Elbows'), 'Δp kPa', 'Status'],
+      rows: [...hyd.sections.values()].map((x, i) => [String(i + 1), nm(x.id).replace(/ DN \d+$/, ''), systemOf(design, s.net.pipes.get(x.id)!).code, String(x.dn), f(x.mass, 0), f(x.t), f(x.length, 2), f(x.v, 2), f(x.gradient, 0), String(x.elbows), f(x.dp, 2), q(x.quality)]),
     },
     bom: {
       title: t('Stückliste', 'Bill of materials'), numeric: [1, 3],
@@ -71,9 +72,17 @@ export function csv(t: Table, lang: Lang): string {
   return `\ufeff${[t.head, ...t.rows].map((r) => r.map(cell).join(sep)).join('\r\n')}\r\n`;
 }
 
+/** Systems of the design with the length of their pipes and the colours of its drawings. */
+export function systemTable(s: Solution): { x: Shown; metres: number }[] {
+  const metres = new Map<string, number>();
+  for (const p of s.net.pipes.values()) { const k = systemId(s.design, p); metres.set(k, (metres.get(k) ?? 0) + (s.hyd.sections.get(p.id)?.length ?? 0)); }
+  return usedSystems(s.design, s.net.pipes.values()).map((x) => ({ x, metres: metres.get(x.id)! }));
+}
+
 export function reportHtml(s: Solution, project: Project, lang: Lang, svg: string, logos: string[] = [], now = new Date()): string {
   const t = (de: string, en: string) => (lang === 'de' ? de : en);
   const T = tables(s, lang);
+  const k = lang === 'de' ? 0 : 1;
   const f = (x: number | null | undefined, d = 1) => fmt(lang, x, d);
   const table = (x: Table) => `<h2>${esc(x.title)}</h2><table><thead><tr>${x.head.map((h, i) => `<th${x.numeric.includes(i) ? ' class=n' : ''}>${esc(h)}</th>`).join('')}</tr></thead><tbody>${x.rows.map((r) => `<tr>${r.map((c, i) => `<td${x.numeric.includes(i) ? ' class=n' : ''}>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
   const { flows, design } = s;
@@ -86,7 +95,7 @@ export function reportHtml(s: Solution, project: Project, lang: Lang, svg: strin
     [t('Verteiler Vorlauf / Sammler', 'Header supply / return'), `${f(flows.headerSupplyT)} / ${f(flows.headerReturnT)} °C`],
     [t('Rohrwerkstoff', 'Pipe material'), PIPE_STANDARD[design.rules.material]], [t('Auslegungsgrenzen', 'Sizing limits'), `${design.rules.maxGradient} Pa/m, ${f(design.rules.maxVelocity)} m/s`],
   ];
-  return `<!doctype html><html lang="${lang}"><meta charset="utf-8"><title>${esc(project.name)}</title><style>
+  return `<!doctype html><html lang="${lang}"><meta charset="utf-8"><title>${esc(project.name)}, ${APP_NAME}</title><style>
 @page{size:A4 landscape;margin:14mm}body{font:10.5pt/1.45 system-ui,sans-serif;color:#1b2529;margin:24px;max-width:1100px}h1{font-size:19pt;margin:0}h2{font-size:12.5pt;margin:24px 0 6px;break-after:avoid}
 table{border-collapse:collapse;width:100%;font-size:8.8pt}th,td{border-bottom:1px solid #cfd8dc;padding:3px 7px;text-align:left;vertical-align:top}th{border-bottom:1.5px solid #37474f}thead{display:table-header-group}tr{break-inside:avoid}.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 footer{margin-top:26px;border-top:1px solid #cfd8dc;padding-top:10px;display:flex;align-items:center;gap:16px;break-inside:avoid}footer img{height:44px}footer img+img{height:64px}.note{border:1px solid #b0bec5;padding:8px 12px;margin:14px 0}svg{max-width:100%;height:auto;max-height:165mm}dl{display:grid;grid-template-columns:max-content 1fr;gap:2px 18px}dt{color:#546e7a}dd{margin:0}</style>
@@ -95,8 +104,9 @@ footer{margin-top:26px;border-top:1px solid #cfd8dc;padding-top:10px;display:fle
 <dl>${facts.map(([a, b]) => `<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join('')}</dl>
 ${design.building ? design.building.storeys.map((x, i) => (x.rooms.length ? `<h2>${esc(x.name)}</h2>${planSvg(s, i, lang, x.name)}` : '')).join('') : ''}
 <h2>${t('Anlagenschema', 'System schematic')}</h2>${svg}
+<h2>${t('Systeme und Farben', 'Systems and colours')}</h2><table><thead><tr><th></th><th>Code</th><th>System</th><th>${t('Durchflussstoff nach DIN 2403', 'Medium after DIN 2403')}</th><th class=n>${t('Rohr m', 'Pipe m')}</th><th class=n>${t('AutoCAD-Farbe', 'AutoCAD colour')}</th></tr></thead><tbody>${systemTable(s).map(({ x, metres }) => `<tr><td><svg width="46" height="8"><line x1="0" x2="46" y1="4" y2="4" stroke="${onPaper(x.colour)}" stroke-width="4"${x.dashed ? ' stroke-dasharray="10 4"' : ''}/></svg></td><td>${esc(x.code)}</td><td>${esc(x.name[k])}</td><td>${x.din === undefined ? '' : esc(`${x.din} ${DIN[x.din].name[k]}, ${DIN[x.din].ral}`)}</td><td class=n>${f(metres)}</td><td class=n>${x.aci}</td></tr>`).join('')}</tbody></table><p>${esc(SCHEMES[design.library?.scheme ?? 'drawing'][k])}.</p>
 ${table(T.pumps)}${table(T.valves)}${table(T.consumers)}${table(T.issues)}${table(T.sections)}${table(T.bom)}${T.controls.rows.length ? table(T.controls) : ''}
 ${list(t('Zu beachten', 'Points to remember'), O.remember)}${list(t('Mögliche Fehlerquellen', 'Potential error sources'), O.risks)}${list(t('Nächste Schritte', 'Next steps'), O.next)}
 <h2>${t('Verfahren', 'Methods')}</h2><p>${t('Rohrreibung: Darcy-Weisbach mit Reibungszahl nach Colebrook-White (laminar 64/Re, Übergang linear zwischen Re 2320 und 4000). Stoffwerte: reines Wasser, Dichte nach Kell, Viskosität nach Vogel, cp = 4,19 kJ/(kg·K). Ventile: Δp = 100 kPa · (V̇/kv)² · ρ/1000. Glykolgemische werden nicht berechnet.', 'Pipe friction: Darcy-Weisbach with the Colebrook-White friction factor (64/Re when laminar, linear transition between Re 2320 and 4000). Fluid: pure water, density after Kell, viscosity after Vogel, cp = 4.19 kJ/(kg·K). Valves: Δp = 100 kPa · (V̇/kv)² · ρ/1000. Glycol mixtures are not calculated.')}</p>
-<footer><span>Powered by${logos.length ? '' : ` ${POWERED_BY}`}</span>${logos.map((x) => `<img src="${esc(x)}" alt="">`).join('')}</footer></html>`;
+<footer><span>${APP_NAME} ${VERSION}<br>Powered by${logos.length ? '' : ` ${POWERED_BY}`}</span>${logos.map((x) => `<img src="${esc(x)}" alt="">`).join('')}</footer></html>`;
 }

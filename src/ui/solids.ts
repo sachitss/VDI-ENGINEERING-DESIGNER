@@ -156,10 +156,10 @@ type Shade = Vis['shade'];
 export const lineStyle = (s: Shade) => s === 'wire' || s === 'outline' || s === 'hidden';
 
 /** Material of a body in the chosen style. */
-export function bodyMaterial(colour: number, vis: Pick<Vis, 'shade' | 'transparent'>): THREE.MeshStandardMaterial {
+export function bodyMaterial(colour: number, vis: Pick<Vis, 'shade' | 'transparent'>, o: { metal?: number; rough?: number } = {}): THREE.MeshStandardMaterial {
   const lines = lineStyle(vis.shade);
   const m = new THREE.MeshStandardMaterial({
-    color: colour, roughness: 0.55, metalness: 0.15, side: THREE.DoubleSide, wireframe: vis.shade === 'facets', polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
+    color: colour, roughness: o.rough ?? 0.55, metalness: o.metal ?? 0.15, side: THREE.DoubleSide, wireframe: vis.shade === 'facets', polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
     ...(lines ? { colorWrite: false, depthWrite: vis.shade === 'hidden' } : vis.transparent && { transparent: true, opacity: 0.35, depthWrite: false }),
   });
   m.userData.lines = lines;

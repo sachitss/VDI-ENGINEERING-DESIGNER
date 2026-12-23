@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { assignProduct, insertItem, moveItem, slotForPipe } from '../core/edit';
 import { clickSelects, toggle } from '../core/arrange';
 import { fullName, type Kind } from '../core/model';
+import { onPaper, systemOf } from '../core/systems';
+import { SystemLegend } from './Library';
 import { layoutSchematic, type Placed, type Prim } from '../core/schematic';
 import { fmt, nameOf } from '../i18n';
 import { useApp } from './context';
@@ -17,7 +19,7 @@ function Shape({ p, rot }: { p: Prim; rot: number }) {
 }
 
 export function SchematicView({ fit }: { fit: number }) {
-  const { sol, lang, t, picked, pick, select, change, armed, arm, placing, tool, setTool } = useApp();
+  const { sol, lang, t, picked, pick, select, change, armed, arm, placing, tool, setTool, vis } = useApp();
   const selected = picked.length === 1 ? picked[0]! : null;
   const [rubber, setRubber] = useState<{ x: number; y: number; w: number; h: number; touch: boolean } | null>(null);
   const frame = useRef<{ x: number; y: number } | null>(null);
@@ -122,7 +124,7 @@ export function SchematicView({ fit }: { fit: number }) {
           const pts = l.pts.map((q) => q.join(',')).join(' ');
           const ok = canPlace(l.pipe);
           return (
-            <g key={l.pipe} className={`pipe ${p.side}${picked.includes(l.pipe) ? ' sel' : ''}${over === l.pipe ? ' over' : ''}${ok ? ' ok' : ''}${severity.has(l.pipe) ? ' bad' : ''}`}
+            <g key={l.pipe} style={{ '--sys': onPaper(systemOf(sol.design, p).colour) } as React.CSSProperties} className={`pipe ${p.side}${p.side === 'r' ? ' dash' : ''}${picked.includes(l.pipe) ? ' sel' : ''}${over === l.pipe ? ' over' : ''}${ok ? ' ok' : ''}${severity.has(l.pipe) ? ' bad' : ''}`}
               onClick={() => { if (pan.current?.moved) return; if (armed && ok) placeOn(l.pipe); else select(l.pipe); }}>
               <polyline points={pts} className="line" />
               <polyline points={pts} className="hit" data-pipe={l.pipe}><title>{nameOf(sol, l.pipe, lang)}</title></polyline>
@@ -154,6 +156,7 @@ export function SchematicView({ fit }: { fit: number }) {
       </svg>
       {rubber && <div className={`rubber${rubber.touch ? ' touch' : ''}`} style={{ left: rubber.x, top: rubber.y, width: rubber.w, height: rubber.h }} />}
       {!armed && !dragging && (tool === 'window' ? <div className="hint" role="status">{t('Fenster aufziehen. Nach rechts: ganz Umschlossenes. Nach links: auch Berührtes.', 'Drag a window. To the right: what is fully inside. To the left: also what it touches.')}</div> : picked.length > 1 && <div className="hint">{t(`${picked.length} Objekte gewählt`, `${picked.length} objects selected`)}</div>)}
+      {vis.legend && <SystemLegend />}
       <div className="canvas-tools">
         <button onClick={() => setView(null)}>{t('Einpassen', 'Fit')}</button>
       </div>

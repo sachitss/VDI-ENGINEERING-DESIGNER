@@ -1,7 +1,9 @@
-# VDI Engineering Designer
+# VDI 3805 BIM Engineering Designer
+
+Powered by BIMDAS. Formerly "VDI Engineering Designer".
 
 Design tool for building services that works with real VDI 3805 manufacturer products.
-It covers heating distributors (Verteiler) in a plant room and, since version 0.7, the heating of a whole house: floor plans, floor heating, radiators, automatic pipe routes, valves and controls, 3D, clash check, IFC, CAD exports and bill of materials. The interface is in German and English.
+It covers heating distributors (Verteiler) in a plant room and, since version 0.7, the heating of a whole house: floor plans, floor heating, radiators, automatic pipe routes, valves and controls, 3D, clash check, IFC, CAD exports and bill of materials. The interface is in German and English. Every pipe belongs to a system with its own code and colour; see [docs/colours.md](docs/colours.md) for the library of systems, part types and materials.
 
 Products come from the **VDI DMS Kit** (MS Access). The kit imports, stores and maintains the catalogues; this application opens its database read-only.
 
