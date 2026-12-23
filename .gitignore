@@ -10,3 +10,4 @@ dist/
 *.mdb
 *.laccdb
 dist-parts/
+__pycache__/
