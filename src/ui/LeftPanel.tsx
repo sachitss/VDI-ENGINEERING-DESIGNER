@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { INSERTABLE } from '../core/edit';
+import { cloneDesign, INSERTABLE } from '../core/edit';
 import type { Kind } from '../core/model';
 import { symbol } from '../core/schematic';
 import { circuitTemplate, uid } from '../core/template';
@@ -15,9 +15,10 @@ const Icon = ({ kind }: { kind: Kind }) => (
   <svg viewBox="-24 -26 48 48" width="34" height="34" aria-hidden>{symbol(kind).map((p, i) => p.t === 'poly' ? (p.close ? <polygon key={i} points={p.pts.join(' ')} className="sym-fill" /> : <polyline key={i} points={p.pts.join(' ')} className="sym-line" />) : p.t === 'circle' ? <circle key={i} cx={p.c[0]} cy={p.c[1]} r={p.r} className="sym-fill" /> : <text key={i} x={p.at[0]} y={p.at[1]} fontSize={p.size} textAnchor="middle" dominantBaseline="central" className="sym-text">{p.text}</text>)}</svg>
 );
 
-export function LeftPanel({ onOpen }: { onOpen: () => void }) {
+export type LeftTab = 'system' | 'parts' | 'products';
+
+export function LeftPanel({ onOpen, tab, setTab }: { onOpen: () => void; tab: LeftTab; setTab: (t: LeftTab) => void }) {
   const { t } = useApp();
-  const [tab, setTab] = useState<'system' | 'parts' | 'products'>('system');
   return (
     <aside className="left">
       <nav className="tabs" role="tablist">
@@ -106,7 +107,7 @@ function PartsTab() {
 const LIMIT = 100;
 
 function ProductsTab({ onOpen }: { onOpen: () => void }) {
-  const { products: db, sol, selected, lang, t, change, project } = useApp();
+  const { products: db, sol, selected, lang, t, change, project, show } = useApp();
   const [q, setQ] = useState('');
   const [maker, setMaker] = useState('');
   const [part, setPart] = useState('');
@@ -126,8 +127,8 @@ function ProductsTab({ onOpen }: { onOpen: () => void }) {
     return pipe ? list.sort((a, b) => off(a) - off(b)) : list;
   }, [all, q, maker, part, dn, fit, comp, sol]);
   const assign = (p: DbProduct) => {
-    const d = structuredClone(project.design);
-    d.overrides[comp!.id] = { ...d.overrides[comp!.id], product: snapshotOf(p) };
+    const d = cloneDesign(project.design);
+    d.overrides[comp!.id] = { ...d.overrides[comp!.id], product: snapshotOf(p, db!) };
     change(d);
   };
   const any = ['', t('Alle', 'All')] as const;
@@ -155,8 +156,9 @@ function ProductsTab({ onOpen }: { onOpen: () => void }) {
             {found.slice(0, LIMIT).map((p) => (
               <li key={`${p.source.productId}-${p.source.variant}-${p.key}`}>
                 <div><b>{p.name}</b><span>{p.manufacturer}{p.articleNo && ` · ${p.articleNo}`}</span>
-                  <span className="chips"><i className={`dot qa-${p.source.qa.toLowerCase()}`} title={`QA ${p.source.qa || '–'}, ${p.source.status}`} />{p.props.dn && <i>DN {p.props.dn.value}</i>}{p.props.kvs && <i>kvs {fmt(lang, p.props.kvs.value, 2)}</i>}{p.props.pn && <i>PN {p.props.pn.value}</i>}{p.props.length && <i>{fmt(lang, p.props.length.value, 0)} mm</i>}</span></div>
-                {comp && <button onClick={() => assign(p)}>{t('Zuordnen', 'Assign')}</button>}
+                  <span className="chips"><i className={`dot qa-${p.source.qa.toLowerCase()}`} title={`QA ${p.source.qa || '–'}, ${p.source.status}`} />{p.props.dn && <i>DN {p.props.dn.value}</i>}{p.props.kvs && <i>kvs {fmt(lang, p.props.kvs.value, 2)}</i>}{p.props.pn && <i>PN {p.props.pn.value}</i>}{p.props.length && <i>{fmt(lang, p.props.length.value, 0)} mm</i>}{p.levels.coarse && <i className="lod" title="VDI 3805, 970.02">{t('Grob', 'Coarse')}</i>}{p.levels.fine && <i className="lod" title="VDI 3805, 970.03">{t('Fein', 'Fine')}</i>}</span></div>
+                <span className="acts">{(p.levels.coarse || p.levels.fine) && <button onClick={() => show(snapshotOf(p, db))}>{t('Ansehen', 'View')}</button>}
+                {comp && <button onClick={() => assign(p)}>{t('Zuordnen', 'Assign')}</button>}</span>
               </li>
             ))}
           </ul>

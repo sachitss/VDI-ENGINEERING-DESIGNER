@@ -54,7 +54,7 @@ export function exportIfc(s: Solution, project: { id: string; name: string; auth
   const person = e(`IFCPERSON($,${str(project.author || 'n/a')},$,$,$,$,$,$)`);
   const org = e(`IFCORGANIZATION($,'VDI Engineering Designer',$,$,$)`);
   const po = e(`IFCPERSONANDORGANIZATION(${person},${org},$)`);
-  const app = e(`IFCAPPLICATION(${org},'0.1.0','VDI Engineering Designer','VED')`);
+  const app = e(`IFCAPPLICATION(${org},'0.2.0','VDI Engineering Designer','VED')`);
   const oh = e(`IFCOWNERHISTORY(${po},${app},$,.NOCHANGE.,$,$,$,${Math.floor(now.getTime() / 1000)})`);
   const units = e(`IFCUNITASSIGNMENT(${list([
     e('IFCSIUNIT(*,.LENGTHUNIT.,$,.METRE.)'), e('IFCSIUNIT(*,.AREAUNIT.,$,.SQUARE_METRE.)'), e('IFCSIUNIT(*,.VOLUMEUNIT.,$,.CUBIC_METRE.)'),
@@ -78,7 +78,14 @@ export function exportIfc(s: Solution, project: { id: string; name: string; auth
   const style = (r: number, g: number, b: number) => e(`IFCSURFACESTYLE($,.BOTH.,${list([e(`IFCSURFACESTYLESHADING(${e(`IFCCOLOURRGB($,${real(r)},${real(g)},${real(b)})`)},0.)`)])})`);
   const styles = { s: style(0.78, 0.22, 0.18), r: style(0.16, 0.38, 0.72), n: style(0.55, 0.6, 0.64) };
 
-  const solid = (sh: Shape, colour: keyof typeof styles, inner = 0): string => {
+  // The design counts y from the back wall into the room, which is a left-handed system. IFC is
+  // right-handed: without this step other programs would show the plant as its mirror image.
+  const flip = (sh: Shape): Shape => (sh.type === 'cyl'
+    ? { ...sh, a: [sh.a[0], -sh.a[1], sh.a[2]], b: [sh.b[0], -sh.b[1], sh.b[2]] }
+    : { ...sh, min: [sh.min[0], -sh.max[1], sh.min[2]], max: [sh.max[0], -sh.min[1], sh.max[2]] });
+
+  const solid = (design: Shape, colour: keyof typeof styles, inner = 0): string => {
+    const sh = flip(design);
     let item: string;
     if (sh.type === 'cyl') {
       const d: Vec3 = [sh.b[0] - sh.a[0], sh.b[1] - sh.a[1], sh.b[2] - sh.a[2]];
@@ -162,5 +169,5 @@ export function exportIfc(s: Solution, project: { id: string; name: string; auth
     e(`IFCRELSERVICESBUILDINGS(${gid(`sysbld|${k}`)},${oh},$,$,${sys},${list([bld])})`);
   }
   const ts = now.toISOString().slice(0, 19);
-  return `ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('ViewDefinition [ReferenceView_V1.2]'),'2;1');\nFILE_NAME(${str(`${project.name}.ifc`)},'${ts}',(${str(project.author)}),(''),'VDI Engineering Designer 0.1.0','VDI Engineering Designer 0.1.0','');\nFILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\n${lines.join('\n')}\nENDSEC;\nEND-ISO-10303-21;\n`;
+  return `ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('ViewDefinition [ReferenceView_V1.2]'),'2;1');\nFILE_NAME(${str(`${project.name}.ifc`)},'${ts}',(${str(project.author)}),(''),'VDI Engineering Designer 0.2.0','VDI Engineering Designer 0.2.0','');\nFILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\n${lines.join('\n')}\nENDSEC;\nEND-ISO-10303-21;\n`;
 }

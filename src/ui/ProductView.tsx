@@ -1,0 +1,101 @@
+import { useEffect, useRef, useState } from 'react';
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import type { ProductSnapshot } from '../core/model';
+import { useApp } from './context';
+import { DetailSwitch } from './DetailSwitch';
+import { Row } from './fields';
+import { edgesOf, levelGeometry, pickLevel, portMarks, UPRIGHT } from './solids';
+
+/** The manufacturer's geometry of one product with the switch between record 970.02 and 970.03. */
+export function ProductView({ product, onClose }: { product: ProductSnapshot; onClose: () => void }) {
+  const { t, vis, setVis, lang } = useApp();
+  const host = useRef<HTMLDivElement>(null);
+  const api = useRef<{ root: THREE.Group; render: () => void; fit: () => void } | null>(null);
+  const [failed, setFailed] = useState(false);
+  const shape = product.shape;
+  const picked = pickLevel(shape, vis.detail === 'envelope' ? 'coarse' : vis.detail);
+
+  useEffect(() => {
+    const el = host.current!;
+    let renderer: THREE.WebGLRenderer;
+    try { renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); } catch { setFailed(true); return; }
+    renderer.setPixelRatio(Math.min(2, devicePixelRatio));
+    el.appendChild(renderer.domElement);
+    const scene = new THREE.Scene();
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x9fb0b6, 2.2));
+    const sun = new THREE.DirectionalLight(0xffffff, 2); sun.position.set(4, 8, 7); scene.add(sun);
+    const root = new THREE.Group();
+    root.applyMatrix4(UPRIGHT);
+    scene.add(root);
+    const camera = new THREE.PerspectiveCamera(35, 1, 1, 1e5);
+    const controls = new OrbitControls(camera, renderer.domElement);
+    let queued = 0;
+    const render = () => { queued ||= requestAnimationFrame(() => { queued = 0; renderer.render(scene, camera); }); };
+    controls.addEventListener('change', render);
+    const fit = () => {
+      const box = new THREE.Box3().setFromObject(root);
+      if (box.isEmpty()) return;
+      const ball = box.getBoundingSphere(new THREE.Sphere());
+      const d = (ball.radius * 1.08) / Math.sin(THREE.MathUtils.degToRad(17.5)) / Math.min(1, camera.aspect);
+      camera.near = d / 100; camera.far = d * 20; camera.updateProjectionMatrix();
+      controls.target.copy(ball.center);
+      camera.position.copy(ball.center).add(new THREE.Vector3(0.62, 0.45, 1).normalize().multiplyScalar(d));
+      controls.update();
+      render();
+    };
+    const ro = new ResizeObserver(() => { const [w, h] = [Math.max(1, el.clientWidth), Math.max(1, el.clientHeight)]; renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix(); render(); });
+    ro.observe(el);
+    api.current = { root, render, fit };
+    return () => { ro.disconnect(); cancelAnimationFrame(queued); controls.dispose(); renderer.dispose(); renderer.domElement.remove(); api.current = null; };
+  }, []);
+
+  const first = useRef(true);
+  useEffect(() => { first.current = true; }, [product]);
+  useEffect(() => {
+    const a = api.current;
+    if (!a) return;
+    a.root.clear();
+    if (picked) for (const [rgb, g] of levelGeometry(picked.level)) {
+      a.root.add(new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: vis.colours ? rgb : 0x9aa7ad, roughness: 0.55, metalness: 0.15, side: THREE.DoubleSide, wireframe: vis.shade === 'wire', polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1, ...(vis.transparent ? { transparent: true, opacity: 0.35, depthWrite: false } : {}) })));
+      if (vis.shade === 'edges') a.root.add(new THREE.LineSegments(edgesOf(g), new THREE.LineBasicMaterial({ color: 0x24333a })));
+    }
+    if (vis.ports && shape) a.root.add(portMarks(shape));
+    if (first.current) { first.current = false; a.fit(); }
+    a.render();
+  }, [picked?.level, shape, vis]);
+  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); }; addEventListener('keydown', k); return () => removeEventListener('keydown', k); }, [onClose]);
+
+  const l = picked?.level;
+  const omitted = Object.entries(l?.omitted ?? {});
+  const box = shape?.box;
+  const f = (x: number) => x.toLocaleString(lang, { maximumFractionDigits: 1 });
+  return (
+    <div className="modal" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="dialog pview" role="dialog" aria-modal aria-label={t('Produktansicht', 'Product view')}>
+        <header><h2>{product.name}</h2><DetailSwitch shape={shape} /><button autoFocus onClick={onClose}>{t('Schließen', 'Close')}</button></header>
+        <div className="pbody">
+          <div className="pcanvas"><div ref={host} className="three" aria-label={t('Produktgeometrie', 'Product geometry')} />
+            {failed && <div className="empty">{t('Dieser Browser stellt kein WebGL bereit.', 'This browser does not provide WebGL.')}</div>}
+            <div className="canvas-tools"><label><input type="checkbox" checked={vis.ports} onChange={(e) => setVis({ ports: e.target.checked })} /> {t('Anschlüsse', 'Connections')}</label><button onClick={() => api.current?.fit()}>{t('Einpassen', 'Fit')}</button></div>
+          </div>
+          <div className="scroll"><section>
+            <Row label={t('Hersteller', 'Manufacturer')}>{product.manufacturer}</Row>
+            {product.articleNo && <Row label={t('Artikelnummer', 'Article number')}>{product.articleNo}</Row>}
+            <Row label={t('Geometrie', 'Geometry')}>970/{shape?.geometry}</Row>
+            <Row label={t('Gezeigt', 'Shown')}>{picked ? picked.used === 'coarse' ? t('Grob (970.02)', 'Coarse (970.02)') : t('Fein (970.03)', 'Fine (970.03)') : '–'}</Row>
+            <Row label={t('Grob, Bausteine', 'Coarse, blocks')}>{shape?.coarse ? shape.coarse.solids.length : t('nicht geliefert', 'not supplied')}</Row>
+            <Row label={t('Fein, Bausteine', 'Fine, blocks')}>{shape?.fine ? shape.fine.solids.length : t('nicht geliefert', 'not supplied')}</Row>
+            {box && <Row label={t('Hüllmaß', 'Envelope')}>{box.max.map((v, i) => f(v - box.min[i]!)).join(' × ')} mm</Row>}
+            <Row label={t('Anschlüsse', 'Connections')}>{shape?.ports.length ?? 0}</Row>
+            {l && (omitted.length > 0 || l.formulas > 0 || l.untrimmed > 0) && <div className="note warning"><b>{t('Darstellung unvollständig', 'Incomplete picture')}</b>
+              {l.formulas > 0 && <div>{t(`${l.formulas} Bausteine fehlen: Maße oder Konturen kommen aus Formeln des Herstellers oder sind unvollständig.`, `${l.formulas} blocks are missing: their sizes or contours come from formulas of the manufacturer or are incomplete.`)}</div>}
+              {omitted.length > 0 && <div>{t('Nicht gezeichnete Bausteine: ', 'Blocks not drawn: ')}{omitted.map(([k, n]) => `${k} (${n})`).join(', ')}</div>}
+              {l.untrimmed > 0 && <div>{t(`${l.untrimmed} Bausteine sind ohne die vorgesehenen Ausschnitte gezeichnet.`, `${l.untrimmed} blocks are drawn without their cut-outs.`)}</div>}
+            </div>}
+          </section></div>
+        </div>
+      </div>
+    </div>
+  );
+}

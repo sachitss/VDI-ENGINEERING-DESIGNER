@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { cloneDesign } from '../core/edit';
 import { issueText } from '../i18n';
 import { tables, type Table } from '../io/report';
 import { affectedComponents } from '../products/changes';
@@ -30,7 +31,7 @@ export function BottomPanel() {
   ];
   const save = (approved: boolean) => {
     const no = (project.revisions[project.revisions.length - 1]?.no ?? 0) + 1;
-    setProject({ ...project, revisions: [...project.revisions, { no, at: new Date().toISOString(), note: note.trim(), approved, design: structuredClone(project.design) }] });
+    setProject({ ...project, revisions: [...project.revisions, { no, at: new Date().toISOString(), note: note.trim(), approved, design: cloneDesign(project.design) }] });
     setNote('');
   };
   return (
@@ -47,11 +48,11 @@ export function BottomPanel() {
         {tab === 'updates' && (updates.length ? <table><thead><tr><th>{t('Bauteil', 'Component')}</th><th>{t('Produkt', 'Product')}</th><th>{t('Änderung', 'Change')}</th><th>{t('Neuer Datenstand', 'New data date')}</th><th /></tr></thead><tbody>{updates.map((u) => (
           <tr key={u.comp}><td><button className="cell" onClick={() => select(u.comp)}>{nameOf(sol, u.comp, lang)}</button></td><td>{u.product.name}</td>
             <td>{u.state === 'missing' ? t('nicht mehr in der Datenbank', 'no longer in the database') : u.changes.map((c) => `${c.prop === 'name' ? t('Bezeichnung', 'Name') : c.prop === 'status' ? 'Status' : PROP[c.prop][lang === 'de' ? 0 : 1]}: ${c.from} → ${c.to}`).join('; ')}</td><td>{u.dataDate}</td>
-            <td>{u.replacement && <button onClick={() => { const product = snapshotOf(u.replacement!); const d = structuredClone(project.design); d.overrides[u.comp] = { ...d.overrides[u.comp], product }; change(d); }}>{t('Übernehmen', 'Accept')}</button>}</td></tr>
+            <td>{u.replacement && <button onClick={() => { const product = snapshotOf(u.replacement!, products!); const d = cloneDesign(project.design); d.overrides[u.comp] = { ...d.overrides[u.comp], product }; change(d); }}>{t('Übernehmen', 'Accept')}</button>}</td></tr>
         ))}</tbody></table> : <p className="empty">{products ? t('Alle zugeordneten Produkte stimmen mit der geöffneten Datenbank überein.', 'All assigned products match the opened database.') : t('Produktdatenbank öffnen, um zugeordnete Produkte zu vergleichen. Änderungen werden erst nach Ihrer Zustimmung übernommen.', 'Open the product database to compare assigned products. Changes are only applied after you accept them.')}</p>)}
         {tab === 'revisions' && <div className="revs">
           <div className="revnew"><input value={note} onChange={(e) => setNote(e.target.value)} placeholder={t('Anmerkung zur Revision', 'Revision note')} aria-label={t('Anmerkung', 'Note')} /><button onClick={() => save(false)}>{t('Stand sichern', 'Save revision')}</button><button onClick={() => save(true)}>{t('Als freigegeben sichern', 'Save as approved')}</button></div>
-          {project.revisions.length > 0 && <table><tbody>{[...project.revisions].reverse().map((r) => <tr key={r.no}><td className="n">{r.no}</td><td>{new Date(r.at).toLocaleString(lang === 'de' ? 'de-DE' : 'en-GB')}</td><td>{r.approved ? t('freigegeben', 'approved') : ''}</td><td>{r.note}</td><td><button onClick={() => change(structuredClone(r.design))}>{t('Wiederherstellen', 'Restore')}</button></td></tr>)}</tbody></table>}
+          {project.revisions.length > 0 && <table><tbody>{[...project.revisions].reverse().map((r) => <tr key={r.no}><td className="n">{r.no}</td><td>{new Date(r.at).toLocaleString(lang === 'de' ? 'de-DE' : 'en-GB')}</td><td>{r.approved ? t('freigegeben', 'approved') : ''}</td><td>{r.note}</td><td><button onClick={() => change(cloneDesign(r.design))}>{t('Wiederherstellen', 'Restore')}</button></td></tr>)}</tbody></table>}
         </div>}
       </div>
     </section>

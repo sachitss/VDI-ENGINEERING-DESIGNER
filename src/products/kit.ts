@@ -1,11 +1,12 @@
 import type { ProductSnapshot, PropKey, ProductProp } from '../core/model';
 import { kindsOf, num, RULES } from './map';
+import { boxOf, ENVELOPE_COLUMNS, levelsOf, MATERIAL_COLUMNS, OBJECT_COLUMNS, shapeOf, StoreBuilder } from './bodies';
 import { KitError, type DbProduct, type KitField, type ProductDb } from './types';
 
 /** The part of an Access reader this module needs; mdb-reader provides it in browser and Node. */
 export interface AccessDb {
   getTableNames(o?: { linkedTables?: boolean }): string[];
-  getTable(name: string): { rowCount: number; getColumnNames(): string[]; getData(o?: { columns?: string[] }): Record<string, unknown>[] };
+  getTable(name: string): { rowCount: number; getColumnNames(): string[]; getData(o?: { columns?: string[]; rowOffset?: number; rowLimit?: number }): Record<string, unknown>[] };
 }
 
 const NEEDED = ['T_Hersteller', 'T_Import', 'T_Produkt', 'T_Variante', 'T_VDI_Daten'];
@@ -21,6 +22,15 @@ function rows(db: AccessDb, table: string, columns: string[]): Row[] {
   const t = db.getTable(table);
   const have = new Set(t.getColumnNames());
   return t.getData({ columns: columns.filter((c) => have.has(c)) });
+}
+
+const CHUNK = 100_000;
+/** Same as rows(), but hands over long tables in pieces so that they never sit in memory as a whole. */
+function eachRow(db: AccessDb, table: string, columns: string[], use: (r: Row) => void, done?: () => void): void {
+  const t = db.getTable(table);
+  const have = new Set(t.getColumnNames());
+  const wanted = columns.filter((c) => have.has(c));
+  for (let at = 0; at < t.rowCount; at += CHUNK) { for (const r of t.getData({ columns: wanted, rowOffset: at, rowLimit: CHUNK })) use(r); done?.(); }
 }
 
 /** Rebuilds the VDI records of each product from the kit's one-row-per-field table. */
@@ -113,16 +123,30 @@ export function readKit(db: AccessDb, file: string): ProductDb {
 
   // Geometry is optional: the kit can be set not to import it.
   const sizes = new Map<string, Size>();
+  const shapes = new StoreBuilder();
   if (names.includes('T_Geometry') && names.includes('T_Geometry_Object')) {
     const ends = new Map<unknown, Row[]>();
-    for (const o of rows(db, 'T_Geometry_Object', ['Geometry_ID', 'Satzart', 'Position_X', 'Position_Y', 'Position_Z', 'XAchse_X', 'XAchse_Y', 'XAchse_Z'])) {
-      if (o.Satzart !== '970.01') continue;
+    eachRow(db, 'T_Geometry_Object', OBJECT_COLUMNS, (o) => {
+      shapes.addObject(o);
+      if (o.Satzart !== '970.01') return;
       const l = ends.get(o.Geometry_ID);
       if (l) l.push(o); else ends.set(o.Geometry_ID, [o]);
-    }
-    for (const g of rows(db, 'T_Geometry', ['Geometry_ID', 'Import_ID', 'VDI_Index', 'Env_Form', 'Env_X', 'Env_Y', 'Env_Z', 'Env_XX', 'Env_XY', 'Env_XZ', 'Env_YX', 'Env_YY', 'Env_YZ', 'Env_P1', 'Env_P2', 'Env_P3']))
+    }, () => shapes.pack());
+    for (const g of rows(db, 'T_Geometry', ['Geometry_ID', 'Import_ID', 'VDI_Index', 'Env_Form', ...ENVELOPE_COLUMNS])) {
       sizes.set(`${g.Import_ID}|${g.VDI_Index}`, sizeOf(g, ends.get(g.Geometry_ID) ?? []));
+      shapes.addGeometry(g);
+    }
+    if (names.includes('T_Geometry_Material')) for (const m of rows(db, 'T_Geometry_Material', MATERIAL_COLUMNS)) shapes.addMaterial(m);
   }
+  const store = shapes.store;
+  /** A generator stands on the floor: x is its width along the wall, y its depth, z its height. */
+  const standing = (key: string): Partial<Record<'length' | 'width' | 'height', number>> => {
+    const e = store.envelopes.get(store.ids.get(key) ?? -1);
+    if (!e) return {};
+    const { min, max } = boxOf(e);
+    const [length, width, height] = [0, 1, 2].map((k) => Math.round((max[k]! - min[k]!) * 10) / 10) as [number, number, number];
+    return Math.min(length, width, height) > 1 ? { length, width, height } : {};
+  };
 
   const out: DbProduct[] = [];
   const skipped = new Map<PropKey, number>();
@@ -180,8 +204,9 @@ export function readKit(db: AccessDb, file: string): ProductDb {
       const described = fields.find((f) => /^(Produktbeschreibung|Produktname)$/.test(f.name))?.value;
       const kinds = seriesKinds.length || !described ? seriesKinds : kindsOf(part, described, texts[1], texts[2]);
       const geometry = v.geometry || (v.records.find((r) => r.type === '720')?.no.get(3)?.value ?? '');
-      const size = kinds[0] === 'generator' ? {} : sizes.get(`${p.Import_ID}|${geometry}`) ?? {};
-      for (const k of ['length', 'width', 'reach'] as const) if (size[k]) props[k] = { value: size[k]!, field: `970/${geometry}` };
+      const key = geometry && store.ids.has(`${p.Import_ID}|${geometry}`) ? `${p.Import_ID}|${geometry}` : '';
+      const size: Partial<Record<'length' | 'width' | 'height' | 'reach', number>> = kinds[0] === 'generator' ? standing(key) : sizes.get(key) ?? {};
+      for (const k of ['length', 'width', 'height', 'reach'] as const) if (size[k]) props[k] = { value: size[k]!, field: `970/${geometry}` };
 
       const name = described || v.label || `${base}${props.dn ? ` DN ${props.dn.value}` : ''}`;
       const source: ProductSnapshot['source'] = {
@@ -191,18 +216,22 @@ export function readKit(db: AccessDb, file: string): ProductDb {
       };
       const manufacturer = makers.get(p.Hersteller_ID) ?? '';
       out.push({
-        key: v.article || `${str(p.Produktnummer)}#${v.index}`, manufacturer, part, series: base, name, articleNo: v.article, props, source, kinds, fields,
+        key: v.article || `${str(p.Produktnummer)}#${v.index}`, manufacturer, part, series: base, name, articleNo: v.article, props, source, kinds, fields, geometry: key, levels: levelsOf(store, key),
         haystack: [manufacturer, base, name, v.article, v.ean, texts[1], texts[2], str(p.Serie)].join(' ').toLowerCase(),
       });
     }
   }
   if (!out.length) throw new KitError('empty');
   return {
-    file, products: out,
+    file, products: out, geometry: store,
     imports: [...imports.values()].map((i) => ({ file: str(i.Dateiname), part: str(i.VDI_Blatt), edition: str(i.VDI_Version), dataDate: day(i.Revisionsdatum) || day(i.Importdatum), status: str(i.Importstatus), qa: str(i.QA_Status) })),
     skipped: [...skipped].map(([reason, n]) => ({ reason: reason as ProductDb['skipped'][number]['reason'], n })),
   };
 }
 
-/** The part of a database product that is copied into the project. */
-export const snapshotOf = ({ kinds: _k, haystack: _h, fields: _f, ...s }: DbProduct): ProductSnapshot => structuredClone(s);
+/** The part of a database product that is copied into the project, with its drawable geometry. */
+export function snapshotOf(p: DbProduct, db: ProductDb): ProductSnapshot {
+  const { kinds: _k, haystack: _h, fields: _f, geometry, levels: _l, ...s } = p;
+  const shape = geometry ? shapeOf(db.geometry, geometry) : undefined;
+  return { ...structuredClone(s), ...(shape && { shape }) };
+}

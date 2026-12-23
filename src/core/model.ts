@@ -93,6 +93,42 @@ export type PropKey =
 /** A value with the VDI field it was read from, e.g. "700-F06" or "970/40" for geometry 40. */
 export interface ProductProp { value: number; field: string }
 
+type P3 = [number, number, number];
+
+/** Building blocks of VDI 3805 record 970.02 and 970.03 this application can draw. */
+export type SolidType = 'QUAD' | 'ZYLI' | 'KEGL' | 'KUGL' | 'RURO' | 'TOBO' | 'VKNT' | 'DREI' | 'REKA' | 'RERU' | 'TRAN' | 'ROTA';
+
+/**
+ * One building block in the product's own coordinates, mm. References and repetitions are
+ * already resolved. For TRAN and ROTA `loops` holds the contours as [x0, y0, x1, y1, …].
+ */
+export interface Solid { t: SolidType; o: P3; x: P3; y: P3; p: number[]; rgb?: number; loops?: number[][] }
+
+/** One level of detail with everything that is in the data but not drawn. */
+export interface ShapeLevel {
+  solids: Solid[];
+  /** Block types without a drawing rule here, e.g. { RURR: 2 }. */
+  omitted: Record<string, number>;
+  /** Blocks whose size depends on a formula of the manufacturer. */
+  formulas: number;
+  /** Blocks the manufacturer trims with an auxiliary block; drawn untrimmed. */
+  untrimmed: number;
+}
+
+export interface ShapePort { o: P3; d: P3; flow: 'in' | 'out' | '' }
+
+/** Manufacturer geometry of a product: coarse = record 970.02, fine = record 970.03. */
+export interface ProductShape {
+  geometry: string;
+  coarse?: ShapeLevel;
+  fine?: ShapeLevel;
+  ports: ShapePort[];
+  /** In-line axis: two opposite connections, and the direction in which the product reaches furthest. */
+  axis?: { a: P3; b: P3; side: P3; branch?: P3 };
+  /** Envelope as the smallest box parallel to the product axes. */
+  box?: { min: P3; max: P3 };
+}
+
 /**
  * Copy of a product from the VDI DMS Kit database, stored inside the project. Later changes in
  * the database never touch it, so an approved design keeps its original data.
@@ -107,6 +143,8 @@ export interface ProductSnapshot {
   props: Partial<Record<PropKey, ProductProp>>;
   /** Pump curve points [m³/h, m]. The kit does not store curves yet, so this is empty today. */
   curve?: [number, number][];
+  /** Copied when the product is assigned. Absent in projects saved before version 0.2. */
+  shape?: ProductShape;
   source: {
     database: string; productId: number; variant: string;
     /** Manufacturer file the kit imported. */

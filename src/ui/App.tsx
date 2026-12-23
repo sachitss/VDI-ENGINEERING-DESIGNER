@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { solve } from '../core/engine';
 import { removeItem } from '../core/edit';
-import type { Design, Kind, Project } from '../core/model';
+import type { Design, Kind, ProductSnapshot, Project } from '../core/model';
 import { layoutSchematic } from '../core/schematic';
 import { newProject } from '../core/template';
 import type { Lang } from '../i18n';
@@ -13,13 +13,16 @@ import { db } from '../store/db';
 import { openKit } from '../products/open';
 import { KitError, type KitErrorCode, type ProductDb } from '../products/types';
 import { BottomPanel } from './BottomPanel';
-import { Ctx } from './context';
-import { LeftPanel } from './LeftPanel';
+import { Ctx, VIS, type Camera, type Vis } from './context';
+import { LeftPanel, type LeftTab } from './LeftPanel';
+import { ProductView } from './ProductView';
 import { Properties } from './Properties';
+import { Ribbon, type Command, type RibbonTab } from './Ribbon';
 import { SchematicView } from './Schematic';
-import { View3D, type Preset } from './View3D';
+import { View3D } from './View3D';
 
-type View = 'schematic' | Preset;
+type View = 'schematic' | Camera;
+export const VERSION = '0.2.0';
 
 export function App() {
   const [lang, setLang] = useState<Lang>(() => (navigator.language.startsWith('de') ? 'de' : 'en'));
@@ -32,6 +35,15 @@ export function App() {
   const [products, setProducts] = useState<ProductDb | null>(null);
   const [toast, setToast] = useState<{ text: string; bad: boolean } | null>(null);
   const [stored, setStored] = useState<'yes' | 'no' | 'pending'>('pending');
+  const [vis, setVisState] = useState<Vis>(VIS);
+  const setVis = useCallback((p: Partial<Vis>) => setVisState((v) => ({ ...v, ...p })), []);
+  const [fit, setFit] = useState(0);
+  const [focus, setFocus] = useState(0);
+  const [shown, show] = useState<ProductSnapshot | null>(null);
+  const [leftTab, setLeftTab] = useState<LeftTab>('system');
+  const [panels, setPanels] = useState({ left: true, right: true, bottom: true });
+  const [folded, setFolded] = useState(false);
+  const [help, setHelp] = useState<'keys' | 'about' | null>(null);
   const file = useRef<HTMLInputElement>(null);
   const projectFile = useRef<HTMLInputElement>(null);
   const t = useCallback((de: string, en: string) => (lang === 'de' ? de : en), [lang]);
@@ -69,19 +81,6 @@ export function App() {
     setProjectState({ ...project, design: d });
   }, [project]);
   const load = (p: Project) => { setProjectState(p); setUndo([]); setRedo([]); select(null); };
-
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { arm(null); }
-      if ((e.target as HTMLElement).closest('input,select,textarea')) return;
-      const mod = e.ctrlKey || e.metaKey;
-      if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) step(redo, setRedo, setUndo); else step(undo, setUndo, setRedo); }
-      if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); step(redo, setRedo, setUndo); }
-      if (e.key === 'Delete' && selected) { const d = removeItem(project.design, sol.net, selected); if (d) { change(d); select(null); } }
-    };
-    addEventListener('keydown', key);
-    return () => removeEventListener('keydown', key);
-  }, [undo, redo, selected, sol, project, change, step]);
 
   const openDatabase = async (f: File) => {
     const why: Record<KitErrorCode, [string, string]> = {
@@ -126,30 +125,108 @@ export function App() {
     } catch { setToast({ text: t('Diese Datei ist kein lesbares Projekt.', 'This file is not a readable project.'), bad: true }); }
   };
 
+  // ---- Commands: the ribbon, the quick access bar and the keyboard use the same list ----
+  const to3d = () => setView((v) => (v === 'schematic' ? 'persp' : v));
+  const detail = (d: Vis['detail']) => { setVis({ detail: d }); if (!shown) to3d(); };
+  const cam = (id: Camera, icon: string, label: string, key?: string, big?: boolean): Command => ({ icon, label, key, big, on: view === id, run: () => { setView(id); setFit((n) => n + 1); } });
+  const flag = (k: 'transparent' | 'colours' | 'ports' | 'insulation' | 'structure' | 'grid', icon: string, label: string): Command => ({ icon, label, on: vis[k], run: () => { setVis({ [k]: !vis[k] }); to3d(); } });
+  const shade = (k: Vis['shade'], icon: string, label: string): Command => ({ icon, label, on: vis.shade === k, run: () => { setVis({ shade: k }); to3d(); } });
+  const panel = (k: keyof typeof panels, icon: string, label: string): Command => ({ icon, label, on: panels[k], run: () => setPanels({ ...panels, [k]: !panels[k] }) });
+  const exporter = (id: string, big?: boolean): Command => { const [label, , run] = exporters.find((x) => x[1] === id)!; return { icon: 'export', label, run, big }; };
+  const product = selected ? project.design.overrides[selected]?.product : undefined;
+  const removable = !!selected && !!sol.net.components.get(selected)?.chainItem;
+  const c = {
+    new: { icon: 'new', label: t('Neu', 'New'), big: true, run: () => load(newProject(t('Neues Projekt', 'New project'), lang)) },
+    open: { icon: 'open', label: t('Öffnen', 'Open'), key: t('Strg+O', 'Ctrl+O'), big: true, run: () => projectFile.current!.click() },
+    save: { icon: 'save', label: t('Projektdatei speichern', 'Save project file'), key: t('Strg+S', 'Ctrl+S'), run: exporters.find((x) => x[1] === 'project')![2] },
+    undo: { icon: 'undo', label: t('Rückgängig', 'Undo'), key: t('Strg+Z', 'Ctrl+Z'), off: !undo.length && t('Nichts rückgängig zu machen', 'Nothing to undo'), run: () => step(undo, setUndo, setRedo) },
+    redo: { icon: 'redo', label: t('Wiederholen', 'Redo'), key: t('Strg+Y', 'Ctrl+Y'), off: !redo.length && t('Nichts zu wiederholen', 'Nothing to redo'), run: () => step(redo, setRedo, setUndo) },
+    del: { icon: 'del', label: t('Löschen', 'Delete'), key: t('Entf', 'Del'), off: !removable && t('Zuerst ein Bauteil auf einer Leitung wählen', 'Select a component on a pipe first'), run: () => { const d = selected && removeItem(project.design, sol.net, selected); if (d) { change(d); select(null); } } },
+    schema: { icon: 'schema', label: t('Schema', 'Schematic'), big: true, on: view === 'schematic', run: () => setView('schematic') },
+    fit: { icon: 'fit', label: t('Alles zeigen', 'Fit all'), key: 'F', big: true, run: () => setFit((n) => n + 1) },
+    zoom: { icon: 'search', label: t('Auswahl zeigen', 'Zoom to selection'), key: 'Z', off: !selected && t('Zuerst ein Bauteil wählen', 'Select a component first'), run: () => { to3d(); setTimeout(() => setFocus((n) => n + 1), view === 'schematic' ? 80 : 0); } },
+    symbol: { icon: 'symbol', label: t('Symbol', 'Symbol'), big: true, on: vis.detail === 'envelope', run: () => detail('envelope') },
+    coarse: { icon: 'coarse', label: t('Grob [970.02]', 'Coarse [970.02]'), key: 'G', big: true, on: vis.detail === 'coarse', run: () => detail('coarse') },
+    fine: { icon: 'fine', label: t('Fein [970.03]', 'Fine [970.03]'), key: 'D', big: true, on: vis.detail === 'fine', run: () => detail('fine') },
+    data: { icon: 'data', label: t('Produktdatenbank öffnen', 'Open product database'), big: true, run: () => file.current!.click() },
+    measure: { icon: 'measure', label: t('Punkt–Punkt', 'Point to point'), key: 'M', big: true, on: vis.measure, run: () => { setVis({ measure: !vis.measure }); to3d(); } },
+    language: { icon: 'lang', label: lang === 'de' ? 'English' : 'Deutsch', big: true, run: () => setLang(lang === 'de' ? 'en' : 'de') },
+  } satisfies Record<string, Command>;
+  const cameras = [cam('front', 'front', t('Vorne', 'Front'), '1'), cam('back', 'back', t('Hinten', 'Back'), '2'), cam('left', 'left', t('Links', 'Left'), '3'), cam('right', 'right', t('Rechts', 'Right'), '4'), cam('plan', 'top', t('Oben', 'Top'), '5'), cam('bottom', 'bottom', t('Unten', 'Bottom'), '6'), cam('iso', 'iso', t('Isometrie', 'Isometric'), '7'), cam('section', 'section', t('Schnitt', 'Section')), c.zoom, cam('persp', 'persp', t('Perspektive', 'Perspective'), 'P', true)];
+  const shades = [shade('wire', 'wire', t('Drahtgitter', 'Wireframe')), shade('plain', 'plain', t('Schattiert', 'Shaded')), shade('edges', 'edges', t('Schattiert + Kanten', 'Shaded + edges')), flag('transparent', 'glass', t('Transparenz', 'Transparency'))];
+  const levels = { label: 'VDI 3805', items: [c.symbol, c.coarse, c.fine] };
+  const ribbon: RibbonTab[] = [
+    { id: 'start', label: t('Start', 'Home'), groups: [
+      { label: t('Datei', 'File'), items: [c.new, c.open, c.save] }, { label: t('Bearbeiten', 'Edit'), items: [c.undo, c.redo, c.del] }, levels,
+      { label: t('Ansicht', 'View'), items: [c.schema, c.fit, ...cameras] }, { label: t('Darstellung', 'Display'), items: shades },
+    ] },
+    { id: 'vdi', label: 'VDI 3805', groups: [
+      { label: t('Daten', 'Data'), items: [c.data,
+        { icon: 'search', label: t('Produkte suchen', 'Find products'), big: true, run: () => { setLeftTab('products'); setPanels((p) => ({ ...p, left: true })); } },
+        { icon: 'product', label: t('Produktansicht', 'Product view'), big: true, off: !product?.shape && t('Zuerst ein Bauteil mit Produktgeometrie wählen', 'Select a component with product geometry first'), run: () => product && show(product) }] },
+      { label: t('Darstellung', 'Level of detail'), items: levels.items },
+      { label: t('Anzeigen', 'Show'), items: [flag('ports', 'ports', t('Anschlüsse [970.01]', 'Connections [970.01]')), flag('colours', 'colours', t('Herstellerfarben', 'Manufacturer colours'))] },
+    ] },
+    { id: 'io', label: t('Import / Export', 'Import / Export'), groups: [
+      { label: t('Öffnen', 'Open'), items: [c.data, { ...c.open, label: t('Projektdatei', 'Project file') }] },
+      { label: t('Austausch', 'Exchange'), items: [exporter('ifc', true), exporter('dxf'), exporter('svg'), exporter('project')] },
+      { label: t('Auswertung', 'Reports'), items: [{ ...exporter('report', true), label: t('Bericht', 'Report') }, exporter('bom'), exporter('sections')] },
+    ] },
+    { id: 'measure', label: t('Messen', 'Measure'), groups: [{ label: t('Abstand', 'Distance'), items: [c.measure, { icon: 'clear', label: t('Beenden', 'Stop'), key: 'Esc', off: !vis.measure && t('Messen ist nicht aktiv', 'Measuring is not active'), run: () => setVis({ measure: false }) }] }] },
+    { id: 'view', label: t('Ansicht', 'View'), groups: [
+      { label: t('Kamera', 'Camera'), items: [c.fit, ...cameras] }, { label: t('Visualisierung', 'Visual style'), items: shades },
+      { label: t('Anzeigen', 'Show'), items: [flag('insulation', 'insulation', t('Dämmung', 'Insulation')), flag('structure', 'structure', t('Baukörper', 'Structure')), flag('grid', 'grid', t('Raster 0,5 m', 'Grid 0.5 m'))] },
+      { label: t('Fenster', 'Panels'), items: [panel('left', 'pleft', t('Anlage und Produkte', 'System and products')), panel('right', 'pright', t('Eigenschaften', 'Properties')), panel('bottom', 'pbottom', t('Unteres Fenster', 'Bottom panel'))] },
+    ] },
+    { id: 'settings', label: t('Einstellungen', 'Settings'), groups: [{ label: t('Sprache', 'Language'), items: [c.language] }] },
+    { id: 'help', label: t('Hilfe', 'Help'), groups: [{ label: t('Hilfe', 'Help'), items: [{ icon: 'keys', label: t('Tastenkürzel', 'Shortcuts'), big: true, run: () => setHelp('keys') }, { icon: 'info', label: t('Über', 'About'), big: true, run: () => setHelp('about') }] }] },
+  ];
+  const run = (x: Command) => { if (!x.off) x.run(); };
+  const onKey = (e: KeyboardEvent) => {
+    const mod = e.ctrlKey || e.metaKey;
+    const k = e.key.toLowerCase();
+    if (mod && e.key === 'F1') { e.preventDefault(); setFolded(!folded); return; }
+    if (mod && (k === 's' || k === 'o')) { e.preventDefault(); run(k === 's' ? c.save : c.open); return; }
+    if (e.key === 'Escape') { arm(null); setVis({ measure: false }); setHelp(null); }
+    if (e.altKey || (e.target as HTMLElement).closest('input:not([type=checkbox]):not([type=range]),select,textarea')) return;
+    if (!mod && (k === 'g' || k === 'd')) { run(k === 'g' ? c.coarse : c.fine); return; }
+    if (shown || help) return;
+    if (mod) { if (k === 'z' || k === 'y') { e.preventDefault(); run(k === 'y' || e.shiftKey ? c.redo : c.undo); } return; }
+    if (e.key === 'Delete') run(c.del);
+    const hit = [c.fit, c.zoom, c.measure, ...cameras].find((x) => x.key?.toLowerCase() === k);
+    if (hit) run(hit);
+  };
+  const keyRef = useRef(onKey);
+  keyRef.current = onKey;
+  useEffect(() => { const h = (e: KeyboardEvent) => keyRef.current(e); addEventListener('keydown', h); return () => removeEventListener('keydown', h); }, []);
+  const closeProduct = useCallback(() => show(null), []);
+  const shortcuts = [c.open, c.save, c.undo, c.redo, c.del, c.coarse, c.fine, c.fit, ...cameras, c.measure].filter((x) => x.key);
+
   return (
-    <Ctx.Provider value={{ lang, t, project, sol, selected, select, change, setProject: setProjectState, armed, arm: (k) => { arm(k); if (k) setView('schematic'); }, products }}>
-      <div className="app" onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }} onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); void openDatabase(e.dataTransfer.files[0]!); } }}>
+    <Ctx.Provider value={{ lang, t, project, sol, selected, select, change, setProject: setProjectState, armed, arm: (k) => { arm(k); if (k) setView('schematic'); }, products, vis, setVis, show }}>
+      <div className="app" style={{ '--left': panels.left ? '290px' : '0px', '--right': panels.right ? '300px' : '0px', '--bottom': panels.bottom ? '230px' : '0px' } as React.CSSProperties} onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }} onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); void openDatabase(e.dataTransfer.files[0]!); } }}>
         <header className="top">
           <strong className="brand">VDI Engineering Designer</strong>
           <input className="pname" aria-label={t('Projektname', 'Project name')} value={project.name} onChange={(e) => setProjectState({ ...project, name: e.target.value })} />
-          <button onClick={() => load(newProject(t('Neues Projekt', 'New project'), lang))}>{t('Neu', 'New')}</button>
-          <button onClick={() => projectFile.current!.click()}>{t('Öffnen', 'Open')}</button>
-          <button disabled={!undo.length} onClick={() => step(undo, setUndo, setRedo)}>{t('Rückgängig', 'Undo')}</button>
-          <button disabled={!redo.length} onClick={() => step(redo, setRedo, setUndo)}>{t('Wiederholen', 'Redo')}</button>
           <span className="spacer" />
           {stored === 'no' && <span className="muted">{t('Wird hier nicht gespeichert; Projektdatei exportieren', 'Not saved here; export the project file')}</span>}
-          <details className="menu"><summary>{t('Exportieren', 'Export')}</summary><div>{exporters.map(([l, k, f]) => <button key={k} onClick={(e) => { f(); (e.currentTarget.closest('details') as HTMLDetailsElement).open = false; }}>{l}</button>)}</div></details>
-          <button onClick={() => setLang(lang === 'de' ? 'en' : 'de')} aria-label={t('Switch to English', 'Auf Deutsch umschalten')}>{lang === 'de' ? 'EN' : 'DE'}</button>
         </header>
-        <LeftPanel onOpen={() => file.current!.click()} />
+        <Ribbon tabs={ribbon} quick={[c.open, c.save, c.undo, c.redo]} collapsed={folded} setCollapsed={setFolded} />
+        {panels.left && <LeftPanel onOpen={() => file.current!.click()} tab={leftTab} setTab={setLeftTab} />}
         <main>
           <nav className="tabs" role="tablist">
-            {([['schematic', t('Schema', 'Schematic')], ['persp', '3D'], ['iso', t('Isometrie', 'Isometric')], ['plan', t('Aufstellplan', 'Plan')], ['section', t('Schnitt', 'Section')]] as [View, string][]).map(([k, l]) => <button key={k} role="tab" aria-selected={view === k} onClick={() => setView(k)}>{l}</button>)}
+            {([['schematic', t('Schema', 'Schematic')], ['persp', '3D'], ['iso', t('Isometrie', 'Isometric')], ['plan', t('Aufstellplan', 'Plan')], ['section', t('Schnitt', 'Section')]] as [View, string][]).map(([k, l]) => <button key={k} role="tab" aria-selected={view === k || (k === 'persp' && ['front', 'back', 'left', 'right', 'bottom'].includes(view))} onClick={() => setView(k)}>{l}</button>)}
           </nav>
-          {view === 'schematic' ? <SchematicView key={project.id} /> : <View3D preset={view} />}
+          {view === 'schematic' ? <SchematicView key={project.id} fit={fit} /> : <View3D preset={view} fit={fit} focus={focus} />}
         </main>
-        <Properties />
-        <BottomPanel />
+        {panels.right && <Properties />}
+        {panels.bottom && <BottomPanel />}
+        {shown && <ProductView product={shown} onClose={closeProduct} />}
+        {help && <div className="modal" onMouseDown={(e) => { if (e.target === e.currentTarget) setHelp(null); }}><div className="dialog small" role="dialog" aria-modal aria-label={help === 'keys' ? t('Tastenkürzel', 'Shortcuts') : t('Über', 'About')}>
+          <header><h2>{help === 'keys' ? t('Tastenkürzel', 'Shortcuts') : 'VDI Engineering Designer'}</h2><button autoFocus onClick={() => setHelp(null)}>{t('Schließen', 'Close')}</button></header>
+          <div className="scroll"><section>{help === 'keys' ? <dl>{shortcuts.map((x) => [<dt key={`${x.label}k`}>{x.key}</dt>, <dd key={x.label}>{x.label}</dd>])}<dt>{t('Strg+F1', 'Ctrl+F1')}</dt><dd>{t('Menüband ein- oder ausklappen', 'Show or hide the ribbon')}</dd></dl>
+            : <p>{t(`Version ${VERSION}. Produktdaten kommen aus der Access-Datenbank des VDI DMS Kit. Ergebnisse sind nicht zertifiziert und vor der Ausführung fachlich zu prüfen.`, `Version ${VERSION}. Product data come from the Access database of the VDI DMS Kit. Results are not certified and need professional review before construction.`)}</p>}</section></div>
+        </div></div>}
         {toast && <div className={`toast${toast.bad ? ' bad' : ''}`} role="status"><pre>{toast.text}</pre><button onClick={() => setToast(null)}>OK</button></div>}
         <input ref={file} type="file" hidden accept=".accdb,.mdb" onChange={(e) => { const f = e.target.files?.[0]; if (f) void openDatabase(f); e.target.value = ''; }} />
         <input ref={projectFile} type="file" hidden accept=".json" onChange={(e) => { const f = e.target.files?.[0]; if (f) void openProject(f); e.target.value = ''; }} />

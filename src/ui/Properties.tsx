@@ -63,7 +63,7 @@ function PipeProps({ id }: { id: string }) {
 }
 
 function CompProps({ id }: { id: string }) {
-  const { sol, lang, t, change, project, select } = useApp();
+  const { sol, lang, t, change, project, select, show } = useApp();
   const k = lang === 'de' ? 0 : 1;
   const c = sol.net.components.get(id)!;
   const r = sol.hyd.comps.get(id);
@@ -117,7 +117,11 @@ function CompProps({ id }: { id: string }) {
         {(Object.keys(o.product.props) as PropKey[]).map((p) => <Row key={p} label={PROP[p][k]}>{fmt(lang, o.product!.props[p]!.value, Number.isInteger(o.product!.props[p]!.value) ? 0 : 2)} {PROP[p][2]}</Row>)}
         <Row label="Status">{o.product.source.status || '–'} <i className={`dot qa-${o.product.source.qa.toLowerCase()}`} title={`QA ${o.product.source.qa}`} /></Row>
         <p className="muted src">{o.product.source.database}, {t('Produkt', 'product')} {o.product.source.productId}<br />{t('Blatt', 'Part')} {o.product.part}, {o.product.source.file}<br />{t('Datenstand', 'Data date')} {o.product.source.dataDate}</p>
-        <button onClick={() => set({ product: undefined })}>{t('Zuordnung lösen', 'Unassign')}</button>
+        <Row label={t('Geometrie', 'Geometry')}>{o.product.shape ? [o.product.shape.coarse && t('Grob', 'coarse'), o.product.shape.fine && t('Fein', 'fine')].filter(Boolean).join(', ') || t('nur Anschlüsse', 'connections only') : t('keine im Projekt', 'none in the project')}</Row>
+        {o.product.shape && !o.product.shape.axis && c.kind !== 'generator' && <div className="note">{t('Das Produkt hat keine zwei gegenüberliegenden Anschlüsse. In der Anlage bleibt deshalb das Symbol; die echte Form zeigt die Produktansicht.', 'The product has no two opposite connections. The plant therefore keeps the symbol; the product view shows the real shape.')}</div>}
+        {o.product.shape && c.kind === 'generator' && <div className="note">{t('Die Rohre enden an angenommenen Stellen, nicht an den Anschlüssen des Herstellers.', 'The pipes end at assumed positions, not at the manufacturer’s connections.')}</div>}
+        <div className="addrow">{(o.product.shape?.coarse || o.product.shape?.fine) && <button onClick={() => show(o.product!)}>{t('Produktansicht', 'Product view')}</button>}
+        <button onClick={() => set({ product: undefined })}>{t('Zuordnung lösen', 'Unassign')}</button></div>
       </section>}
       {c.chainItem && <section>
         <Text label={t('Bezeichnung', 'Label')} value={o?.label ?? ''} onChange={(v) => set({ label: v || undefined })} />

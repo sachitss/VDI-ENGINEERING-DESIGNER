@@ -1,7 +1,7 @@
 # VDI Engineering Designer
 
 Design tool for building services that works with real VDI 3805 manufacturer products.
-Version 0.1 covers the first system: heating distributors (Verteiler) with plant room, from product selection to calculation, 3D, clash check, IFC and bill of materials. The interface is in German and English.
+Version 0.2 covers the first system: heating distributors (Verteiler) with plant room, from product selection to calculation, 3D, clash check, IFC and bill of materials. The interface is in German and English.
 
 Products come from the **VDI DMS Kit** (MS Access). The kit imports, stores and maintains the catalogues; this application opens its database read-only.
 
@@ -24,6 +24,9 @@ Products come from the **VDI DMS Kit** (MS Access). The kit imports, stores and 
 4. **Checks**: every finding links to the component and says what to do. Nothing is changed automatically.
 5. **Revisions** freeze a state; **Product changes** compares assigned products with the opened database and waits for your approval.
 6. **Export**: report, IFC4, DXF, SVG, CSV, project file.
+7. **Level of detail**: ribbon, group VDI 3805. *Coarse* (Grob, key G) draws record 970.02 of the manufacturer, *Fine* (Fein, key D) record 970.03, *Symbol* simplified bodies. If a manufacturer supplies only one level, that one is shown and counted above the 3D view. Products assigned before version 0.2 carry no geometry; assign them again.
+
+Geometry limits: blocks whose size comes from a manufacturer formula and some transition pieces are not drawn, and cut-outs are not applied. The product view lists what is missing. The detailed shapes are for display; clash detection and IFC still use the envelopes.
 
 ## Limits of this version
 

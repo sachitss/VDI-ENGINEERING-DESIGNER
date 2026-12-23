@@ -30,7 +30,7 @@ The kit owns import, product database and maintenance. This application reads th
 | `T_Hersteller`, `T_Import`, `T_Produkt` | manufacturer, source file, edition, data date, record version, status, QA |
 | `T_Variante` | orderable size, article number, EAN, geometry index |
 | `T_VDI_Daten` | technical fields by `Satzart`, `Feld_Nr`, name, value, unit; sorted by `Satz_Pos`, otherwise `VDI_Daten_ID`, as in the kit |
-| `T_Geometry`, `T_Geometry_Object` | connection points (970.01) and envelope: installed length, body width, reach of the handle or actuator |
+| `T_Geometry`, `T_Geometry_Object` | connection points (970.01) and envelope: installed length, body width, reach of the handle or actuator; shapes of records 970.02 (coarse) and 970.03 (fine), resolved in `src/products/bodies.ts`, drawn by `src/ui/solids.ts` |
 
 Rules:
 
@@ -67,7 +67,7 @@ Each number carries its origin: input, catalogue, calculated, estimate or missin
 ## Phases
 
 1. **Done:** architecture, kit connection, heating distributor end to end.
-2. Pump curves (needs a table in the kit), actuators and accessories per valve, radiators from part 6 as consumers, detailed product geometry from the kit.
+2. Pump curves (needs a table in the kit), actuators and accessories per valve, radiators from part 6 as consumers, detailed product geometry in IFC and clash detection.
 3. Cooling and glycol, storage tanks, domestic hot water stations, further templates.
 4. Ventilation with parts 5, 7, 16 and 35; sanitary with part 17.
 5. IFC import and building context, multi-user projects, Revit and AutoCAD through the kit's plug-ins.

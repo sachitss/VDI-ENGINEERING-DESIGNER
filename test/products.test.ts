@@ -1,12 +1,16 @@
 import { existsSync, readFileSync } from 'node:fs';
 import MDBReader from 'mdb-reader';
 import { describe, expect, it } from 'vitest';
+import { Vector3 } from 'three';
+import { cloneDesign } from '../src/core/edit';
 import { solve } from '../src/core/engine';
+import type { Solid } from '../src/core/model';
 import { newProject } from '../src/core/template';
 import { affectedComponents } from '../src/products/changes';
 import { readKit, sizeOf, snapshotOf, type AccessDb } from '../src/products/kit';
 import { kindsOf, num } from '../src/products/map';
 import { KitError } from '../src/products/types';
+import { inlineMatrix, levelGeometry } from '../src/ui/solids';
 
 type Row = Record<string, unknown>;
 const fake = (tables: Record<string, Row[]>, linked: string[] = []): AccessDb => ({
@@ -78,7 +82,7 @@ describe('VDI DMS Kit database', () => {
   const assigned = () => {
     const p = newProject('x', 'de');
     const comp = `${p.design.circuits[0]!.id}.s.${p.design.circuits[0]!.supply.find((x) => x.kind === 'shutoff')!.id}`;
-    p.design.overrides[comp] = { product: snapshotOf(by('K1-20')) };
+    p.design.overrides[comp] = { product: snapshotOf(by('K1-20'), db) };
     return { p, comp };
   };
   it('drives hydraulics, geometry and the bill of materials', () => {
@@ -100,7 +104,7 @@ describe('VDI DMS Kit database', () => {
   });
   it('warns about blocked, failed and drinking water products', () => {
     const { p, comp } = assigned();
-    p.design.overrides[comp]!.product = snapshotOf(by('S1-20'));
+    p.design.overrides[comp]!.product = snapshotOf(by('S1-20'), db);
     const codes = solve(p.design).issues.filter((i) => i.target === comp).map((i) => i.code);
     expect(codes).toEqual(expect.arrayContaining(['productStatus', 'productQa', 'drinkingWater']));
   });
@@ -134,4 +138,89 @@ describe.skipIf(!real || !existsSync(real))('real kit database', () => {
       if (v.Artikelnummer) expect(p.articleNo).toBe(v.Artikelnummer);
     }
   }, 120_000);
+});
+
+describe('manufacturer geometry', () => {
+  const near = (a: readonly number[], b: readonly number[]) => a.forEach((x, i) => expect(x).toBeCloseTo(b[i]!, 3));
+  const obj = (Satzart: string, VDI_Index: number, Object_Type: string, pos: number[], P: (number | null)[], more: Row = {}): Row => ({
+    Geometry_ID: 3, Satzart, VDI_Index, Object_Type, Kennung: 'G', Position_X: pos[0], Position_Y: pos[1], Position_Z: pos[2], XAchse_X: 1, XAchse_Y: 0, XAchse_Z: 0, YAchse_X: 0, YAchse_Y: 1, YAchse_Z: 0,
+    ...Object.fromEntries(P.map((v, i) => [`P${i + 1}`, v])), ...more,
+  });
+  const read = (objects: Row[], extra: Row[] = []) => {
+    const t = tables();
+    t.T_Geometry!.push(...extra);
+    t.T_Geometry_Object = [...t.T_Geometry_Object!.map((o) => ({ ...o, Object_Type: 'ANSC', VDI_Index: 1, YAchse_X: 0, YAchse_Y: 1, YAchse_Z: 0 })), ...objects];
+    const d = readKit(fake(t), 'x');
+    const p = d.products.find((x) => x.key === 'K1-20')!;
+    return { p, shape: snapshotOf(p, d).shape! };
+  };
+
+  it('keeps record 970.02 and 970.03 apart and says which one exists', () => {
+    const both = read([obj('970.02', 1, 'QUAD', [0, -20, -20], [80, 40, 40]), obj('970.03', 1, 'ZYLI', [0, 0, 0], [80, 20]), obj('970.03', 2, 'KUGL', [40, 0, 0], [25])]);
+    expect(both.p.levels).toEqual({ coarse: true, fine: true });
+    expect(both.shape.coarse!.solids.map((s) => s.t)).toEqual(['QUAD']);
+    expect(both.shape.fine!.solids.map((s) => s.t)).toEqual(['ZYLI', 'KUGL']);
+    const one = read([obj('970.02', 1, 'QUAD', [0, 0, 0], [80, 40, 40])]);
+    expect(one.p.levels).toEqual({ coarse: true, fine: false });
+    expect(one.shape.fine).toBeUndefined();
+  });
+  it('finds the pipe axis and the side of the handle', () => {
+    const { axis } = read([obj('970.02', 1, 'QUAD', [0, 0, 0], [80, 40, 40])]).shape;
+    expect(axis).toEqual({ a: [0, 0, 0], b: [80, 0, 0], side: [0, 0, 1] });
+  });
+  it('resolves references to large geometry numbers, repetitions and auxiliary blocks', () => {
+    const { shape } = read([
+      obj('970.03', 1, 'RFER', [10, 0, 0], [null, null, null, 934012801]), { ...obj('970.03', 1, 'ZYLI', [5, 0, 0], [1, 2]), Geometry_ID: 9 },
+      obj('970.03', 2, 'ZYLI', [0, 0, 0], [3, 1], { Kennung: 'D' }), obj('970.03', 3, 'WIED', [0, 0, 0], [3, 10, 0, 0, 1, 0, 0, 0, 1, 0], { Extra: '2' }),
+      obj('970.03', 4, 'QUAD', [0, 0, 0], [9, 9, 9], { Kennung: 'H' }), obj('970.03', 5, 'QUAD', [0, 0, 0], [1, 1, 1], { Extra: '4' }),
+    ], [{ Geometry_ID: 9, Import_ID: 1, VDI_Index: 934012801 }, { Geometry_ID: 10, Import_ID: 1, VDI_Index: 934012800 }]);
+    expect(shape.fine!.solids.map((s) => [s.t, s.o[0]])).toEqual([['ZYLI', 15], ['ZYLI', 0], ['ZYLI', 10], ['ZYLI', 20], ['QUAD', 0]]);
+    expect(shape.fine!.untrimmed).toBe(1);
+  });
+  it('builds a contour from lines and arcs, also against the direction of the chain', () => {
+    const line = (i: number, next: number, a: number[], b: number[]) => obj('970.03', i, 'STRE', [0, 0, 0], [next, ...a, ...b], { Kennung: 'D' });
+    const { shape } = read([obj('970.03', 1, 'TRAN', [0, 0, 0], [0, 0, 1, 5, 11]), line(11, 12, [0, 0], [10, 0]), line(12, 13, [10, 10], [10, 0]), obj('970.03', 13, 'BOGN', [0, 0, 0], [11, 10, 10, 0, 0, 10, 10, 0], { Kennung: 'D' })]);
+    const pts = shape.fine!.solids[0]!.loops![0]!;
+    near(pts.slice(0, 6), [0, 0, 10, 0, 10, 10]);
+    for (let i = 6; i < pts.length; i += 2) expect(Math.hypot(pts[i]! - 10, pts[i + 1]!)).toBeCloseTo(10, 2);
+  });
+  it('reports what it does not draw and never guesses sizes', () => {
+    const { shape } = read([obj('970.03', 1, 'ZYLI', [0, 0, 0], [null, 5], { Terme: '16=L' }), obj('970.03', 2, 'RURR', [0, 0, 0], [], { Extra: '970.03;2;G;RURR;0' }), obj('970.03', 3, 'TRAN', [0, 0, 0], [0, 0, 1, 5, 99])]);
+    expect(shape.fine).toEqual({ solids: [], omitted: { RURR: 1 }, formulas: 2, untrimmed: 0 });
+  });
+  it('shares geometry between copies of a design', () => {
+    const { shape } = read([obj('970.02', 1, 'QUAD', [0, 0, 0], [80, 40, 40])]);
+    const d = newProject('x', 'de').design;
+    d.overrides.gen = { product: { shape } as never };
+    const copy = cloneDesign(d);
+    expect(copy.overrides.gen!.product!.shape).toBe(shape);
+    expect(copy.overrides.gen).not.toBe(d.overrides.gen);
+  });
+});
+
+describe('solids', () => {
+  const box = (s: Partial<Solid> & Pick<Solid, 't' | 'p'>) => {
+    const [g] = [...levelGeometry({ solids: [{ o: [0, 0, 0], x: [1, 0, 0], y: [0, 1, 0], ...s }], omitted: {}, formulas: 0, untrimmed: 0 }).values()];
+    g!.computeBoundingBox();
+    return [...g!.boundingBox!.min.toArray(), ...g!.boundingBox!.max.toArray()].map((x) => Math.round(x * 100) / 100 + 0);
+  };
+  it('puts every block where VDI 3805 places it', () => {
+    expect(box({ t: 'QUAD', p: [3, 4, 5] })).toEqual([0, 0, 0, 3, 4, 5]);
+    expect(box({ t: 'ZYLI', p: [10, 2] })).toEqual([0, -2, -2, 10, 2, 2]);
+    expect(box({ t: 'KEGL', p: [10, 2, 6] })).toEqual([0, -6, -6, 10, 6, 6]);
+    expect(box({ t: 'RURO', p: [1, 10, 4] })).toEqual([0, -4, -4, 10, 4, 4]);
+    expect(box({ t: 'REKA', p: [1, 10, 6, 8] })).toEqual([0, 0, 0, 10, 6, 8]);
+    expect(box({ t: 'DREI', p: [10, 6, 8] })).toEqual([0, 0, 0, 10, 6, 8]);
+    expect(box({ t: 'TOBO', p: [90, 10, 2] })).toEqual([0, -2, -2, 12, 10, 2]);
+    expect(box({ t: 'TRAN', p: [0, 0, -1, 5], loops: [[0, 0, 4, 0, 4, 3]] })).toEqual([0, 0, -5, 4, 3, 0]);
+    expect(box({ t: 'ROTA', p: [1, 0, 0, 0, 0, 0, 360, 1], loops: [[0, 1, 5, 1, 5, 3, 0, 3]] })).toEqual([0, -3, -3, 5, 3, 3]);
+    expect(box({ t: 'ZYLI', p: [10, 2], x: [0, 0, 1], o: [1, 1, 1] })).toEqual([-1, -1, 1, 3, 3, 11]);
+  });
+  it('installs a product without mirroring it', () => {
+    const m = inlineMatrix({ a: [0, 0, 0], b: [80, 0, 0], side: [0, 0, 1] }, new Vector3(1, 1, 1), new Vector3(1, 1.08, 1), new Vector3(0, 0, 1), false);
+    expect(m.determinant()).toBeGreaterThan(0);
+    const at = (x: number, y: number, z: number) => new Vector3(x, y, z).applyMatrix4(m).toArray().map((v) => Math.round(v * 1e4) / 1e4);
+    expect(at(80, 0, 0)).toEqual([1, 1.08, 1]);
+    expect(at(0, 0, 50)).toEqual([1, 1, 1.05]);
+  });
 });

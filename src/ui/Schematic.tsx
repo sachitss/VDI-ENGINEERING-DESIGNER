@@ -15,11 +15,12 @@ function Shape({ p, rot }: { p: Prim; rot: number }) {
   return <text transform={`translate(${p.at[0]} ${p.at[1]}) rotate(${-rot})`} fontSize={p.size} textAnchor="middle" dominantBaseline="central" className="sym-text">{p.text}</text>;
 }
 
-export function SchematicView() {
+export function SchematicView({ fit }: { fit: number }) {
   const { sol, lang, t, selected, select, change, armed, arm } = useApp();
   const sch = useMemo(() => layoutSchematic(sol), [sol]);
   const svg = useRef<SVGSVGElement>(null);
   const [view, setView] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
+  useEffect(() => setView(null), [fit]);
   const [over, setOver] = useState<string | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
   const pan = useRef<{ x: number; y: number; moved: boolean } | null>(null);
