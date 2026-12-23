@@ -11,6 +11,7 @@ import { snapshotOf } from '../products/kit';
 import type { DbProduct } from '../products/types';
 import { useApp } from './context';
 import { Num, Pick } from './fields';
+import { Fold } from './ProductData';
 import { dragKind } from './Schematic';
 
 const Icon = ({ kind }: { kind: Kind }) => (
@@ -19,12 +20,13 @@ const Icon = ({ kind }: { kind: Kind }) => (
 
 export type LeftTab = 'system' | 'parts' | 'products' | 'groups';
 
-export function LeftPanel({ onOpen, tab, setTab }: { onOpen: () => void; tab: LeftTab; setTab: (t: LeftTab) => void }) {
+export function LeftPanel({ onOpen, tab, setTab, onHide }: { onHide: () => void; onOpen: () => void; tab: LeftTab; setTab: (t: LeftTab) => void }) {
   const { t } = useApp();
   return (
     <aside className="left">
       <nav className="tabs" role="tablist">
         {([['system', t('Anlage', 'System')], ['parts', t('Bauteile', 'Components')], ['products', t('Produkte', 'Products')], ['groups', t('Gruppen', 'Groups')]] as const).map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>)}
+        <button className="hide" title={t('Fenster einklappen', 'Collapse panel')} aria-label={t('Linkes Fenster einklappen', 'Collapse the left panel')} onClick={onHide}>«</button>
       </nav>
       <div className="scroll">{tab === 'system' ? <SystemTab /> : tab === 'parts' ? <PartsTab /> : tab === 'groups' ? <GroupsTab /> : <ProductsTab onOpen={onOpen} />}</div>
     </aside>
@@ -38,8 +40,7 @@ function SystemTab() {
   const plant = (patch: Partial<typeof d.plant>) => change({ ...d, plant: { ...d.plant, ...patch } });
   return (
     <>
-      <section>
-        <h3>{t('Erzeugung', 'Generation')}</h3>
+      <Fold id="generation" title={t('Erzeugung', 'Generation')} open>
         <Pick label={t('Erzeuger', 'Generator')} value={d.plant.generatorType} options={[['heatpump', t('Wärmepumpe', 'Heat pump')], ['boiler', t('Heizkessel', 'Boiler')], ['districtHx', t('Fernwärmeübergabe', 'District heating')]]}
           onChange={(v) => plant({ generatorType: v, generatorName: { heatpump: t('Wärmepumpe', 'Heat pump'), boiler: t('Heizkessel', 'Boiler'), districtHx: t('Fernwärmeübergabe', 'District heating') }[v] })} />
         <div className="grid2">
@@ -50,9 +51,8 @@ function SystemTab() {
         </div>
         <Pick label={t('Entkopplung', 'Decoupling')} value={d.plant.decoupling} options={[['separator', t('Hydraulische Weiche', 'Hydraulic separator')], ['buffer', t('Pufferspeicher', 'Buffer tank')]]} onChange={(v) => plant({ decoupling: v })} />
         {d.plant.decoupling === 'buffer' && <Num label={t('Speicherinhalt', 'Tank volume')} unit="l" value={d.plant.bufferLitres} min={50} max={20000} onChange={(v) => plant({ bufferLitres: v! })} />}
-      </section>
-      <section>
-        <h3>{t('Heizkreise', 'Circuits')} <small>{fmt(lang, sol.flows.totalKw, 0)} kW</small></h3>
+      </Fold>
+      <Fold id="circuits" title={t('Heizkreise', 'Circuits')} note={`${fmt(lang, sol.flows.totalKw, 0)} kW`} open>
         <ul className="tree">
           {d.circuits.map((c) => (
             <li key={c.id}>
@@ -63,9 +63,8 @@ function SystemTab() {
         <div className="addrow">{(Object.keys(CONSUMER) as (keyof typeof CONSUMER)[]).map((type) => (
           <button key={type} onClick={() => { const c = circuitTemplate(type, CONSUMER[type][k], [15]); change({ ...d, circuits: [...d.circuits, c] }); select(`circuit:${c.id}`); }}>+ {CONSUMER[type][k]}</button>
         ))}</div>
-      </section>
-      <section>
-        <h3>{t('Auslegung', 'Sizing rules')}</h3>
+      </Fold>
+      <Fold id="rules" title={t('Auslegung', 'Sizing rules')} open>
         <Pick label={t('Rohr', 'Pipe')} value={d.rules.material} options={[['steel', t('Stahl EN 10255 / 10220', 'Steel EN 10255 / 10220')], ['copper', t('Kupfer EN 1057', 'Copper EN 1057')]]} onChange={(material) => change({ ...d, rules: { ...d.rules, material } })} />
         <div className="grid2">
           <Num label={t('Rohrreibung max.', 'Max. friction')} unit="Pa/m" value={d.rules.maxGradient} min={20} max={500} onChange={(v) => change({ ...d, rules: { ...d.rules, maxGradient: v! } })} />
@@ -73,9 +72,8 @@ function SystemTab() {
           <Num label={t('Dämmung', 'Insulation')} unit="mm" value={d.rules.insulationMm} max={200} onChange={(v) => change({ ...d, rules: { ...d.rules, insulationMm: v! } })} />
           <Num label={t('Mindestabstand', 'Clearance')} unit="mm" value={d.rules.clearanceMm} max={500} onChange={(v) => change({ ...d, rules: { ...d.rules, clearanceMm: v! } })} />
         </div>
-      </section>
-      <section>
-        <h3>{t('Raum', 'Room')}</h3>
+      </Fold>
+      <Fold id="room" title={t('Raum', 'Room')} open>
         <div className="grid3">
           {(['length', 'width', 'height'] as const).map((key) => <Num key={key} label={{ length: t('Länge', 'Length'), width: t('Tiefe', 'Depth'), height: t('Höhe', 'Height') }[key]} unit="m" value={d.room[key]} min={1} max={100} onChange={(v) => change({ ...d, room: { ...d.room, [key]: v! } })} />)}
         </div>
@@ -86,7 +84,7 @@ function SystemTab() {
           </div>
         ))}
         <button onClick={() => change({ ...d, room: { ...d.room, beams: [...d.room.beams, { id: uid('b'), x: Math.round(sol.geo.extent.x * 7) / 10, width: 0.3, drop: 0.4 }] } })}>+ {t('Unterzug', 'Beam')}</button>
-      </section>
+      </Fold>
     </>
   );
 }

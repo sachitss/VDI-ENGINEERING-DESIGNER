@@ -1,4 +1,4 @@
-import type { ProductShape, ShapeLevel, ShapePort, Solid, SolidType } from '../core/model';
+import type { ProductShape, ShapeLevel, ShapePort, Solid, SolidType, RoomKind } from '../core/model';
 
 /**
  * Manufacturer geometry, VDI 3805 record 970. The kit stores one row per building block:
@@ -48,16 +48,41 @@ export interface GeometryStore {
   unknown: Map<string, Record<string, number>>;
   envelopes: Map<number, Float64Array>;
   colours: Map<number, Record<number, number>>;
+  rooms: Map<number, NonNullable<ProductShape['rooms']>>;
+}
+
+const ROOM: Record<string, RoomKind> = { '970.11': 'product', '970.12': 'service', '970.13': 'delivery', '970.14': 'assembly' };
+
+/** Sums such as "1140+430-200". Everything else, above all formulas with letters, is not a number. */
+export function sum(text: string): number | null {
+  const s = text.trim();
+  if (!/^[+-]?\d+(\.\d+)?([+-]\d+(\.\d+)?)*$/.test(s)) return null;
+  return s.match(/[+-]?\d+(\.\d+)?/g)!.reduce((a, x) => a + Number(x), 0);
+}
+
+/** Clear space from the raw record, which the kit keeps as text: type QUAD, corner, two axes, three edge lengths. Null if it is another shape or a formula. */
+export function roomOf(record: string): { min: P3; max: P3 } | null {
+  const f = record.split(';');
+  if (f[3] !== 'QUAD') return null;
+  const n = f.slice(4, 16).map(sum);
+  if (n.length < 12 || n.some((v) => v === null) || n.slice(9).every((v) => Math.abs(v!) < 1.001)) return null;
+  return boxOf(new Float64Array(n as number[]));
 }
 
 export class StoreBuilder {
   private lists = new Map<number, number[]>();
-  readonly store: GeometryStore = { ids: new Map(), importOf: new Map(), rows: new Map(), links: new Map(), unknown: new Map(), envelopes: new Map(), colours: new Map() };
+  readonly store: GeometryStore = { ids: new Map(), importOf: new Map(), rows: new Map(), links: new Map(), unknown: new Map(), envelopes: new Map(), colours: new Map(), rooms: new Map() };
 
   addObject(r: Row): void {
+    const g = r.Geometry_ID as number;
+    const kind = ROOM[String(r.Satzart)];
+    if (kind) {
+      const box = roomOf(String(r.Extra ?? ''));
+      if (box) this.store.rooms.set(g, [...(this.store.rooms.get(g) ?? []), { kind, ...box }]);
+      return;
+    }
     const level = LEVEL[String(r.Satzart)];
     if (!level) return;
-    const g = r.Geometry_ID as number;
     const name = String(r.Object_Type ?? '').toUpperCase();
     const type = TYPES.indexOf(name);
     const k = String(r.Kennung ?? 'G').toUpperCase();
@@ -334,8 +359,11 @@ export function shapeOf(s: GeometryStore, key: string): ProductShape | undefined
     if (d && !o.some(Number.isNaN) && !r[i + 4]) ports.push({ o, d: d.map(round5) as P3, flow: r[i + 3] === 1 ? 'in' : r[i + 3] === 2 ? 'out' : '' });
   }
   const e = s.envelopes.get(g);
-  const box = e && boxOf(e);
+  const rooms = s.rooms.get(g);
+  // Many manufacturers draw the envelope around the service space as well. The product space is then the body itself.
+  const body = rooms?.some((x) => x.kind !== 'product') ? rooms.find((x) => x.kind === 'product') : undefined;
+  const box = body ? { min: body.min, max: body.max } : e && boxOf(e);
   const [coarse, fine, axis] = [level(s, g, 2), level(s, g, 3), axisOf(ports, box)];
   if (!coarse && !fine && !ports.length) return undefined;
-  return { geometry: key.split('|')[1]!, ports, ...(coarse && { coarse }), ...(fine && { fine }), ...(axis && { axis }), ...(box && { box }) };
+  return { geometry: key.split('|')[1]!, ports, ...(rooms && { rooms }), ...(coarse && { coarse }), ...(fine && { fine }), ...(axis && { axis }), ...(box && { box }) };
 }

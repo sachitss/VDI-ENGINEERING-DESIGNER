@@ -47,6 +47,11 @@ export function nameOf(s: Solution, id: string, lang: Lang): string {
 
 type Msg = (a: Record<string, string | number>) => { title: Pair; fix: Pair };
 const n = (x: string | number | undefined) => String(x ?? '');
+/** Clear spaces: VDI 3805 records 970.11 to 970.14 and the distances entered in the project. */
+export const SPACE: Record<'product' | 'service' | 'delivery' | 'assembly' | 'own', Pair> = {
+  product: ['Produktraum', 'product space'], service: ['Bedienraum', 'service space'], delivery: ['Einbringraum', 'delivery space'], assembly: ['Montageraum', 'assembly space'], own: ['eigenen Freiraum', 'own clear space'],
+};
+
 export const ISSUES: Record<string, Msg> = {
   generatorTooSmall: (a) => ({ title: [`Erzeugerleistung ${n(a.have)} kW ist kleiner als der Bedarf ${n(a.need)} kW`, `Generator output ${n(a.have)} kW is below the demand of ${n(a.need)} kW`], fix: ['Größeren Erzeuger oder zweiten Erzeuger wählen oder Lasten prüfen.', 'Choose a larger or second generator, or check the loads.'] }),
   secondaryAbovePrimary: (a) => ({ title: [`Verbraucherstrom ${n(a.sec)} kg/h übersteigt Erzeugerstrom ${n(a.prim)} kg/h; Verteilervorlauf sinkt auf ${n(a.t)} °C`, `Consumer flow ${n(a.sec)} kg/h exceeds generator flow ${n(a.prim)} kg/h; header supply drops to ${n(a.t)} °C`], fix: ['Erzeugerspreizung verkleinern oder Spreizung der Heizkreise vergrößern.', 'Reduce the generator spread or increase the spread of the circuits.'] }),
@@ -87,6 +92,9 @@ export const ISSUES: Record<string, Msg> = {
   noAccess: (a) => ({ title: [`Mit 0,8 m Bediengang sind ${n(a.need)} m Raumtiefe nötig, vorhanden ${n(a.have)} m`, `A 0.8 m service aisle needs ${n(a.need)} m of room depth, available ${n(a.have)} m`], fix: ['Raumtiefe oder Aufstellung ändern.', 'Change the room depth or the layout.'] }),
   unsupported: () => ({ title: ['Produkt hängt frei im Raum', 'Product hangs free in the room'], fix: ['Es berührt weder Boden noch Wand noch Decke. Unter „Lage“ an eine Fläche setzen.', 'It touches no floor, wall or ceiling. Put it on a surface under “Position”.'] }),
   outsideRoom: () => ({ title: ['Produkt ragt aus dem Raum', 'Product reaches outside the room'], fix: ['Lage, Höhe oder Raummaße ändern.', 'Change its position or height, or the room size.'] }),
+  insulationCut: (a) => ({ title: [`Dämmung oder Berührung ${n(a.mm)} mm: ${n(a.an)} und ${n(a.bn)}`, `Insulation or contact ${n(a.mm)} mm: ${n(a.an)} and ${n(a.bn)}`], fix: ['Die Körper überschneiden sich nicht oder nur innerhalb der Toleranz, die Dämmung passt aber nicht dazwischen.', 'The bodies do not overlap, or only within the tolerance, but the insulation does not fit between them.'] }),
+  space: (a) => ({ title: [`${n(a.an)} ragt ${n(a.mm)} mm in den ${SPACE[a.space as keyof typeof SPACE][0]} von ${n(a.bn)}`, `${n(a.an)} reaches ${n(a.mm)} mm into the ${SPACE[a.space as keyof typeof SPACE][1]} of ${n(a.bn)}`], fix: ['Bauteil verschieben oder Freiraum prüfen.', 'Move the component or review the clear space.'] }),
+  spaceRoom: (a) => ({ title: [`${n(a.an)}: ${SPACE[a.space as keyof typeof SPACE][0]} fehlt um ${n(a.mm)} mm`, `${n(a.an)}: ${SPACE[a.space as keyof typeof SPACE][1]} is short by ${n(a.mm)} mm`], fix: ['Wand, Boden oder Decke begrenzen den Freiraum. Produkt verschieben.', 'A wall, the floor or the ceiling limits the clear space. Move the product.'] }),
   freeProducts: (a) => ({ title: [`${n(a.n)} frei aufgestellte Produkte sind nicht angeschlossen`, `${n(a.n)} free-standing products are not connected`], fix: ['Sie stehen in Zeichnung, Stückliste und Kollisionsprüfung, aber nicht in Hydraulik und Leistung.', 'They are in the drawing, bill of materials and clash check, but not in hydraulics or output.'] }),
   placeholders: (a) => ({ title: [`${n(a.n)} Bauteile haben nur Platzhaltermaße`, `${n(a.n)} components have placeholder dimensions only`], fix: ['Herstellerprodukte zuordnen, bevor die Kollisionsprüfung verbindlich wird.', 'Assign manufacturer products before relying on the clash check.'] }),
 };

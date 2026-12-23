@@ -24,6 +24,9 @@ const ICON: Record<string, [line: string, a?: string]> = {
   aleft: ['M7 5h12v5H7zM7 14h7v5H7z', 'M4 3v18'], amidx: ['M5 5h14v5H5zM8 14h8v5H8z', 'M12 2v20'], aright: ['M5 5h12v5H5zM10 14h7v5h-7z', 'M20 3v18'],
   aback: ['M5 7h5v12H5zM14 7h5v7h-5z', 'M3 4h18'], amidy: ['M5 5h5v14H5zM14 8h5v8h-5z', 'M2 12h20'], afront: ['M5 5h5v12H5zM14 10h5v7h-5z', 'M3 20h18'],
   spreadx: ['M3 7h4v10H3zM10 7h4v10h-4zM17 7h4v10h-4z', 'M7 20h3M14 20h3'], spready: ['M7 3h10v4H7zM7 10h10v4H7zM7 17h10v4H7z', 'M20 7v3M20 14v3'], spreadz: ['M7 3h10v4H7zM7 10h10v4H7zM7 17h10v4H7z', 'M4 7v3M4 14v3'],
+  mirrorline: ['M4 8l5 4-5 4zM20 8l-5 4 5 4z', 'M12 3v18M10 5l2-2 2 2'], gap: ['M3 7h5v10H3zM16 7h5v10h-5z', 'M8.500 12h7M10.500 10l-2 2 2 2M13.500 10l2 2-2 2'], between: ['M3 5h6v6H3zM15 13h6v6h-6z', 'M9 8h9v5'],
+  dims: ['M4 5v14M20 5v14', 'M4 12h16M7 9l-3 3 3 3M17 9l3 3-3 3'], pin: ['M9 3h6l-1 7 3 3H7l3-3z', 'M12 13v8'], text: ['M5 6V4h14v2M12 4v16M9 20h6'], space: ['M4 4h3M10 4h4M17 4h3M4 20h3M10 20h4M17 20h3M4 4v3M4 10v4M4 17v3M20 4v3M20 10v4M20 17v3', 'M8 8h8v8H8z'],
+  hard: ['M4 4h10v10H4z', 'M10 10h10v10H10z'], soft: ['M3 6h7v12H3zM14 6h7v12h-7z', 'M12 4v3M12 10v4M12 17v3'], params: ['M4 7h16M4 12h16M4 17h16', 'M9 5v4M15 10v4M7 15v4'],
   group: ['M3 3h18v18H3z', 'M6 6h6v6H6zM12 12h6v6h-6z'], subgroup: ['M3 3h18v18H3z', 'M6 6h12v7H6zM8 8h3v3H8zM13 8h3v3h-3z'], bundle: ['M4 8l8-4 8 4v8l-8 4-8-4z', 'M4 12l8 4 8-4M12 8v12'], ungroup: ['M3 3h8v8H3zM13 13h8v8h-8z', 'M14 10l6-6M16 4h4v4'],
   insert: ['M3 5h10v14H3z', 'M17 9v6M14 12h6'], sun: ['M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2', 'M12 8a4 4 0 100 8 4 4 0 000-8'], moon: ['M19 14.500A8 8 0 119.500 5a6.500 6.500 0 009.500 9.500z'], screen: ['M3 4h18v12H3zM8 20h8M12 16v4', 'M12 4v12'],
   // One symbol per VDI 3805 part

@@ -6,10 +6,14 @@ import { affectedComponents } from '../products/changes';
 import { snapshotOf } from '../products/kit';
 import { nameOf } from '../i18n';
 import { useApp } from './context';
+import { ClashTab } from './Measure';
+import { Fold } from './ProductData';
 import { placementBox } from './solids';
 import { PROP } from './Properties';
 
-type Tab = 'issues' | 'pumps' | 'consumers' | 'sections' | 'bom' | 'updates' | 'revisions';
+export type BottomTab = 'issues' | 'clashes' | 'pumps' | 'consumers' | 'sections' | 'bom' | 'updates' | 'revisions';
+
+type Tab = BottomTab;
 
 function Grid({ table, ids }: { table: Table; ids?: string[] }) {
   const { select, selected } = useApp();
@@ -19,15 +23,23 @@ function Grid({ table, ids }: { table: Table; ids?: string[] }) {
   );
 }
 
-export function BottomPanel() {
+/** Findings by severity; each block folds. */
+function IssueList() {
+  const { sol, lang, t, select } = useApp();
+  const names = { error: t('Fehler', 'Errors'), warning: t('Warnungen', 'Warnings'), info: t('Hinweise', 'Notes') };
+  return <>{(['error', 'warning', 'info'] as const).map((s) => { const list = sol.issues.filter((i) => i.severity === s); return list.length > 0 && <Fold key={s} id={`issues-${s}`} title={names[s]} note={`${list.length}`} open>
+    <ul className="issues">{list.map((i, k) => { const x = issueText(sol, i, lang); return <li key={k}><button onClick={() => select(i.target)}><i className={`dot ${s}`} aria-label={names[s]} /><b>{x.title}</b><span>{x.fix}</span></button></li>; })}</ul>
+  </Fold>; })}</>;
+}
+
+export function BottomPanel({ tab, setTab, onHide }: { tab: Tab; setTab: (t: Tab) => void; onHide: () => void }) {
   const { sol, lang, t, select, project, setProject, products, change } = useApp();
-  const [tab, setTab] = useState<Tab>('issues');
   const [note, setNote] = useState('');
   const T = useMemo(() => tables(sol, lang), [sol, lang]);
   const updates = useMemo(() => affectedComponents(project, products), [project, products]);
   const n = (s: string) => sol.issues.filter((i) => i.severity === s).length;
   const tabs: [Tab, string][] = [
-    ['issues', t('Prüfung', 'Checks')], ['pumps', t('Pumpen und Ventile', 'Pumps and valves')], ['consumers', t('Abgleich', 'Balancing')], ['sections', t('Teilstrecken', 'Sections')], ['bom', t('Stückliste', 'Bill of materials')],
+    ['issues', t('Prüfung', 'Checks')], ['clashes', `${t('Kollisionen', 'Clashes')}${sol.clashes.length ? ` (${sol.clashes.length})` : ''}`], ['pumps', t('Pumpen und Ventile', 'Pumps and valves')], ['consumers', t('Abgleich', 'Balancing')], ['sections', t('Teilstrecken', 'Sections')], ['bom', t('Stückliste', 'Bill of materials')],
     ['updates', `${t('Produktänderungen', 'Product changes')}${updates.length ? ` (${updates.length})` : ''}`], ['revisions', `${t('Revisionen', 'Revisions')}${project.revisions.length ? ` (${project.revisions.length})` : ''}`],
   ];
   const save = (approved: boolean) => {
@@ -39,9 +51,11 @@ export function BottomPanel() {
     <section className="bottom">
       <nav className="tabs" role="tablist">
         {tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}{k === 'issues' && <span className="counts"><i className="error">{n('error')}</i><i className="warning">{n('warning')}</i><i className="info">{n('info')}</i></span>}</button>)}
+        <button className="hide" title={t('Fenster einklappen', 'Collapse panel')} aria-label={t('Unteres Fenster einklappen', 'Collapse the bottom panel')} onClick={onHide}>▾</button>
       </nav>
       <div className="scroll">
-        {tab === 'issues' && (sol.issues.length ? <ul className="issues">{sol.issues.map((i, k) => { const x = issueText(sol, i, lang); return <li key={k}><button onClick={() => select(i.target)}><i className={`dot ${i.severity}`} aria-label={i.severity} /><b>{x.title}</b><span>{x.fix}</span></button></li>; })}</ul> : <p className="empty">{t('Keine Befunde. Das ersetzt keine fachliche Prüfung.', 'No findings. This does not replace an engineering review.')}</p>)}
+        {tab === 'issues' && (sol.issues.length ? <IssueList /> : <p className="empty">{t('Keine Befunde. Das ersetzt keine fachliche Prüfung.', 'No findings. This does not replace an engineering review.')}</p>)}
+        {tab === 'clashes' && <ClashTab />}
         {tab === 'pumps' && <><Grid table={T.pumps} ids={[...sol.hyd.pumps.keys()]} /><Grid table={T.valves} ids={[...sol.hyd.comps.values()].filter((c) => c.authority !== undefined).map((c) => c.id)} /></>}
         {tab === 'consumers' && <Grid table={T.consumers} ids={[...sol.hyd.consumers.keys()]} />}
         {tab === 'sections' && <Grid table={T.sections} ids={[...sol.hyd.sections.keys()]} />}

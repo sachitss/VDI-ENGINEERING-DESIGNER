@@ -86,7 +86,10 @@ export function evaluate(design: Design, net: Network, flows: FlowResult, sizes:
     else if (sizes.pipes.get(s.id)!.fixed && s.gradient > rules.maxGradient) add('warning', 'hydraulics', 'gradient', s.id, { r: f(s.gradient, 0), max: rules.maxGradient });
   }
 
-  for (const c of clashes) add(c.kind === 'hard' ? 'error' : 'warning', 'geometry', c.kind === 'hard' ? 'clash' : 'clearance', c.a, { a: c.a, b: c.b, mm: f(c.distance * 1000, 0) });
+  for (const c of clashes) {
+    const code = c.kind === 'hard' ? 'clash' : c.kind === 'space' ? (c.b === 'room' ? 'spaceRoom' : 'space') : c.distance < 0 ? 'insulationCut' : 'clearance';
+    add(c.kind === 'hard' ? 'error' : 'warning', 'geometry', code, c.a, { a: c.a, b: c.b, mm: f(Math.abs(c.distance) * 1000, 0), ...(c.space && { space: c.space }) });
+  }
   if (geo.top > room.height) add('error', 'geometry', 'tooHigh', 'hs', { need: f(geo.top, 2), have: room.height });
   if (geo.extent.x + 0.1 > room.length) add('error', 'geometry', 'tooLong', 'hs', { need: f(geo.extent.x + 0.1, 2), have: room.length });
   if (geo.extent.y + 0.8 > room.width) add('warning', 'geometry', 'noAccess', 'hr', { need: f(geo.extent.y + 0.8, 2), have: room.width });

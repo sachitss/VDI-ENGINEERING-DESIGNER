@@ -115,6 +115,7 @@ export function exportIfc(s: Solution, project: { id: string; name: string; auth
   const shape = (items: string[]) => (items.length ? e(`IFCPRODUCTDEFINITIONSHAPE($,$,${list([e(`IFCSHAPEREPRESENTATION(${bodyCtx},'Body','SweptSolid',${list(items)})`)])})`) : '$');
 
   const elements: string[] = [];
+  const ifcOf = new Map<string, string>();
   const systems = new Map<string, string[]>();
   const toSystem = (circuit: string | null, id: string) => { const k = circuit ?? ''; systems.set(k, [...(systems.get(k) ?? []), id]); };
   const pset = (el: string, key: string, name: string, props: [string, string | number | null | undefined][]) => {
@@ -142,6 +143,7 @@ export function exportIfc(s: Solution, project: { id: string; name: string; auth
     const items = geo.bodies.filter((b) => b.comp === c.id && !b.detail).map((b) => solid(b.shape, c.kind === 'headerS' ? 's' : c.kind === 'headerR' ? 'r' : 'n'));
     const el = e(`${cls}(${gid(c.id)},${oh},${str(nameOf(s, c.id, lang))},$,${str(c.kind)},${place(stP)},${shape(items)},${str(c.id)},${type})`);
     elements.push(el);
+    ifcOf.set(c.id, el);
     toSystem(c.circuit, el);
     const r = hyd.comps.get(c.id);
     const pump = hyd.pumps.get(c.id);
@@ -172,7 +174,6 @@ export function exportIfc(s: Solution, project: { id: string; name: string; auth
     e(`IFCRELCONNECTSPORTS(${gid(`${p.id}|c1`)},${oh},$,$,${portIds.get(`${p.from.c}|${p.from.p}`)},${portIds.get(`${p.id}|in`)},$)`);
     e(`IFCRELCONNECTSPORTS(${gid(`${p.id}|c2`)},${oh},$,$,${portIds.get(`${p.id}|out`)},${portIds.get(`${p.to.c}|${p.to.p}`)},$)`);
   }
-  const ifcOf = new Map<string, string>();
   (design.free ?? []).forEach((x, i) => {
     const [cls, type] = FREE[x.product.part] ?? ['IFCBUILDINGELEMENTPROXY', '.NOTDEFINED.'];
     const el = e(`${cls}(${gid(x.id)},${oh},${str(fullName(x.product))},$,${str(`VDI 3805-${x.product.part}`)},${place(stP)},${shape([solid(geo.free[i]!.shape, 'n')])},${str(x.id)},${type})`);
@@ -182,7 +183,7 @@ export function exportIfc(s: Solution, project: { id: string; name: string; auth
   });
   // Groups become IfcGroup, bundles an assembly. What belongs to an assembly must not hang on the storey as well.
   const groups = design.groups ?? [];
-  const inner = (id: string): string[] => [...groups.filter((g) => g.parent === id).map(groupOf), ...(design.free ?? []).filter((x) => x.group === id).map((x) => ifcOf.get(x.id)!)];
+  const inner = (id: string): string[] => [...groups.filter((g) => g.parent === id).map(groupOf), ...(design.free ?? []).filter((x) => x.group === id).map((x) => ifcOf.get(x.id)!), ...(groups.find((g) => g.id === id)!.parts ?? []).flatMap((x) => ifcOf.get(x) ?? [])];
   const made = new Map<string, string>();
   const inBundle = (id: string | undefined): boolean => { const g = groups.find((x) => x.id === id); return !!g && (g.kind === 'bundle' || inBundle(g.parent)); };
   // Inside a bundle a subgroup is an assembly too, because only elements can be parts of one.

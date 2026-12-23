@@ -9,6 +9,7 @@ import { CONSUMER, fmt, issueText, KIND, nameOf } from '../i18n';
 import { partName } from '../products/registry';
 import { density } from '../core/fluid';
 import { useApp } from './context';
+import { ClearFold, DimList } from './Measure';
 import { Fold, ProductData } from './ProductData';
 import { Badge, Check, Num, Pick, Row, Text } from './fields';
 import { PumpCurve } from './PumpCurve';
@@ -19,8 +20,9 @@ export const PROP: Record<PropKey, [string, string, string]> = {
   reach: ['Ausladung ab Rohrachse', 'Reach from pipe axis', 'mm'], weight: ['Masse', 'Mass', 'kg'], power: ['Leistung', 'Power', 'kW'], dp: ['Druckverlust', 'Pressure loss', 'kPa'], volume: ['Inhalt', 'Volume', 'l'], headMax: ['Förderhöhe max.', 'Max. head', 'm'], flowMax: ['Förderstrom max.', 'Max. flow', 'm³/h'],
 };
 
-export function Properties({ children }: { children?: React.ReactNode }) {
-  return <aside className="right"><Content />{children}</aside>;
+export function Properties({ children, onHide }: { children?: React.ReactNode; onHide: () => void }) {
+  const { t } = useApp();
+  return <aside className="right"><nav className="tabs"><b>{t('Eigenschaften', 'Properties')}</b><button className="hide" title={t('Fenster einklappen', 'Collapse panel')} aria-label={t('Rechtes Fenster einklappen', 'Collapse the right panel')} onClick={onHide}>»</button></nav><Content />{children}</aside>;
 }
 
 function Content() {
@@ -32,8 +34,7 @@ function Content() {
   if (selected && sol.design.free?.some((x) => x.id === selected)) return <FreeProps id={selected} />;
   const f = sol.flows;
   return (
-    <div className="scroll"><section>
-      <h2>{t('Anlage', 'System')}</h2>
+    <div className="scroll"><Fold id="plant" title={t('Anlage', 'System')} open>
       <Row label={t('Gesamtleistung', 'Total load')}>{fmt(lang, f.totalKw)} kW</Row>
       <Row label={t('Erzeugerstrom', 'Generator flow')}>{fmt(lang, f.generatorMass, 0)} kg/h</Row>
       <Row label={t('Verbraucherstrom', 'Consumer flow')}>{fmt(lang, f.secondaryMass, 0)} kg/h</Row>
@@ -41,9 +42,10 @@ function Content() {
       <Row label={t('Sammler Rücklauf', 'Header return')}>{fmt(lang, f.headerReturnT)} °C</Row>
       <Row label={t('Erzeuger Rücklauf', 'Generator return')}>{fmt(lang, f.generatorReturnT)} °C</Row>
       <Row label={t('Verteiler', 'Header')}>DN {sol.sizes.header.dn}</Row>
-      <PlantFacts />
-      <p className="muted">{t('Bauteil oder Leitung anklicken, um Werte zu sehen und zu ändern.', 'Click a component or pipe to see and change its values.')}</p>
-    </section></div>
+    </Fold>
+    <Fold id="plantfacts" title={t('Mengen und Raum', 'Quantities and room')} open><PlantFacts /></Fold>
+    <DimList />
+    <section><p className="muted">{t('Bauteil oder Leitung anklicken, um Werte zu sehen und zu ändern.', 'Click a component or pipe to see and change its values.')}</p></section></div>
   );
 }
 
@@ -164,21 +166,20 @@ function CompProps({ id }: { id: string }) {
         {c.kind === 'separator' && project.design.plant.decoupling === 'separator' && <Row label={t('Erforderlicher Durchmesser', 'Required diameter')}>{fmt(lang, sol.sizes.separatorD * 1000, 0)} mm <Badge q="estimate" /></Row>}
       </section>
       <Operation id={id} />
-      {canResist && <section>
-        <h3>{t('Eigene Werte', 'Own values')}</h3>
+      {canResist && <Fold id="ownvalues" title={t('Eigene Werte', 'Own values')} open>
         <div className="grid2">
           <Num label="kvs" unit="m³/h" nullable min={0.01} value={o?.kvs ?? null} placeholder={t('auto', 'auto')} onChange={(v) => set({ kvs: v ?? undefined })} />
           <Num label="ζ" nullable max={500} value={o?.zeta ?? null} placeholder={t('auto', 'auto')} onChange={(v) => set({ zeta: v ?? undefined })} />
         </div>
-      </section>}
-      {o?.product && <section>
-        <h3>{t('Produkt', 'Product')}</h3>
+      </Fold>}
+      {sol.geo.bodies.some((b) => b.comp === id) && <ClearFold ids={[id]} />}
+      {o?.product && <Fold id="product" title={t('Produkt', 'Product')} open>
         <ProductRows product={o.product} />
         {o.product.shape && !o.product.shape.axis && c.kind !== 'generator' && <div className="note">{t('Das Produkt hat keine zwei gegenüberliegenden Anschlüsse. In der Anlage bleibt deshalb das Symbol; die echte Form zeigt die Produktansicht.', 'The product has no two opposite connections. The plant therefore keeps the symbol; the product view shows the real shape.')}</div>}
         {o.product.shape && c.kind === 'generator' && <div className="note">{t('Die Rohre enden an angenommenen Stellen, nicht an den Anschlüssen des Herstellers.', 'The pipes end at assumed positions, not at the manufacturer’s connections.')}</div>}
         <div className="addrow">{(o.product.shape?.coarse || o.product.shape?.fine) && <button onClick={() => show(o.product!)}>{t('Produktansicht', 'Product view')}</button>}
         <button onClick={() => set({ product: undefined })}>{t('Zuordnung lösen', 'Unassign')}</button></div>
-      </section>}
+      </Fold>}
       {o?.product && <ProductData product={o.product} />}
       {c.chainItem && <section>
         <Text label={t('Bezeichnung', 'Label')} value={o?.label ?? ''} onChange={(v) => set({ label: v || undefined })} />
@@ -262,8 +263,7 @@ function FreeProps({ id }: { id: string }) {
         {groups.length > 0 && <Row label={t('Gruppe', 'Group')}>{groups.map((g, i) => <span key={g.id}>{i > 0 && ' › '}<button className="link" onClick={() => pick(membersOf(project.design, g.id))}>{g.name}</button></span>)}</Row>}
       </section>
       <ArrangeForm />
-      {bundle ? <section><div className="note">{t(`Fester Teil des Bündels „${bundle.name}“. Zum Ändern das Bündel wählen und verschieben oder auflösen.`, `Fixed part of the bundle “${bundle.name}”. Select the bundle to move or dissolve it.`)}</div></section> : <section>
-        <h3>{t('Lage, Mitte und Unterkante', 'Position, centre and underside')}</h3>
+      {bundle ? <section><div className="note">{t(`Fester Teil des Bündels „${bundle.name}“. Zum Ändern das Bündel wählen und verschieben oder auflösen.`, `Fixed part of the bundle “${bundle.name}”. Select the bundle to move or dissolve it.`)}</div></section> : <Fold id="position" title={t('Lage, Mitte und Unterkante', 'Position, centre and underside')} open>
         <div className="grid3">{(['x', 'y', 'z'] as const).map((a) => <Num key={a} label={{ x: t('Länge x', 'Length x'), y: t('Tiefe y', 'Depth y'), z: t('Höhe z', 'Height z') }[a]} unit="m" min={-100} max={100} value={x[a]} onChange={(v) => set({ [a]: v! })} />)}</div>
         <Row label={t('Befestigung', 'Mounting')}>{support ? { floor: t('auf dem Boden', 'on the floor'), wall: t('an der Wand', 'on the wall'), ceiling: t('an der Decke', 'on the ceiling') }[support] : t('keine, hängt frei', 'none, hangs free')}</Row>
         <div className="addrow">
@@ -273,13 +273,13 @@ function FreeProps({ id }: { id: string }) {
           <button onClick={() => set(onWall(sol.design.room, x))}>{t('An die Wand', 'To the wall')}</button>
           <button onClick={() => set({ z: Math.round((sol.design.room.height - height) * 1000) / 1000 })}>{t('An die Decke', 'To the ceiling')}</button>
         </div>
-      </section>}
-      <section>
-        <h3>{t('Produkt', 'Product')}</h3>
+      </Fold>}
+      <ClearFold ids={[id]} />
+      <Fold id="product" title={t('Produkt', 'Product')} open>
         <ProductRows product={x.product} />
         <div className="addrow">{(x.product.shape?.coarse || x.product.shape?.fine) && <button onClick={() => show(x.product)}>{t('Produktansicht', 'Product view')}</button>}
           {!bundle && <button className="danger" onClick={() => { change(removeAll(project.design, [id])); select(null); }}>{t('Entfernen', 'Remove')}</button>}</div>
-      </section>
+      </Fold>
       <ProductData product={x.product} />
     </div>
   );
@@ -308,8 +308,7 @@ function CircuitProps({ id }: { id: string }) {
         </div>
         <Pick label={t('Rückführung', 'Return layout')} value={c.returnType} options={[['direct', t('Zweirohr, direkt', 'Two-pipe, direct')], ['reverse', t('Tichelmann', 'Reverse return')]]} onChange={(returnType) => set({ returnType })} />
       </section>
-      <section>
-        <h3>{t('Verbraucher', 'Consumers')} <small>{c.consumers.length}</small></h3>
+      <Fold id="consumers" title={t('Verbraucher', 'Consumers')} note={`${c.consumers.length}`} open>
         {c.consumers.map((u) => (
           <details key={u.id} open={c.consumers.length < 3}>
             <summary>{u.name}<span>{fmt(lang, u.loadKw)} kW{u.dpKpa === null ? ` · ${t('Δp fehlt', 'Δp missing')}` : ''}</span></summary>
@@ -325,7 +324,7 @@ function CircuitProps({ id }: { id: string }) {
           </details>
         ))}
         <button onClick={() => { const last = c.consumers[c.consumers.length - 1]!; set({ consumers: [...c.consumers, { ...last, id: uid('u'), name: `${c.name} ${c.consumers.length + 1}`, balancing: true }] }); }}>+ {t('Verbraucher', 'Consumer')}</button>
-      </section>
+      </Fold>
       <section>
         <div className="addrow">
           <button disabled={at === 0} onClick={() => move(-1)}>← {t('Position', 'Position')}</button>

@@ -4,17 +4,19 @@ import { freeBox, type Vec3 } from '../core/geometry';
 import { fullName, type Group } from '../core/model';
 import { fmt, nameOf } from '../i18n';
 import { useApp } from './context';
+import { BetweenRows, ClearFold, DistanceForm } from './Measure';
+import { Fold } from './ProductData';
 import { Check, Num, Pick, Row, Text } from './fields';
 
 /** Values for moving, repeating or mirroring the selection. The result is shown in the 3D view before it is applied. */
 export function ArrangeForm() {
   const { form } = useApp();
-  return form === 'move' ? <MoveForm /> : form === 'array' ? <ArrayForm /> : form === 'mirror' ? <MirrorForm /> : null;
+  return form === 'move' ? <MoveForm /> : form === 'array' ? <ArrayForm /> : form === 'mirror' ? <MirrorForm /> : form === 'distance' ? <DistanceForm /> : null;
 }
 
 type Result = { design: Parameters<typeof moveBy>[0]; ids: string[]; added: string[] } | null;
 
-function Frame({ title, result, children }: { title: string; result: Result; children: React.ReactNode }) {
+export function Frame({ title, result, children }: { title: string; result: Result; children: React.ReactNode }) {
   const { change, pick, movable, setForm, setGhosts, project, t } = useApp();
   const placed = useMemo(() => (result ? result.design.free!.filter((x) => result.ids.includes(x.id)).map(freeBox) : []), [result]);
   const { room } = project.design;
@@ -143,7 +145,7 @@ export function SelectionProps() {
       <section>
         <h2>{group ? group.name : t(`${picked.length} Objekte gewählt`, `${picked.length} objects selected`)}</h2>
         {group && <>
-          <p className="muted">{kindName(group, t)}, {membersOf(d, group.id).length} {t('Produkte', 'products')}{group.kind === 'bundle' && t('. Die Teile bleiben fest zusammen.', '. The parts stay fixed together.')}</p>
+          <p className="muted">{kindName(group, t)}, {membersOf(d, group.id).length} {t('Objekte', 'objects')}{group.kind === 'bundle' && t('. Die Teile bleiben fest zusammen.', '. The parts stay fixed together.')}</p>
           <Text label={t('Name', 'Name')} value={group.name} onChange={(name) => name.trim() && change(editGroup(d, group.id, { name: name.trim() }))} />
         </>}
         {b && <Row label={t('Hüllmaß', 'Envelope')}>{b.max.map((v, k) => fmt(lang, (v - b.min[k]!) * 1000, 0)).join(' × ')} mm</Row>}
@@ -151,26 +153,27 @@ export function SelectionProps() {
         {fixed > 0 && <div className="note">{t(`${fixed} Bauteile der Anlage dienen nur als Bezug. Ihre Lage folgt aus der Rohrführung und wird hier nicht verändert.`, `${fixed} plant components serve only as a reference. Their position follows from the pipe routing and is not changed here.`)}</div>}
       </section>
       <ArrangeForm />
-      <section>
+      <BetweenRows />
+      {(movable.length > 0 || group) && <section>
         <div className="addrow">
           {movable.length > 0 && <button onClick={() => change(turn(d, movable))}>{t('90° drehen', 'Turn 90°')}</button>}
-          {group && <button onClick={() => change(editGroup(d, group.id, { kind: group.kind === 'bundle' ? 'group' : 'bundle' }))}>{group.kind === 'bundle' ? t('In Gruppe umwandeln', 'Change to group') : t('In Bündel umwandeln', 'Change to bundle')}</button>}
+          {group && !fixed && <button onClick={() => change(editGroup(d, group.id, { kind: group.kind === 'bundle' ? 'group' : 'bundle' }))}>{group.kind === 'bundle' ? t('In Gruppe umwandeln', 'Change to group') : t('In Bündel umwandeln', 'Change to bundle')}</button>}
           {group && <button onClick={() => change(dissolve(d, group.id))}>{t('Auflösen', 'Dissolve')}</button>}
           {movable.length > 0 && <button className="danger" onClick={() => { change(removeAll(d, movable)); pick([]); }}>{t('Entfernen', 'Remove')}</button>}
         </div>
-      </section>
-      <section>
-        <h3>{t('Auswahl', 'Selection')}</h3>
+      </section>}
+      <ClearFold ids={picked.filter((x) => all.has(x))} />
+      <Fold id="picked" title={t('Auswahl', 'Selection')} note={`${picked.length}`} open>
         {units.length > 1 && <p className="muted">{t('Das erste Objekt ist der Bezug zum Ausrichten. Anklicken macht ein anderes zum Bezug.', 'The first object is the reference for aligning. Click another one to make it the reference.')}</p>}
         <ul className="tree">{units.slice(0, 200).map((u, i) => <li key={u.ids[0]}><button className={!i && units.length > 1 ? 'on ref' : ''} onClick={() => pick([...u.ids, ...picked.filter((x) => !u.ids.includes(x))])}><b>{u.group ? u.group.name : nameOf(sol, u.ids[0]!, lang)}</b>{!i && units.length > 1 && <span>{t('Bezug', 'Reference')}</span>}</button></li>)}</ul>
-      </section>
+      </Fold>
     </div>
   );
 }
 
 /** All free products of the room with their groups. */
 export function GroupsTab() {
-  const { project, picked, pick, t } = useApp();
+  const { project, sol, picked, pick, lang, t } = useApp();
   const d = project.design;
   const [closed, setClosed] = useState<string[]>([]);
   const free = d.free ?? [];
@@ -187,14 +190,15 @@ export function GroupsTab() {
       const unit = bundle ?? (g.kind === 'bundle' ? ids : null);
       return <li key={g.id}><div className="gline" style={{ paddingLeft: depth * 14 }}>
         <button className="gfold" aria-expanded={!shut} aria-label={`${g.name}: ${t('auf- oder zuklappen', 'expand or collapse')}`} onClick={() => setClosed(shut ? closed.filter((x) => x !== g.id) : [...closed, g.id])}>{shut ? '▸' : '▾'}</button>
-        <button className={same(ids) ? 'on' : ''} onClick={(e) => click(e, bundle ?? ids)}><b>{g.name}</b><span>{kindName(g, t)}, {ids.length} {t('Produkte', 'products')}</span></button>
+        <button className={same(ids) ? 'on' : ''} onClick={(e) => click(e, bundle ?? ids)}><b>{g.name}</b><span>{kindName(g, t)}, {ids.length} {t('Objekte', 'objects')}</span></button>
       </div>{!shut && <ul>{branch(g.id, depth + 1, unit)}</ul>}</li>;
     })}
+    {(d.groups?.find((g) => g.id === parent)?.parts ?? []).map((id) => <li key={id}><div className="gline" style={{ paddingLeft: depth * 14 + 22 }}><button className={picked.includes(id) ? 'on' : ''} onClick={(e) => click(e, [id])}>{nameOf(sol, id, lang)}<span>{t('Bauteil der Anlage', 'Plant component')}</span></button></div></li>)}
     {free.filter((x) => (parent ? x.group === parent : !groupsOf(d, x.id).length)).map((x) => <li key={x.id}><div className="gline" style={{ paddingLeft: depth * 14 + (depth ? 22 : 0) }}><button className={picked.includes(x.id) ? 'on' : ''} onClick={(e) => click(e, bundle ?? [x.id])}>{fullName(x.product)}<span>x {x.x} · y {x.y} · z {x.z} m</span></button></div></li>)}
   </>;
   return (
     <section>
-      <p className="muted">{free.length ? t('Anklicken wählt aus, Strg+Klick nimmt dazu. Gruppen und Bündel entstehen im Menüband unter Ändern.', 'Click to select, Ctrl+click to add. Groups and bundles are made in the ribbon under Modify.') : t('Noch keine freien Produkte im Raum. Sie kommen über Einfügen in den Raum und lassen sich dann ausrichten und gruppieren.', 'No free products in the room yet. Add them with Insert, then align and group them.')}</p>
+      <p className="muted">{free.length || d.groups?.length ? t('Anklicken wählt aus, Strg+Klick nimmt dazu. Gruppen und Bündel entstehen im Menüband unter Ändern.', 'Click to select, Ctrl+click to add. Groups and bundles are made in the ribbon under Modify.') : t('Noch keine freien Produkte und keine Gruppen. Bauteile im Schema mit Strg+Klick zusammen wählen und im Menüband unter Ändern gruppieren.', 'No free products and no groups yet. Select components in the schematic with Ctrl+click and group them in the ribbon under Modify.')}</p>
       <ul className="tree gtree">{branch(undefined, 0, null)}</ul>
     </section>
   );

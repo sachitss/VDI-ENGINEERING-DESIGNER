@@ -78,7 +78,33 @@ export interface Rules {
   insulationMm: number;
   /** Minimum clear distance between insulated surfaces in mm. */
   clearanceMm: number;
+  /** Settings of the clash test; missing ones have the values of `CLASH`. */
+  clash?: Partial<ClashRules>;
 }
+
+export type ClashGroup = 'pipe' | 'comp' | 'free' | 'beam';
+/** Two groups in the order of `ClashGroup`, e.g. "pipe-free". */
+export type ClashPair = `${ClashGroup}-${ClashGroup}`;
+export interface ClashRules {
+  /** Bodies that overlap. */
+  hard: boolean;
+  /** Bodies closer than the minimum clear distance. */
+  soft: boolean;
+  /** Bodies in the clear space of another object. */
+  space: boolean;
+  /** Minimum clear distance of the test in mm. Null = the one the plant is laid out with, `Rules.clearanceMm`. */
+  distanceMm: number | null;
+  /** Overlap in mm that is still accepted as contact. */
+  toleranceMm: number;
+  /** Whether insulation counts for the clear distance only, or also as a body that must not be cut. */
+  insulation: 'soft' | 'both' | 'none';
+  /** Leaves out parts of the same bundle, which touch by design. */
+  skipBundles: boolean;
+  /** Exceptions: pairs that are not tested, or have their own minimum distance in mm. */
+  pairs: Partial<Record<ClashPair, { off?: boolean; mm?: number }>>;
+}
+export const CLASH: ClashRules = { hard: true, soft: true, space: true, distanceMm: null, toleranceMm: 0, insulation: 'soft', skipBundles: false, pairs: {} };
+export const clashRules = (r: Rules): ClashRules => ({ ...CLASH, ...r.clash });
 
 export interface RoomInput {
   length: number; width: number; height: number;
@@ -127,7 +153,13 @@ export interface ProductShape {
   axis?: { a: P3; b: P3; side: P3; branch?: P3 };
   /** Envelope as the smallest box parallel to the product axes. */
   box?: { min: P3; max: P3 };
+  /** Space the manufacturer asks to keep clear, records 970.11 to 970.14. */
+  rooms?: { kind: RoomKind; min: P3; max: P3 }[];
 }
+/** Produktraum, Bedienraum, Einbringraum, Montageraum. */
+export type RoomKind = 'product' | 'service' | 'delivery' | 'assembly';
+/** Clear distances around an envelope in mm. Front is the side that faces the room. */
+export interface Clear { left: number; right: number; back: number; front: number; bottom: number; top: number }
 
 /** A field of a data record with the names the kit has for it. */
 export interface DataField { code: string; de: string; en?: string; unit?: string; /** Values 0 and 1 mean no and yes. */ yesNo?: true }
@@ -177,6 +209,7 @@ export interface Override {
   dn?: number; kvs?: number; zeta?: number; dpKpa?: number; label?: string;
   reversed?: boolean;
   product?: ProductSnapshot;
+  clear?: Clear;
 }
 
 /** Surface a free-standing product is fixed to or stands on. */
@@ -199,13 +232,18 @@ export interface FreeProduct {
   basis: 'catalogue' | 'dimensions' | 'placeholder';
   /** Innermost group. */
   group?: string;
+  clear?: Clear;
 }
 
 /**
  * Free products that are selected and moved together. `parent` makes it a subgroup. A bundle is a
  * fixed unit: its parts cannot be moved or removed one by one, and IFC gets it as one assembly.
  */
-export interface Group { id: string; name: string; kind: 'group' | 'bundle'; parent?: string }
+export interface Group {
+  id: string; name: string; kind: 'group' | 'bundle'; parent?: string;
+  /** Plant components of a group. They are selected with it, but stay where the pipe routing puts them. A bundle has none. */
+  parts?: string[];
+}
 
 export interface Design {
   plant: PlantInput;
@@ -217,7 +255,11 @@ export interface Design {
   free?: FreeProduct[];
   /** Absent in projects saved before version 0.4 and while there are none. */
   groups?: Group[];
+  dimensions?: Dimension[];
 }
+
+/** Dimension that stays in the model. Between two objects it follows them, between two points it is fixed. */
+export interface Dimension { id: string; a?: string; b?: string; points?: [P3, P3]; mode: 'clear' | 'centre' }
 
 export interface Revision { no: number; at: string; note: string; approved: boolean; design: Design }
 

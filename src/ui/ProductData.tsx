@@ -11,13 +11,15 @@ const show = (v: string, lang: string) => (lang === 'de' && /^-?\d+\.\d+$/.test(
 /** Unit after a value, kept on its line. The kit writes some as a power of ten, e.g. "10⁵ Pa". */
 const unit = (u?: string) => (u ? `\u00a0${/^10[⁰-⁹²³]/.test(u) ? '× ' : ''}${u}` : '');
 
-/** Foldable section of the properties panel. Remembers for the session whether it is open. */
+/** Foldable section of a panel. This computer remembers whether it is open. */
 const opened = new Map<string, boolean>();
+try { for (const [k, v] of Object.entries(JSON.parse(localStorage.getItem('ved-folds') ?? '{}') as Record<string, boolean>)) opened.set(k, v); } catch { /* storage is blocked or damaged */ }
 export function Fold({ id, title, note, open = false, children }: { id: string; title: string; note?: string; open?: boolean; children: ReactNode }) {
   const [on, setOn] = useState(opened.get(id) ?? open);
+  const flip = () => { opened.set(id, !on); setOn(!on); try { localStorage.setItem('ved-folds', JSON.stringify(Object.fromEntries(opened))); } catch { /* storage is blocked */ } };
   return (
-    <section className="fold">
-      <h3><button aria-expanded={on} onClick={() => { opened.set(id, !on); setOn(!on); }}><span>{title}</span>{note && <i>{note}</i>}</button></h3>
+    <section className="fold" data-id={id}>
+      <h3><button aria-expanded={on} onClick={flip}><span>{title}</span>{note && <i>{note}</i>}</button></h3>
       {on && children}
     </section>
   );

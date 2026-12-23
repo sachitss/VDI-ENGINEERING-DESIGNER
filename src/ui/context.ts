@@ -22,19 +22,31 @@ export interface Vis {
   ports: boolean;
   insulation: boolean;
   structure: boolean;
+  /** Measuring grid on the floor, the back wall and the left wall. */
   grid: boolean;
+  gridBack: boolean;
+  gridLeft: boolean;
+  gridStep: number;
+  /** Envelopes used for clashes and distances. */
+  envelopes: boolean;
+  /** Clear spaces of manufacturers and of the project. */
+  spaces: boolean;
   measure: boolean;
 }
-export const VIS: Vis = { detail: 'coarse', shade: 'edges', transparent: false, colours: true, ports: false, insulation: false, structure: true, grid: false, measure: false };
+export const VIS: Vis = { detail: 'coarse', shade: 'edges', transparent: false, colours: true, ports: false, insulation: false, structure: true, grid: false, gridBack: false, gridLeft: false, gridStep: 0.5, envelopes: false, spaces: false, measure: false };
+
+/** How dimensions are written. Kept on this computer, not in the project. */
+export interface DimOptions { show: boolean; /** Measured distances stay as dimensions. */ keep: boolean; unit: 'mm' | 'cm' | 'm'; decimals: number; mode: 'clear' | 'centre'; lines: 'axes' | 'direct' | 'both'; large: boolean }
+export const DIM: DimOptions = { show: true, keep: true, unit: 'mm', decimals: 0, mode: 'clear', lines: 'axes', large: false };
 
 /** A product waiting for its place: on a pipe of the schematic, or free in the room. */
 export type Placing =
   | { mode: 'pipe'; kind: Kind; product: ProductSnapshot }
   | ({ mode: 'room'; /** Existing item that is moved. */ move?: string; /** Surface the pointer snaps to; without it the height z is kept. */ mount: Mount | null } & Pick<FreeProduct, 'product' | 'box' | 'basis' | 'turns' | 'z'>);
 
-/** window = drag a selection window, points = move from one picked point to another. */
-export type Tool = 'window' | 'points' | null;
-export type Form = 'move' | 'array' | 'mirror' | null;
+/** window = drag a selection window, points = move from one picked point to another, mirror = pick the mirror line, objects = measure between two objects. */
+export type Tool = 'window' | 'points' | 'mirror' | 'objects' | null;
+export type Form = 'move' | 'array' | 'mirror' | 'distance' | null;
 export interface Snap { objects: boolean; walls: boolean; grid: boolean; /** m */ step: number }
 
 export interface AppState {
@@ -73,6 +85,12 @@ export interface AppState {
   pickChoice: (c: Partial<Choice>) => void;
   vis: Vis;
   setVis: (p: Partial<Vis>) => void;
+  dim: DimOptions;
+  setDim: (p: Partial<DimOptions>) => void;
+  /** Keeps the distances between the selected objects as dimensions. */
+  addDims: () => void;
+  /** Selects objects and shows them in 3D. */
+  look: (ids: string[]) => void;
   /** Opens the product view with a product of the database or of the project. */
   show: (p: ProductSnapshot) => void;
 }

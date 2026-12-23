@@ -1,0 +1,53 @@
+import { freeBox, type Geometry, type Vec3 } from './geometry';
+import type { Clear, Design, Network, ProductShape, RoomKind } from './model';
+
+/** Space that must stay clear around an object: from the manufacturer (VDI 3805 records 970.11 to 970.14) or entered by the engineer. */
+export interface Space { owner: string; kind: RoomKind | 'own'; min: Vec3; max: Vec3 }
+
+const mm = (v: number) => v / 1000;
+const SIDES = ['left', 'right', 'back', 'front', 'bottom', 'top'] as const;
+export const NO_CLEAR: Clear = { left: 0, right: 0, back: 0, front: 0, bottom: 0, top: 0 };
+
+/** Quarter turns seen from above, as free products turn. */
+function turned(min: Vec3, max: Vec3, turns: number): [Vec3, Vec3] {
+  let [a, b] = [min, max];
+  for (let i = 0; i < turns; i++) [a, b] = [[-b[1], a[0], a[2]], [-a[1], b[0], b[2]]];
+  return [a, b];
+}
+
+/** From product coordinates (mm, front at −y) to the room. `base` is the centre of the footprint and the underside of `box`. */
+function place(r: { min: Vec3; max: Vec3 }, box: { min: Vec3; max: Vec3 }, base: Vec3, turns: number): [Vec3, Vec3] {
+  const c = [(box.min[0] + box.max[0]) / 2, (box.min[1] + box.max[1]) / 2, box.min[2]] as const;
+  const [a, b] = turned([mm(r.min[0] - c[0]), mm(c[1] - r.max[1]), mm(r.min[2] - c[2])], [mm(r.max[0] - c[0]), mm(c[1] - r.min[1]), mm(r.max[2] - c[2])], turns);
+  return [a.map((v, k) => v + base[k]!) as Vec3, b.map((v, k) => v + base[k]!) as Vec3];
+}
+
+/** An envelope with the clear distances of the engineer around it. */
+function around(min: Vec3, max: Vec3, c: Clear, turns: number): [Vec3, Vec3] {
+  const [a, b] = turned([-mm(c.left), -mm(c.back), -mm(c.bottom)], [mm(c.right), mm(c.front), mm(c.top)], turns);
+  return [min.map((v, k) => v + a[k]!) as Vec3, max.map((v, k) => v + b[k]!) as Vec3];
+}
+const any = (c: Clear | undefined): c is Clear => !!c && SIDES.some((s) => c[s] > 0);
+
+export function spaces(design: Design, net: Network, geo: Geometry): Space[] {
+  const out: Space[] = [];
+  const add = (owner: string, kind: Space['kind'], [min, max]: [Vec3, Vec3]) => out.push({ owner, kind, min, max });
+  const rooms = (owner: string, shape: ProductShape | undefined, box: { min: Vec3; max: Vec3 }, base: Vec3, turns: number) => { for (const r of shape?.rooms ?? []) add(owner, r.kind, place(r, box, base, turns)); };
+  for (const x of design.free ?? []) {
+    const b = freeBox(x);
+    rooms(x.id, x.product.shape, x.box, [x.x, x.y, x.z], x.turns);
+    if (any(x.clear)) add(x.id, 'own', around(b.min, b.max, x.clear, x.turns));
+  }
+  for (const c of net.components.values()) {
+    const o = design.overrides[c.id];
+    const shape = o?.product?.shape;
+    if (!any(o?.clear) && !(c.kind === 'generator' && shape?.box && shape.rooms)) continue;
+    const list = geo.bodies.filter((b) => b.comp === c.id && !b.detail).map((b) => b.shape);
+    if (!list.length) continue;
+    const [min, max] = [Math.min, Math.max].map((f, i) => [0, 1, 2].map((k) => f(...list.map((s) => (s.type === 'box' ? (i ? s.max : s.min)[k]! : f(s.a[k]!, s.b[k]!) + (s.a[k] === s.b[k] ? (i ? s.r : -s.r) : 0)))))) as [Vec3, Vec3];
+    // Only the generator stands upright in the room as the manufacturer describes it; in-line parts turn with their pipe.
+    if (c.kind === 'generator' && shape?.box) rooms(c.id, shape, shape.box, [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, min[2]], 0);
+    if (any(o?.clear)) add(c.id, 'own', around(min, max, o.clear, 0));
+  }
+  return out;
+}

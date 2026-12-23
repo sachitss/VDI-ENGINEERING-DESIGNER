@@ -171,6 +171,12 @@ describe('manufacturer geometry', () => {
     expect(one.p.levels).toEqual({ coarse: true, fine: false });
     expect(one.shape.fine).toBeUndefined();
   });
+  it('takes the product space as the body when the envelope includes service space', () => {
+    const raw = (no: string, y: number, depth: number): Row => ({ ...obj(no, 1, 'UNKNOWN', [0, 0, 0], []), Extra: `${no};1;G;QUAD;-300;${y};0;1;0;0;0;1;0;600;${depth};900;;;;;;;;1;` });
+    const { shape } = read([obj('970.02', 1, 'QUAD', [0, 0, 0], [80, 40, 40]), raw('970.11', -300, 300), raw('970.12', -1000, 700)]);
+    expect(shape.rooms!.map((r) => r.kind)).toEqual(['product', 'service']);
+    expect(shape.box).toEqual({ min: [-300, -300, 0], max: [300, 0, 900] });
+  });
   it('finds the pipe axis and the side of the handle', () => {
     const { axis } = read([obj('970.02', 1, 'QUAD', [0, 0, 0], [80, 40, 40])]).shape;
     expect(axis).toEqual({ a: [0, 0, 0], b: [80, 0, 0], side: [0, 0, 1] });

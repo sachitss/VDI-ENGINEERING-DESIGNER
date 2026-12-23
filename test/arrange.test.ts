@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { align, boxes, circleArray, clickSelects, copies, dissolve, distribute, gridArray, groupsOf, intoRoom, makeGroup, mirror, moveBy, removeAll, snapBox, toggle, turn, unitsOf, withBundles, type Box } from '../src/core/arrange';
+import { align, boxes, circleArray, clickSelects, copies, dissolve, distribute, gridArray, groupsOf, intoRoom, makeGroup, membersOf, mirror, moveBy, removeAll, snapBox, toggle, turn, unitsOf, withBundles, withoutLost, type Box } from '../src/core/arrange';
 import { solve } from '../src/core/engine';
 import { freeBox } from '../src/core/geometry';
 import type { Design, FreeProduct, ProductSnapshot } from '../src/core/model';
@@ -89,6 +89,16 @@ describe('groups', () => {
     expect(groupsOf(c.design, c.added[0]!)[0]!.id).not.toBe(groupsOf(d2, 'a')[0]!.id);
     expect(removeAll(d2, ['a', 'b']).groups!.map((g) => g.name)).toEqual(['H']);
     expect(removeAll(d2, ['a', 'b', 'c']).groups).toBeUndefined();
+  });
+  it('groups plant components for selection, but not as a bundle', () => {
+    const g = makeGroup(base, ['gen', 'a'], 'group', 'P')!;
+    expect(clickSelects(g, 'gen', []).sort()).toEqual(['a', 'gen']);
+    expect(makeGroup(base, ['gen', 'a'], 'bundle', 'P')).toBeNull();
+    expect(at(moveBy(g, ['a', 'gen'], [1, 0, 0]), 'a')[0]).toBe(2);
+    const outer = makeGroup(g, ['gen', 'a', 'b'], 'group', 'O')!;
+    expect(groupsOf(dissolve(outer, outer.groups!.find((x) => x.name === 'P')!.id), 'gen').map((x) => x.name)).toEqual(['O']);
+    expect(membersOf(withoutLost(g, (id) => id !== 'gen'), g.groups![0]!.id)).toEqual(['a']);
+    expect(exportIfc(solve(g), project, 'de')).toContain("'P'");
   });
   it('exports groups and assemblies, each element with one container', () => {
     const design = makeGroup(makeGroup(base, ['a', 'b'], 'bundle', 'B')!, ['a', 'b', 'c'], 'group', 'H')!;

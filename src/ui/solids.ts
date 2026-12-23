@@ -131,11 +131,14 @@ export function levelGeometry(level: ShapeLevel): Map<number, THREE.BufferGeomet
 export function placementBox({ shape, props: { length: l, width: w, height: h } }: ProductSnapshot): Pick<FreeProduct, 'box' | 'basis'> {
   const drawn = pickLevel(shape, 'coarse');
   if (l && w && h && (!drawn || drawn.level.formulas)) return { box: { min: [-l.value / 2, -w.value, 0], max: [l.value / 2, 0, h.value] }, basis: 'dimensions' };
-  if (shape?.box) return { box: shape.box, basis: 'catalogue' };
+  // An envelope around service space is too large for the body. `shapeOf` replaces it if the manufacturer also gives the product space.
+  const roomy = !!shape?.rooms?.some((r) => r.kind !== 'product') && !shape.rooms.some((r) => r.kind === 'product');
+  if (shape?.box && !(roomy && drawn)) return { box: shape.box, basis: 'catalogue' };
   const b = new THREE.Box3();
   if (drawn) for (const g of levelGeometry(drawn.level).values()) { g.computeBoundingBox(); b.union(g.boundingBox!); }
   const size = b.getSize(new THREE.Vector3());
   if (!b.isEmpty() && Math.min(size.x, size.y, size.z) > 1) return { box: { min: b.min.toArray(), max: b.max.toArray() }, basis: 'catalogue' };
+  if (shape?.box) return { box: shape.box, basis: 'catalogue' };
   return { box: { min: [-100, -100, 0], max: [100, 100, 200] }, basis: 'placeholder' };
 }
 

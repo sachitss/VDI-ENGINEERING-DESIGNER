@@ -1,6 +1,6 @@
 import { cloneDesign } from './edit';
 import { freeBox, type Geometry, type Vec3 } from './geometry';
-import type { Design, FreeProduct, Group } from './model';
+import type { Clear, Design, FreeProduct, Group } from './model';
 import { uid } from './template';
 
 /** Moving, aligning, repeating, mirroring and grouping of free-standing products. Everything else follows from the calculation and is never moved here. */
@@ -41,7 +41,7 @@ export function boxes(d: Design, geo: Geometry): Map<string, Box> {
 /** Groups around an item, outermost first. */
 export function groupsOf(d: Design, id: string): Group[] {
   const out: Group[] = [];
-  let at = d.free?.find((x) => x.id === id)?.group;
+  let at = d.free?.find((x) => x.id === id)?.group ?? d.groups?.find((g) => g.parts?.includes(id))?.id;
   while (at && !out.some((g) => g.id === at)) {
     const g = d.groups?.find((x) => x.id === at);
     if (!g) break;
@@ -51,7 +51,7 @@ export function groupsOf(d: Design, id: string): Group[] {
   return out;
 }
 
-export const membersOf = (d: Design, group: string): string[] => (d.free ?? []).filter((x) => groupsOf(d, x.id).some((g) => g.id === group)).map((x) => x.id);
+export const membersOf = (d: Design, group: string): string[] => [...(d.free ?? []).map((x) => x.id), ...(d.groups ?? []).flatMap((g) => g.parts ?? [])].filter((id) => groupsOf(d, id).some((g) => g.id === group));
 
 /**
  * What a click on an item selects: first its outermost group, and with every further click on the
@@ -110,17 +110,30 @@ export function commonParent(d: Design, units: { ids: string[]; group?: Group }[
   return around[0]?.filter((g) => around.every((l) => l.some((x) => x.id === g.id))).at(-1)?.id;
 }
 
-/** Joins the selection. Selected groups become its subgroups. Null if there is nothing to join. */
+/** Takes components out of their groups that the plant no longer has. */
+export function withoutLost(d: Design, exists: (id: string) => boolean): Design {
+  if (!d.groups?.some((g) => g.parts?.some((x) => !exists(x)))) return d;
+  const next = { ...d, groups: d.groups.map((g) => (g.parts ? { ...g, parts: g.parts.filter(exists) } : g)) };
+  prune(next);
+  return next;
+}
+
+/** Joins the selection. Selected groups become its subgroups. Null if there is nothing to join, or if a bundle would hold plant components. */
 export function makeGroup(d: Design, ids: string[], kind: Group['kind'], name: string): Design | null {
   const units = unitsOf(d, withBundles(d, ids));
-  if (units.length < 2) return null;
+  const isFree = (id: string) => !!d.free?.some((x) => x.id === id);
+  if (units.length < 2 || (kind === 'bundle' && !units.every((u) => u.ids.every(isFree)))) return null;
   const next = cloneDesign(d);
   const parent = commonParent(d, units);
   const g: Group = { id: uid('grp:'), name, kind, ...(parent && { parent }) };
   (next.groups ??= []).push(g);
   for (const u of units) {
     if (u.group) next.groups.find((x) => x.id === u.group!.id)!.parent = g.id;
-    else next.free!.find((x) => x.id === u.ids[0])!.group = g.id;
+    else if (isFree(u.ids[0]!)) next.free!.find((x) => x.id === u.ids[0])!.group = g.id;
+    else {
+      for (const q of next.groups) if (q.parts) q.parts = q.parts.filter((x) => x !== u.ids[0]);
+      (g.parts ??= []).push(u.ids[0]!);
+    }
   }
   prune(next);
   return next;
@@ -133,6 +146,8 @@ export function dissolve(d: Design, group: string): Design {
   const up = <T extends object>(x: T, key: keyof T) => { if (old.parent) x[key] = old.parent as T[keyof T]; else delete x[key]; };
   for (const g of next.groups!) if (g.parent === group) up(g, 'parent');
   for (const x of next.free ?? []) if (x.group === group) up(x, 'group');
+  const above = next.groups!.find((g) => g.id === old.parent);
+  if (above && old.parts) above.parts = [...(above.parts ?? []), ...old.parts];
   next.groups = next.groups!.filter((g) => g.id !== group);
   prune(next);
   return next;
@@ -157,6 +172,16 @@ function edit(d: Design, ids: string[], patch: Patch): Design {
   for (const x of next.free ?? []) if (ids.includes(x.id)) Object.assign(x, patch(x));
   return next;
 }
+/** Sets or removes the clear distances around free products and plant components. */
+export function setClear(d: Design, ids: string[], clear: Clear | undefined): Design {
+  const next = cloneDesign(d);
+  for (const id of ids) {
+    const x = next.free?.find((f) => f.id === id) ?? (next.overrides[id] ??= {});
+    if (clear) x.clear = { ...clear }; else delete x.clear;
+    if (next.overrides[id] && !Object.keys(next.overrides[id]).length) delete next.overrides[id];
+  }
+  return next;
+}
 const shifted = (x: FreeProduct, by: Vec3) => ({ x: round(x.x + by[0]), y: round(x.y + by[1]), z: round(x.z + by[2]) });
 const turnedBy = (turns: number, n: number) => ((((turns + n) % 4) + 4) % 4) as FreeProduct['turns'];
 
@@ -165,6 +190,7 @@ export const moveBy = (d: Design, ids: string[], by: Vec3): Design => edit(d, id
 export function removeAll(d: Design, ids: string[]): Design {
   const next = cloneDesign(d);
   next.free = next.free?.filter((x) => !ids.includes(x.id));
+  if (next.dimensions) next.dimensions = next.dimensions.filter((x) => !ids.includes(x.a ?? '') && !ids.includes(x.b ?? ''));
   prune(next);
   return next;
 }

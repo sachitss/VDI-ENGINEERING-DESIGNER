@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { assignProduct, insertItem, moveItem, slotForPipe } from '../core/edit';
+import { clickSelects, toggle } from '../core/arrange';
 import { fullName, type Kind } from '../core/model';
 import { layoutSchematic, type Placed, type Prim } from '../core/schematic';
 import { fmt, nameOf } from '../i18n';
@@ -16,7 +17,25 @@ function Shape({ p, rot }: { p: Prim; rot: number }) {
 }
 
 export function SchematicView({ fit }: { fit: number }) {
-  const { sol, lang, t, selected, select, change, armed, arm, placing } = useApp();
+  const { sol, lang, t, picked, pick, select, change, armed, arm, placing, tool, setTool } = useApp();
+  const selected = picked.length === 1 ? picked[0]! : null;
+  const [rubber, setRubber] = useState<{ x: number; y: number; w: number; h: number; touch: boolean } | null>(null);
+  const frame = useRef<{ x: number; y: number } | null>(null);
+  useEffect(() => { const h = (e: KeyboardEvent) => { if (e.key === 'Escape') { frame.current = null; setRubber(null); } }; addEventListener('keydown', h); return () => removeEventListener('keydown', h); }, []);
+  /** Selects what the window encloses, or with a window drawn to the left also what it touches. */
+  const release = (e: React.PointerEvent) => {
+    const f = frame.current;
+    if (!f) return false;
+    frame.current = null;
+    setRubber(null);
+    const [l, r, o, u] = [Math.min(f.x, e.clientX), Math.max(f.x, e.clientX), Math.min(f.y, e.clientY), Math.max(f.y, e.clientY)];
+    if (r - l < 4 && u - o < 4) return false;
+    const touch = e.clientX < f.x;
+    const ids = [...svg.current!.querySelectorAll<SVGGElement>('[data-comp]')].filter((g) => { const b = g.getBoundingClientRect(); return touch ? b.right >= l && b.left <= r && b.bottom >= o && b.top <= u : b.left >= l && b.right <= r && b.top >= o && b.bottom <= u; }).map((g) => g.dataset.comp!);
+    pick([...new Set([...(e.ctrlKey || e.metaKey ? picked : []), ...ids.flatMap((id) => clickSelects(sol.design, id, []))])]);
+    if (tool === 'window') setTool(null);
+    return true;
+  };
   const product = placing?.mode === 'pipe' ? placing.product : undefined;
   const sch = useMemo(() => layoutSchematic(sol), [sol]);
   const svg = useRef<SVGSVGElement>(null);
@@ -83,8 +102,11 @@ export function SchematicView({ fit }: { fit: number }) {
       <svg ref={svg} className={`schematic${armed || dragging ? ' placing' : ''}`} viewBox={`${v.x} ${v.y} ${v.w} ${v.h}`} role="img" aria-label={t('Anlagenschema', 'System schematic')}
         onDragOver={(e) => { const p = pipeAt(e.clientX, e.clientY); setOver(p); if (p) e.preventDefault(); }}
         onDrop={(e) => { e.preventDefault(); const p = pipeAt(e.clientX, e.clientY); if (p) placeOn(p); }}
+        onPointerDownCapture={(e) => { if (e.button === 0 && !armed && (tool === 'window' || e.shiftKey)) { e.stopPropagation(); frame.current = { x: e.clientX, y: e.clientY }; pan.current = null; e.currentTarget.setPointerCapture(e.pointerId); } }}
         onPointerDown={(e) => { if (e.button === 0) pan.current = { x: e.clientX, y: e.clientY, moved: false }; }}
         onPointerMove={(e) => {
+          const f = frame.current;
+          if (f) { const b = svg.current!.getBoundingClientRect(); setRubber({ x: Math.min(f.x, e.clientX) - b.left, y: Math.min(f.y, e.clientY) - b.top, w: Math.abs(e.clientX - f.x), h: Math.abs(e.clientY - f.y), touch: e.clientX < f.x }); return; }
           if (dragging) { setOver(pipeAt(e.clientX, e.clientY)); return; }
           const p = pan.current;
           if (!p || !(e.buttons & 1)) return;
@@ -93,14 +115,14 @@ export function SchematicView({ fit }: { fit: number }) {
           setView({ ...v, x: v.x - (e.clientX - p.x) * k, y: v.y - (e.clientY - p.y) * k });
           pan.current = { x: e.clientX, y: e.clientY, moved: true };
         }}
-        onPointerUp={(e) => { if (dragging) { const p = pipeAt(e.clientX, e.clientY); if (p) placeOn(p); else { setDragging(null); setOver(null); } } }}
+        onPointerUp={(e) => { if (frame.current) { if (release(e)) pan.current = { x: 0, y: 0, moved: true }; return; } if (dragging) { const p = pipeAt(e.clientX, e.clientY); if (p) placeOn(p); else { setDragging(null); setOver(null); } } }}
         onClick={(e) => { if (e.target === svg.current && !pan.current?.moved) { select(null); arm(null); } }}>
         {sch.lines.map((l) => {
           const p = sol.net.pipes.get(l.pipe)!;
           const pts = l.pts.map((q) => q.join(',')).join(' ');
           const ok = canPlace(l.pipe);
           return (
-            <g key={l.pipe} className={`pipe ${p.side}${selected === l.pipe ? ' sel' : ''}${over === l.pipe ? ' over' : ''}${ok ? ' ok' : ''}${severity.has(l.pipe) ? ' bad' : ''}`}
+            <g key={l.pipe} className={`pipe ${p.side}${picked.includes(l.pipe) ? ' sel' : ''}${over === l.pipe ? ' over' : ''}${ok ? ' ok' : ''}${severity.has(l.pipe) ? ' bad' : ''}`}
               onClick={() => { if (pan.current?.moved) return; if (armed && ok) placeOn(l.pipe); else select(l.pipe); }}>
               <polyline points={pts} className="line" />
               <polyline points={pts} className="hit" data-pipe={l.pipe}><title>{nameOf(sol, l.pipe, lang)}</title></polyline>
@@ -108,10 +130,10 @@ export function SchematicView({ fit }: { fit: number }) {
           );
         })}
         {sch.symbols.map((s) => (
-          <g key={s.comp} className={`sym${selected === s.comp ? ' sel' : ''}${canTake(s.comp) ? ' ok' : ''} ${severity.get(s.comp) ?? ''}`}
+          <g key={s.comp} className={`sym${picked.includes(s.comp) ? ' sel' : ''}${canTake(s.comp) ? ' ok' : ''} ${severity.get(s.comp) ?? ''}`}
             onPointerDown={(e) => { if (sol.net.components.get(s.comp)!.chainItem && selected === s.comp && !armed) { e.stopPropagation(); pan.current = null; setDragging(s.comp); } }}
-            onClick={() => { if (pan.current?.moved) return; if (canTake(s.comp)) change(assignProduct(sol.design, s.comp, product!)); else select(s.comp); }}>
-            <g transform={`translate(${s.x} ${s.y}) rotate(${s.rot})`}>
+            onClick={(e) => { if (pan.current?.moved) return; if ((e.ctrlKey || e.metaKey) && !armed) { pick(toggle(sol.design, s.comp, picked)); return; } if (canTake(s.comp)) change(assignProduct(sol.design, s.comp, product!)); else pick(clickSelects(sol.design, s.comp, picked)); }}>
+            <g data-comp={s.comp} transform={`translate(${s.x} ${s.y}) rotate(${s.rot})`}>
               {s.prims.map((p, i) => <Shape key={i} p={p} rot={s.rot} />)}
               {s.kind !== 'tee' && s.kind !== 'bypassTee' && !['generator', 'separator', 'headerS', 'headerR', 'consumer'].includes(s.kind) && <circle r={15} className="hitc" />}
               <title>{nameOf(sol, s.comp, lang)}</title>
@@ -130,6 +152,8 @@ export function SchematicView({ fit }: { fit: number }) {
           );
         })}
       </svg>
+      {rubber && <div className={`rubber${rubber.touch ? ' touch' : ''}`} style={{ left: rubber.x, top: rubber.y, width: rubber.w, height: rubber.h }} />}
+      {!armed && !dragging && (tool === 'window' ? <div className="hint" role="status">{t('Fenster aufziehen. Nach rechts: ganz Umschlossenes. Nach links: auch Berührtes.', 'Drag a window. To the right: what is fully inside. To the left: also what it touches.')}</div> : picked.length > 1 && <div className="hint">{t(`${picked.length} Objekte gewählt`, `${picked.length} objects selected`)}</div>)}
       <div className="canvas-tools">
         <button onClick={() => setView(null)}>{t('Einpassen', 'Fit')}</button>
       </div>
