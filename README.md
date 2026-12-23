@@ -25,6 +25,10 @@ Products come from the **VDI DMS Kit** (MS Access). The kit imports, stores and 
 5. **Revisions** freeze a state; **Product changes** compares assigned products with the opened database and waits for your approval.
 6. **Export**: report, IFC4, DXF, SVG, CSV, project file.
 
+## Standard parts
+
+`parts.html` is a separate library of DIN/EN/ISO flanges, gaskets, reducers, valves, bolts, nuts and washers with 3D view, dimensions, STL and STEP. Build it with `npm run build:parts`; sizes, data origin and limits are in [docs/standard-parts.md](docs/standard-parts.md).
+
 ## Limits of this version
 
 - Results are preliminary engineering values and do not replace a review by a qualified engineer. No standard certifies this software.

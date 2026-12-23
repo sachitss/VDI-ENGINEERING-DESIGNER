@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "build:parts": "tsc --noEmit && vite build --config vite.parts.config.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },

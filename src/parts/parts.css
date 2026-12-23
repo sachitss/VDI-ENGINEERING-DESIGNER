@@ -1,0 +1,8 @@
+.papp { display: grid; height: 100%; grid-template: 'top top top' auto 'left main right' minmax(0, 1fr) / 250px minmax(0, 1fr) 340px; gap: 1px; background: var(--bg); }
+.papp .left h3 { margin: 12px 12px 2px; color: var(--dim); font-weight: 600; } .papp .tree { margin: 0; } .papp .tree button { padding: 6px 12px; }
+.papp main { position: relative; }
+.papp .sizes { display: flex; flex-wrap: wrap; gap: 8px 12px; padding: 10px 12px; border-bottom: 1px solid var(--line); align-items: end; }
+.papp .sizes label { display: grid; gap: 2px; font-size: 12px; color: var(--dim); } .papp .sizes select { color: var(--ink); font-size: 13px; min-width: 74px; } .papp .sizes .tick { display: flex; align-items: center; gap: 5px; padding-bottom: 6px; color: var(--ink); font-size: 13px; }
+.papp .right h2 { overflow-wrap: anywhere; } .papp table { width: 100%; border-collapse: collapse; } .papp td, .papp th { padding: 4px 0; border-bottom: 1px solid #edf1f2; text-align: left; vertical-align: top; } .papp td.n, .papp th.n { text-align: right; font-variant-numeric: tabular-nums; padding-left: 10px; white-space: nowrap; }
+.papp td.sym { color: var(--dim); width: 38px; cursor: auto; } .papp .addrow { margin-top: 10px; }
+@media (max-width: 1000px) { .papp { height: auto; grid-template: 'top' auto 'left' auto 'main' 65vh 'right' auto / minmax(0, 1fr); } .papp .left .scroll { max-height: 220px; } }

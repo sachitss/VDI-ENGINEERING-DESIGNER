@@ -9,3 +9,4 @@ dist/
 *.accdb
 *.mdb
 *.laccdb
+dist-parts/
