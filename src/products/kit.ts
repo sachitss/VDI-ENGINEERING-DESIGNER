@@ -1,7 +1,8 @@
 import type { ProductSnapshot, PropKey, ProductProp } from '../core/model';
 import { kindsOf, num, RULES } from './map';
 import { boxOf, ENVELOPE_COLUMNS, levelsOf, MATERIAL_COLUMNS, OBJECT_COLUMNS, shapeOf, StoreBuilder } from './bodies';
-import { KitError, type DbProduct, type KitField, type ProductDb } from './types';
+import { choicesOf, FieldList, packData, pointersFor, tgaChoices } from './data';
+import { KitError, type PackedGroup, type DbProduct, type KitField, type ProductDb } from './types';
 
 /** The part of an Access reader this module needs; mdb-reader provides it in browser and Node. */
 export interface AccessDb {
@@ -148,6 +149,13 @@ export function readKit(db: AccessDb, file: string): ProductDb {
     return Math.min(length, width, height) > 1 ? { length, width, height } : {};
   };
 
+  // Names of records and fields. Older kits lack English names or whole tables; the data are then shown without them.
+  const titles: Record<string, string> = {};
+  if (names.includes('T_VDI_Satzart')) for (const r of rows(db, 'T_VDI_Satzart', ['VDI_Blatt', 'Satzart', 'Bezeichnung'])) titles[`${str(r.VDI_Blatt)}/${str(r.Satzart)}`] = str(r.Bezeichnung);
+  const known = new Map<string, { en: string; yesNo: boolean }>();
+  if (names.includes('T_VDI_Felddefinition')) for (const r of rows(db, 'T_VDI_Felddefinition', ['VDI_Blatt', 'Satzart', 'Feld_Nr', 'Feldname', 'Feldname_EN', 'Bemerkung'])) known.set(`${str(r.VDI_Blatt)}|${str(r.Satzart)}|${r.Feld_Nr}|${str(r.Feldname)}`, { en: str(r.Feldname_EN), yesNo: /0 = nein, 1 = ja/.test(str(r.Bemerkung)) });
+  const dataFields = new FieldList(known);
+
   const out: DbProduct[] = [];
   const skipped = new Map<PropKey, number>();
   for (const p of products) {
@@ -161,34 +169,58 @@ export function readKit(db: AccessDb, file: string): ProductDb {
     const seriesKinds = kindsOf(part, base, texts[1], texts[2]);
 
     // The kit links parameters to variants for some parts only. Otherwise each record 700 is one variant.
-    interface V { index: string; label: string; article: string; ean: string; geometry: string; records: Rec[] }
-    const list: V[] = [];
+    interface V { index: string; label: string; article: string; ean: string; geometry: string; records: Rec[]; tga: Record<string, string>; /** Set if several orderable products share one record 700. */ order?: string }
+    let list: V[] = [];
     let current: V | null = null;
-    const articles = new Map<string, { article: string; ean: string; text: string }>();
+    interface Article { article: string; ean: string; text: string; tga: string; index: string }
+    const articles = new Map<string, Article[]>();
     for (const r of all) {
       if (r.type === '800') {
         // Digits 46 to 50 of the TGA number are the index of record 700.
-        const m = /^.{45}(\d{5})/.exec(r.no.get(3)?.value ?? '');
+        const tga = r.no.get(3)?.value ?? '';
+        const m = /^.{45}(\d{5})/.exec(tga);
         current = null;
         const at = all.indexOf(r) + 1;
         const a = all[at]?.type === '810' ? all[at]!.no : undefined;
         const key = m ? String(Number(m[1])) : '';
-        if (a && key && !articles.has(key)) articles.set(key, { article: a.get(3)?.value ?? '', ean: a.get(6)?.value ?? '', text: a.get(8)?.value ?? '' });
+        if (key) {
+          const x: Article = { article: a?.get(3)?.value ?? '', ean: a?.get(6)?.value ?? '', text: a?.get(8)?.value ?? '', tga, index: r.index };
+          const l = articles.get(key);
+          if (!l) articles.set(key, [x]);
+          else if (!l.some((y) => y.article === x.article && (x.article || y.tga === x.tga))) l.push(x);
+        }
       }
       if (r.variant) continue;
-      if (r.type === '700') { current = { index: r.index, label: '', article: '', ean: '', geometry: '', records: [r] }; list.push(current); }
+      if (r.type === '700') { current = { index: r.index, label: '', article: '', ean: '', geometry: '', records: [r], tga: {} }; list.push(current); }
       else if (/^7/.test(r.type)) current?.records.push(r);
       else current = null;
     }
-    for (const v of list) { const a = articles.get(v.index); if (a) { v.article = a.article; v.ean = a.ean; v.label = a.text; } }
     for (const v of own) {
       const linked = all.filter((r) => r.variant === v.Variante_ID);
       const twin = linked.length ? undefined : list.find((x) => x.index === str(v.Variante_Index));
       const patch = { article: str(v.Artikelnummer) || str(v.Bestellnummer), ean: str(v.EAN), geometry: str(v.Geometrie_Index) };
       if (twin) Object.assign(twin, patch, { label: twin.label || str(v.Bezeichnung) });
-      else list.push({ index: str(v.Variante_Index), label: '', ...patch, records: linked });
+      else list.push({ index: str(v.Variante_Index), label: '', ...patch, records: linked, tga: {} });
     }
+    // Each record 800 is a product of its own, e.g. a left-hand and a right-hand version of one size.
+    const times = new Map<string, number>();
+    for (const v of list) times.set(v.index, (times.get(v.index) ?? 0) + 1);
+    list = list.flatMap((v) => {
+      const l = articles.get(v.index) ?? [];
+      const mine = times.get(v.index)! > 1 && v.article ? l.filter((a) => a.article === v.article) : l;
+      if (!mine.length) return [v];
+      return mine.map((a) => {
+        const tga = tgaChoices(a.tga);
+        const several = v.records.filter((r) => r.type === '720').length > 1;
+        return {
+          ...v, tga, article: a.article || (mine.length === 1 ? v.article : ''), ean: a.ean || (mine.length === 1 ? v.ean : ''), label: a.text || (mine.length === 1 ? v.label : ''),
+          geometry: several ? pointersFor(v.records, tga)?.no.get(3)?.value ?? '-' : v.geometry, ...(mine.length > 1 && { order: a.index }),
+        };
+      });
+    });
 
+    const packs = new Map<Rec[], string>();
+    const packedOf = (r: Rec[]) => { let x = packs.get(r); if (x === undefined) packs.set(r, x = packData(part, r, dataFields)); return x; };
     for (const v of list) {
       const props: Partial<Record<PropKey, ProductProp>> = {};
       const first = v.records.find((r) => r.type === '700');
@@ -220,7 +252,7 @@ export function readKit(db: AccessDb, file: string): ProductDb {
       }
 
       // ¶ marks a line break in VDI 3805 texts.
-      const name = (described || v.label || `${base}${props.dn ? ` DN ${props.dn.value}` : ''}`).replace(/\s*¶\s*/g, ' ');
+      const name = (described && v.order && v.label && v.label !== described ? `${described}, ${v.label}` : described || v.label || `${base}${props.dn ? ` DN ${props.dn.value}` : ''}`).replace(/\s*¶\s*/g, ' ');
       const source: ProductSnapshot['source'] = {
         database: file, productId: p.Produkt_ID as number, variant: v.index, file: str(imp?.Dateiname) || str(p.Quelle_Datei),
         edition: str(p.VDI_Version), dataDate: day(imp?.Revisionsdatum) || day(p.Revisionsdatum) || day(imp?.Importdatum),
@@ -228,14 +260,14 @@ export function readKit(db: AccessDb, file: string): ProductDb {
       };
       const manufacturer = makers.get(p.Hersteller_ID) ?? '';
       out.push({
-        key: v.article || `${str(p.Produktnummer)}#${v.index}`, manufacturer, part, series: base, name, articleNo: v.article, props, source, kinds, fields, lengths: [...new Set(lengths)], geometry: key, levels: levelsOf(store, key),
+        key: v.article || `${str(p.Produktnummer)}#${v.index}${v.order ? `/${v.order}` : ''}`, manufacturer, part, series: base, name, articleNo: v.article, props, source, kinds, fields, lengths: [...new Set(lengths)], packed: packedOf(v.records), choices: JSON.stringify(choicesOf(all, v.records, v.tga)), ...(v.ean && { ean: v.ean }), geometry: key, levels: levelsOf(store, key),
         haystack: [manufacturer, base, name, v.article, v.ean, texts[1], texts[2], str(p.Serie), part === 6 ? fields.find((f) => f.name === 'Typ')?.value ?? '' : ''].join(' ').toLowerCase(),
       });
     }
   }
   if (!out.length) throw new KitError('empty');
   return {
-    file, products: out, geometry: store,
+    file, products: out, geometry: store, dataFields: dataFields.list, titles,
     imports: [...imports.values()].map((i) => ({ file: str(i.Dateiname), part: str(i.VDI_Blatt), edition: str(i.VDI_Version), dataDate: day(i.Revisionsdatum) || day(i.Importdatum), status: str(i.Importstatus), qa: str(i.QA_Status) })),
     skipped: [...skipped].map(([reason, n]) => ({ reason: reason as ProductDb['skipped'][number]['reason'], n })),
   };
@@ -243,9 +275,16 @@ export function readKit(db: AccessDb, file: string): ProductDb {
 
 /** The part of a database product that is copied into the project, with its drawable geometry and the length chosen from `lengths`. */
 export function snapshotOf(p: DbProduct, db: ProductDb, length?: number): ProductSnapshot {
-  const { kinds: _k, lengths: _n, haystack: _h, fields: _f, geometry, levels: _l, ...s } = p;
+  const { kinds: _k, lengths: _n, haystack: _h, fields: _f, geometry, levels: _l, packed, choices, ...s } = p;
+  const g: PackedGroup[] = JSON.parse(packed);
+  const d: [string, string][] = JSON.parse(choices);
+  const title = (record: string) => { const x = db.titles[`${p.part}/${record}`] ?? db.titles[`*/${record}`]; return x ? { title: x } : {}; };
   const shape = geometry ? shapeOf(db.geometry, geometry) : undefined;
   const copy = structuredClone(s);
   if (length && p.lengths.includes(length)) copy.props.length = { value: length, field: '710.01-F03' };
-  return { ...copy, ...(shape && { shape }) };
+  return {
+    ...copy, ...(shape && { shape }),
+    design: d.map(([record, text]) => ({ record, ...title(record), text })),
+    data: g.map(([record, f, rows, more]) => ({ record, ...title(record), fields: f.map((i) => db.dataFields[i]!), rows, ...(more && { more }) })),
+  };
 }

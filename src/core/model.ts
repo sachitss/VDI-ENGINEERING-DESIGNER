@@ -129,6 +129,11 @@ export interface ProductShape {
   box?: { min: P3; max: P3 };
 }
 
+/** A field of a data record with the names the kit has for it. */
+export interface DataField { code: string; de: string; en?: string; unit?: string; /** Values 0 and 1 mean no and yes. */ yesNo?: true }
+/** All records of one type (700, 710.xx, 740) of a variant. Rows follow `fields`; an empty text means not stated. */
+export interface DataGroup { record: string; title?: string; fields: DataField[]; rows: string[][]; /** Rows left out to keep the project small. */ more?: number }
+
 /**
  * Copy of a product from the VDI DMS Kit database, stored inside the project. Later changes in
  * the database never touch it, so an approved design keeps its original data.
@@ -145,6 +150,11 @@ export interface ProductSnapshot {
   curve?: [number, number][];
   /** Copied when the product is assigned. Absent in projects saved before version 0.2. */
   shape?: ProductShape;
+  ean?: string;
+  /** Manufacturer's choices for this variant, e.g. body material or mounting: record type, its title and the text. */
+  design?: { record: string; title?: string; text: string }[];
+  /** Technical data as stored in the kit. Absent in projects saved before version 0.3.2. */
+  data?: DataGroup[];
   source: {
     database: string; productId: number; variant: string;
     /** Manufacturer file the kit imported. */

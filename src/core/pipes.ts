@@ -18,6 +18,8 @@ export const PIPE_SIZES: Record<Material, PipeSize[]> = {
 
 /** Absolute roughness in mm. */
 export const ROUGHNESS: Record<Material, number> = { steel: 0.045, copper: 0.0015 };
+/** Density of the pipe wall in kg/m³. */
+export const PIPE_DENSITY: Record<Material, number> = { steel: 7850, copper: 8940 };
 export const PIPE_STANDARD: Record<Material, string> = { steel: 'EN 10255 / EN 10220', copper: 'EN 1057' };
 
 export function sizeByDn(m: Material, dn: number): PipeSize {

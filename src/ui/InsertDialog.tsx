@@ -8,6 +8,7 @@ import type { DbProduct } from '../products/types';
 import { useApp } from './context';
 import { DetailSwitch } from './DetailSwitch';
 import { Pick, Row } from './fields';
+import { ProductData } from './ProductData';
 import { ProductCanvas } from './ProductView';
 import { placementBox } from './solids';
 
@@ -100,6 +101,7 @@ export function InsertDialog({ part, setPart, onClose }: { part: number; setPart
               {use === 'room' && <p className="muted">{t('Steht in 3D, Aufstellplan, Stückliste, IFC und Kollisionsprüfung, aber nicht in der Berechnung.', 'Appears in 3D, plan, bill of materials, IFC and clash check, but not in the calculation.')}</p>}
               <button className="primary" onClick={insert}>{t('Einfügen', 'Insert')}</button>
             </section>}
+            {product && <ProductData key={product.key} product={product} />}
           </div>
         </div>
       </div>

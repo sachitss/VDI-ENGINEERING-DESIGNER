@@ -93,6 +93,7 @@ details { border-top: 1px solid var(--line); padding: 6px 0; } details summary {
 .toast { position: fixed; right: 16px; bottom: 16px; z-index: 40; background: var(--panel); border: 1px solid var(--accent); border-radius: 6px; box-shadow: 0 8px 24px #0003; padding: 10px 12px; display: flex; gap: 12px; align-items: start; max-width: 480px; } .toast.bad { border-color: var(--err); } .toast pre { margin: 0; font: inherit; white-space: pre-wrap; }
 
 @media (max-width: 1000px) {
+  .grip { display: none; }
   html, body, #root { height: auto; }
   .app { height: auto; grid-template: 'top' auto 'ribbon' auto 'main' 65vh 'right' auto 'bottom' 320px 'left' auto / minmax(0, 1fr); }
   .top { flex-wrap: wrap; } .split { grid-template-columns: 1fr; }
@@ -124,7 +125,10 @@ details { border-top: 1px solid var(--line); padding: 6px 0; } details summary {
 .ibody { display: grid; grid-template-columns: 250px minmax(0, 1fr) 360px; flex: 1; min-height: 0; } .ibody > ul { margin: 0; border-right: 1px solid var(--line); overflow-wrap: anywhere; } .iview { display: flex; flex-direction: column; min-height: 0; overflow: auto; } .iview .pcanvas { flex: 1 0 220px; border: 0; border-bottom: 1px solid var(--line); } .iview section { padding: 10px 12px; } .iview .seg { padding: 8px 12px 0; } .iview .primary { width: 100%; padding: 8px; }
 .powered { flex: none; display: grid; gap: 6px; align-content: start; padding: 10px 12px; font-size: 11px; color: var(--dim); }
 /* The logos are made for a white ground and stay on one in the dark theme. */
-.powered div { background: #fff; border-radius: 6px; padding: 10px 14px; display: grid; justify-items: center; gap: 10px; } .powered img { height: auto; max-width: 100%; width: 210px; } .powered img + img { width: 125px; }
+.powered div { background: #fff; border-radius: 6px; padding: 8px 12px; display: grid; justify-items: center; gap: 8px; } .powered img { height: auto; max-width: 100%; width: 120px; } .powered img + img { width: 110px; }
 .right > .powered { border-top: 1px solid var(--line); } .dialog .powered { padding: 14px 0 0; font-size: 13px; }
-.foot { grid-area: bottom; display: flex; min-height: 0; min-width: 0; background: var(--panel); } .foot > .bottom { flex: 1; } .foot > .powered { width: 300px; border-left: 1px solid var(--line); overflow: auto; }
+.grip { grid-area: right; justify-self: start; width: 7px; margin-left: -4px; z-index: 5; cursor: col-resize; touch-action: none; } .grip:hover, .grip:focus-visible { background: var(--accent); opacity: .6; outline: none; }
+.right .fold, .iview .fold { padding: 0 12px; } .fold > h3 { margin: 0; } .fold > h3 button { width: 100%; display: flex; align-items: baseline; gap: 8px; padding: 9px 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; } .fold > h3 button::before { content: '▸'; color: var(--dim); } .fold > h3 button[aria-expanded='true']::before { content: '▾'; } .fold > h3 span { flex: 1; } .fold > h3 i { font-style: normal; font-weight: 400; font-size: 12px; color: var(--dim); } .fold > :last-child:not(h3) { margin-bottom: 10px; } .fold h4 { margin: 10px 0 2px; font-size: 12px; }
+.dtable { overflow: auto; max-height: 300px; margin-top: 6px; } .dtable table { border-collapse: collapse; font-size: 12px; min-width: 100%; } .dtable th { position: sticky; top: 0; background: var(--panel); text-align: right; vertical-align: bottom; font-weight: 600; min-width: 62px; max-width: 130px; hyphens: auto; } .dtable th, .dtable td { padding: 3px 8px 3px 0; border-bottom: 1px solid var(--hair); } .dtable td { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; } .dtable small { font-weight: 400; color: var(--dim); }
+.foot { grid-area: bottom; display: flex; min-height: 0; min-width: 0; background: var(--panel); } .foot > .bottom { flex: 1; } .foot > .powered { width: 200px; border-left: 1px solid var(--line); overflow: auto; }
 @media (max-width: 800px) { .ibody { grid-template-columns: 1fr; overflow: auto; } .ibody > ul { max-height: 30vh; } }

@@ -7,6 +7,7 @@ import { solve } from '../src/core/engine';
 import type { ProductSnapshot, Solid } from '../src/core/model';
 import { onWall, supportOf } from '../src/core/geometry';
 import { fullName } from '../src/core/model';
+import { choicesOf, FieldList, MAX_ROWS, packData, pointersFor, tgaChoices, type DataRecord } from '../src/products/data';
 import { exportIfc } from '../src/io/ifc';
 import { tables as reportTables } from '../src/io/report';
 import { newProject } from '../src/core/template';
@@ -286,5 +287,38 @@ describe('inserting products', () => {
     expect(outside(editFree(d, id, { turns: 1 }))).toBe(false);
     expect(removeFree(d, id).free).toEqual([]);
     expect(cloneDesign(d).free![0]!.product.shape).toBe(d.free![0]!.product.shape);
+  });
+});
+
+describe('technical data of a variant', () => {
+  const rec = (type: string, index: string, values: Record<number, [string, string, string?]>): DataRecord => {
+    const no = new Map(Object.entries(values).map(([n, [name, value, unit]]) => [Number(n), { code: `${type}-F${n}`, name, value, unit: unit ?? '' }]));
+    return { type, index, fields: [...no.values()], no };
+  };
+  const text = (type: string, index: string, value: string) => rec(type, index, { 3: ['Variante', value] });
+  const pack = (variant: DataRecord[]) => { const f = new FieldList(new Map([['2|700|13|Voreinstellbar', { en: 'Presettable', yesNo: true }]])); return { g: JSON.parse(packData(2, variant, f)) as [string, number[], string[][], number][], list: f.list }; };
+
+  it('lists a choice only if it is certain for this variant', () => {
+    const product = [text('200', '1', 'Durchgang'), text('200', '2', 'Eck'), text('250', '1', 'kurz'), text('300', '1', 'Messing'), text('400', '1', 'rot'), text('400', '2', 'blau')];
+    const to = (n: number, values: Record<number, [string, string]>) => rec('720', String(n), values);
+    const one = to(1, { 5: ['Indexzeiger', '1'] });
+    expect(choicesOf(product, [one], {})).toEqual([['200', 'Durchgang'], ['300', 'Messing']]);
+    const two = to(2, { 5: ['Indexzeiger', '2'], 11: ['Indexzeiger', '2'] });
+    expect(choicesOf(product, [two], {})).toEqual([['200', 'Eck'], ['250', 'kurz'], ['300', 'Messing'], ['400', 'blau']]);
+    // Two geometries with different choices: only the TGA number can decide.
+    expect(choicesOf(product, [one, two], {})).toEqual([['250', 'kurz'], ['300', 'Messing']]);
+    const tga = tgaChoices('002001000002000000001000000002000000000000000' + '00020' + '000');
+    expect(tga).toMatchObject({ 110: '1', 200: '2', 250: '0', 300: '1', 400: '2' });
+    expect(tgaChoices('003001???000')).toEqual({ 110: '1', 200: '0' });
+    expect(choicesOf(product, [one, two], tga)).toEqual([['200', 'Eck'], ['300', 'Messing'], ['400', 'blau']]);
+    expect(pointersFor([one, two], tga)).toBe(two);
+    expect(pointersFor([one], tga)).toBeUndefined();
+  });
+  it('keeps values unchanged, leaves out pointers and says how many rows are cut', () => {
+    const rows = Array.from({ length: MAX_ROWS + 5 }, (_, i) => rec('710.01', String(i), { 2: ['Index', String(i)], 3: ['kv-Wert', `0.${i}`, 'm³/h'] }));
+    const p = pack([rec('700', '1', { 3: ['Sortiernummer für Anzeigenreihenfolge', '4'], 13: ['Voreinstellbar', '1'], 14: ['Feld 14', '7.50'] }), ...rows, rec('760', '1', { 3: ['Zubehör', 'x'] })]);
+    expect(p.g.map(([type, f, r, more]) => [type, f.length, r.length, more])).toEqual([['700', 2, 1, 0], ['710.01', 1, MAX_ROWS, 5]]);
+    expect(p.g[0]![2]).toEqual([['1', '7.50']]);
+    expect(p.list[0]).toEqual({ code: '700-F13', de: 'Voreinstellbar', en: 'Presettable', yesNo: true });
   });
 });

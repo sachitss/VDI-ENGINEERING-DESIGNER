@@ -27,6 +27,8 @@ import { View3D } from './View3D';
 
 type View = 'schematic' | Camera;
 type Theme = 'light' | 'dark' | 'system';
+/** Narrowest and widest properties panel, px. */
+const WIDE = [280, 640] as const;
 const THEMES: Theme[] = ['light', 'dark', 'system'];
 
 export function App() {
@@ -52,6 +54,8 @@ export function App() {
   const [focus, setFocus] = useState(0);
   const [shown, show] = useState<ProductSnapshot | null>(null);
   const [leftTab, setLeftTab] = useState<LeftTab>('system');
+  const [wide, setWide] = useState(() => { try { return Number(localStorage.getItem('ved-right')) || 360; } catch { return 360; } });
+  const widen = (w: number) => { const v = Math.round(Math.max(WIDE[0], Math.min(WIDE[1], w))); setWide(v); try { localStorage.setItem('ved-right', String(v)); } catch { /* storage is blocked */ } };
   const [panels, setPanels] = useState({ left: true, right: true, bottom: true });
   const [folded, setFolded] = useState(false);
   const [help, setHelp] = useState<'keys' | 'about' | null>(null);
@@ -249,7 +253,7 @@ export function App() {
 
   return (
     <Ctx.Provider value={{ lang, t, project, sol, selected, select, change, setProject: setProjectState, armed, arm: (k) => { arm(k); if (k) setView('schematic'); }, products, vis, setVis, show, placing, place }}>
-      <div className="app" style={{ '--left': panels.left ? '290px' : '0px', '--right': panels.right ? '300px' : '0px', '--bottom': panels.bottom ? '230px' : '0px' } as React.CSSProperties} onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }} onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); void openDatabase(e.dataTransfer.files[0]!); } }}>
+      <div className="app" style={{ '--left': panels.left ? '290px' : '0px', '--right': panels.right ? `${wide}px` : '0px', '--bottom': panels.bottom ? '230px' : '0px' } as React.CSSProperties} onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }} onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); void openDatabase(e.dataTransfer.files[0]!); } }}>
         <header className="top">
           <strong className="brand">VDI Engineering Designer</strong>
           <input className="pname" aria-label={t('Projektname', 'Project name')} value={project.name} onChange={(e) => setProjectState({ ...project, name: e.target.value })} />
@@ -264,6 +268,9 @@ export function App() {
           </nav>
           {view === 'schematic' ? <SchematicView key={project.id} fit={fit} /> : <View3D preset={view} fit={fit} focus={focus} />}
         </main>
+        {panels.right && <div className="grip" role="separator" aria-orientation="vertical" tabIndex={0} aria-label={t('Breite der Eigenschaften', 'Width of the properties')} aria-valuenow={wide} aria-valuemin={WIDE[0]} aria-valuemax={WIDE[1]}
+          onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)} onPointerMove={(e) => { if (e.currentTarget.hasPointerCapture(e.pointerId)) widen(innerWidth - e.clientX); }}
+          onKeyDown={(e) => { const d = { ArrowLeft: 20, ArrowRight: -20 }[e.key]; if (d) { e.preventDefault(); widen(wide + d); } }} />}
         {panels.right && <Properties>{!panels.bottom && <Powered />}</Properties>}
         {panels.bottom && <div className="foot"><BottomPanel /><Powered /></div>}
         {insert !== null && products && <InsertDialog part={insert} setPart={setInsert} onClose={closeInsert} />}

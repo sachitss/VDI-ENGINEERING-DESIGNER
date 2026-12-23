@@ -1,11 +1,13 @@
 import { editFree, removeFree, removeItem, setOverride } from '../core/edit';
-import { onWall, supportOf } from '../core/geometry';
-import { fullName, type CircuitInput, type ConsumerInput, type ProductSnapshot, type PropKey } from '../core/model';
-import { PIPE_SIZES } from '../core/pipes';
+import { onWall, supportOf, type Vec3 } from '../core/geometry';
+import { fullName, type CircuitInput, type ConsumerInput, type Material, type ProductSnapshot, type PropKey } from '../core/model';
+import { PIPE_SIZES, PIPE_STANDARD, PIPE_DENSITY, ROUGHNESS, type PipeSize } from '../core/pipes';
 import { uid } from '../core/template';
 import { CONSUMER, fmt, issueText, KIND, nameOf } from '../i18n';
 import { partName } from '../products/registry';
+import { density } from '../core/fluid';
 import { useApp } from './context';
+import { Fold, ProductData } from './ProductData';
 import { Badge, Check, Num, Pick, Row, Text } from './fields';
 import { PumpCurve } from './PumpCurve';
 
@@ -36,9 +38,37 @@ function Content() {
       <Row label={t('Sammler Rücklauf', 'Header return')}>{fmt(lang, f.headerReturnT)} °C</Row>
       <Row label={t('Erzeuger Rücklauf', 'Generator return')}>{fmt(lang, f.generatorReturnT)} °C</Row>
       <Row label={t('Verteiler', 'Header')}>DN {sol.sizes.header.dn}</Row>
+      <PlantFacts />
       <p className="muted">{t('Bauteil oder Leitung anklicken, um Werte zu sehen und zu ändern.', 'Click a component or pipe to see and change its values.')}</p>
     </section></div>
   );
+}
+
+/** Quantities of the whole plant room, all calculated from the design. */
+function PlantFacts() {
+  const { sol, lang, t } = useApp();
+  const m = sol.design.rules.material;
+  let [length, water, mass] = [0, 0, 0];
+  for (const s of sol.hyd.sections.values()) { const x = pipeFacts(m, sol.sizes.pipes.get(s.id)!.size, s.length, s.t); length += s.length; water += x.litres; mass += x.kg; }
+  const { room } = sol.design;
+  const parts = [...sol.net.components.values()].filter((c) => sol.geo.bodies.some((b) => b.comp === c.id));
+  const known = parts.filter((c) => sol.design.overrides[c.id]?.product).length;
+  return <>
+    <Row label={t('Heizkreise', 'Circuits')}>{sol.design.circuits.length}</Row>
+    <Row label={t('Rohrlänge gesamt', 'Total pipe length')}>{fmt(lang, length)} m <Badge q="calculated" /></Row>
+    <Row label={t('Wasserinhalt der Rohre', 'Water in the pipes')}>{fmt(lang, water)} l <Badge q="calculated" /></Row>
+    <Row label={t('Masse der Rohre, leer', 'Mass of the pipes, empty')}>{fmt(lang, mass, 0)} kg <Badge q="calculated" /></Row>
+    <Row label={t('Rohr', 'Pipe')}>{PIPE_STANDARD[m]}</Row>
+    <Row label={t('Bauteile mit Produkt', 'Components with a product')}>{known} {t('von', 'of')} {parts.length}</Row>
+    <Row label={t('Raum', 'Room')}>{fmt(lang, room.length, 2)} × {fmt(lang, room.width, 2)} × {fmt(lang, room.height, 2)} m</Row>
+    <Row label={t('Platzbedarf der Anlage', 'Space taken by the plant')}>{fmt(lang, sol.geo.extent.x, 2)} × {fmt(lang, sol.geo.extent.y, 2)} × {fmt(lang, sol.geo.top, 2)} m</Row>
+  </>;
+}
+
+/** Water content and empty mass of a straight pipe; bends count with their length on the axis. */
+function pipeFacts(m: Material, size: PipeSize, length: number, temperature: number): { litres: number; kg: number; water: number } {
+  const litres = Math.PI / 4 * (size.id / 100) ** 2 * length * 10;
+  return { litres, kg: Math.PI / 4 * (size.od ** 2 - size.id ** 2) / 1e6 * length * PIPE_DENSITY[m], water: litres * density(temperature) / 1000 };
 }
 
 function Issues({ ids }: { ids: string[] }) {
@@ -48,9 +78,12 @@ function Issues({ ids }: { ids: string[] }) {
 }
 
 function PipeProps({ id }: { id: string }) {
-  const { sol, lang, t, change, project } = useApp();
+  const { sol, lang, t, change, project, select } = useApp();
   const s = sol.hyd.sections.get(id)!;
-  const { fixed } = sol.sizes.pipes.get(id)!;
+  const { fixed, size } = sol.sizes.pipes.get(id)!;
+  const pipe = sol.net.pipes.get(id)!;
+  const { material } = project.design.rules;
+  const facts = pipeFacts(material, size, s.length, s.t);
   return (
     <div className="scroll"><section>
       <h2>{nameOf(sol, id, lang)}</h2>
@@ -65,7 +98,27 @@ function PipeProps({ id }: { id: string }) {
       <Row label={t('Länge', 'Length')}>{fmt(lang, s.length, 2)} m</Row>
       <Row label={t('Bögen', 'Elbows')}>{s.elbows}</Row>
       <Row label={t('Druckverlust', 'Pressure loss')}>{fmt(lang, s.dp, 2)} kPa <Badge q={s.quality} /></Row>
-    </section></div>
+      <Row label={t('davon Rohrreibung', 'of which friction')}>{fmt(lang, s.friction, 2)} kPa</Row>
+      <Row label={t('davon Bögen und Einzelwiderstände', 'of which bends and local losses')}>{fmt(lang, s.local, 2)} kPa</Row>
+    </section>
+    <Fold id="pipe" title={t('Rohr', 'Pipe')} open>
+      <Row label={t('Werkstoff', 'Material')}>{material === 'steel' ? t('Stahl', 'steel') : t('Kupfer', 'copper')}</Row>
+      <Row label={t('Maßnorm', 'Dimension standard')}>{PIPE_STANDARD[material]}</Row>
+      <Row label={t('Außendurchmesser × Wand', 'Outside diameter × wall')}>{fmt(lang, size.od)} × {fmt(lang, size.wall)} mm</Row>
+      <Row label={t('Innendurchmesser', 'Inside diameter')}>{fmt(lang, size.id)} mm</Row>
+      <Row label={t('Rauheit', 'Roughness')}>{fmt(lang, ROUGHNESS[material], 4)} mm</Row>
+      <Row label={t('Dämmdicke', 'Insulation thickness')}>{project.design.rules.insulationMm} mm</Row>
+      <Row label={t('Durchmesser mit Dämmung', 'Diameter with insulation')}>{fmt(lang, size.od + 2 * project.design.rules.insulationMm)} mm</Row>
+      <Row label={t('Wasserinhalt', 'Water content')}>{fmt(lang, facts.litres, 2)} l <Badge q="calculated" /></Row>
+      <Row label={t('Masse leer', 'Mass, empty')}>{fmt(lang, facts.kg)} kg <Badge q="calculated" /></Row>
+      <Row label={t('Masse gefüllt, ohne Dämmung', 'Mass, filled, without insulation')}>{fmt(lang, facts.kg + facts.water)} kg <Badge q="calculated" /></Row>
+    </Fold>
+    <Fold id="course" title={t('Verlauf', 'Course')} open>
+      <Row label={t('Seite', 'Side')}>{pipe.side === 's' ? t('Vorlauf', 'supply') : t('Rücklauf', 'return')}</Row>
+      <Row label={t('Von', 'From')}><button className="link" onClick={() => select(pipe.from.c)}>{nameOf(sol, pipe.from.c, lang)}</button></Row>
+      <Row label={t('Nach', 'To')}><button className="link" onClick={() => select(pipe.to.c)}>{nameOf(sol, pipe.to.c, lang)}</button></Row>
+      <Row label={t('Wasserdichte', 'Water density')}>{fmt(lang, density(s.t))} kg/m³</Row>
+    </Fold></div>
   );
 }
 
@@ -76,7 +129,6 @@ function CompProps({ id }: { id: string }) {
   const r = sol.hyd.comps.get(id);
   const o = project.design.overrides[id];
   const pump = sol.hyd.pumps.get(id);
-  const body = sol.geo.bodies.find((b) => b.comp === id);
   const set = (p: Parameters<typeof setOverride>[2]) => change(setOverride(project.design, id, p));
   const canResist = !['generator', 'consumer', 'separator', 'headerS', 'headerR', 'tee', 'pump', 'balancing'].includes(c.kind);
   const consumer = sol.hyd.consumers.get(id);
@@ -107,8 +159,8 @@ function CompProps({ id }: { id: string }) {
           <Row label={t('Überschuss', 'Excess')}>{fmt(lang, consumer.excess)} kPa</Row>
         </>}
         {c.kind === 'separator' && project.design.plant.decoupling === 'separator' && <Row label={t('Erforderlicher Durchmesser', 'Required diameter')}>{fmt(lang, sol.sizes.separatorD * 1000, 0)} mm <Badge q="estimate" /></Row>}
-        {body && <Row label={t('Abmessungen', 'Dimensions')}>{{ catalogue: t('aus Katalog', 'from catalogue'), standard: t('nach Norm', 'per standard'), placeholder: t('Platzhalter', 'placeholder') }[body.basis]}</Row>}
       </section>
+      <Operation id={id} />
       {canResist && <section>
         <h3>{t('Eigene Werte', 'Own values')}</h3>
         <div className="grid2">
@@ -124,6 +176,7 @@ function CompProps({ id }: { id: string }) {
         <div className="addrow">{(o.product.shape?.coarse || o.product.shape?.fine) && <button onClick={() => show(o.product!)}>{t('Produktansicht', 'Product view')}</button>}
         <button onClick={() => set({ product: undefined })}>{t('Zuordnung lösen', 'Unassign')}</button></div>
       </section>}
+      {o?.product && <ProductData product={o.product} />}
       {c.chainItem && <section>
         <Text label={t('Bezeichnung', 'Label')} value={o?.label ?? ''} onChange={(v) => set({ label: v || undefined })} />
         <Check label={t('Gegen Fließrichtung eingebaut', 'Installed against the flow')} checked={!!o?.reversed} onChange={(v) => set({ reversed: v || undefined })} />
@@ -131,6 +184,41 @@ function CompProps({ id }: { id: string }) {
       </section>}
       {c.circuit && <section><button className="link" onClick={() => select(`circuit:${c.circuit}`)}>{t('Heizkreis bearbeiten', 'Edit circuit')}</button></section>}
     </div>
+  );
+}
+
+/** Operating point and position of a component, taken from the pipe that reaches it and from the 3D geometry. */
+function Operation({ id }: { id: string }) {
+  const { sol, select, lang, t } = useApp();
+  const pipes = [...sol.net.pipes.values()].filter((p) => p.from.c === id || p.to.c === id);
+  const inlet = pipes.filter((p) => p.to.c === id);
+  const outlet = pipes.filter((p) => p.from.c === id);
+  const c = sol.net.components.get(id)!;
+  const bodies = sol.geo.bodies.filter((b) => b.comp === id);
+  const flow = (p: typeof pipes[number]) => sol.hyd.sections.get(p.id);
+  const single = inlet.length === 1 && outlet.length === 1 ? flow(inlet[0]!) : undefined;
+  const box = bodies.map((b) => (b.shape.type === 'box' ? [b.shape.min, b.shape.max] : [0, 1].map((k) => { const s = b.shape as { a: Vec3; b: Vec3; r: number }; return [0, 1, 2].map((i) => { const way = s.b[i]! - s.a[i]!; const across = Math.abs(way) > 1e-6 ? 0 : s.r; return k ? Math.max(s.a[i]!, s.b[i]!) + across : Math.min(s.a[i]!, s.b[i]!) - across; }); })));
+  const min = [0, 1, 2].map((i) => Math.min(...box.map((b) => b[0]![i]!)));
+  const max = [0, 1, 2].map((i) => Math.max(...box.map((b) => b[1]![i]!)));
+  const pipeRow = (p: typeof pipes[number], label: string) => { const s = flow(p); return s && <Row key={p.id + label} label={label}><button className="link" onClick={() => select(p.id)}>DN {s.dn}, {p.side === 's' ? t('Vorlauf', 'supply') : t('Rücklauf', 'return')}</button><br />{fmt(lang, s.t)} °C, {fmt(lang, s.mass, 0)} kg/h</Row>; };
+  return (
+    <>
+      <Fold id="operation" title={t('Betrieb', 'Operation')} open>
+        {c.circuit && <Row label={t('Heizkreis', 'Circuit')}>{nameOf(sol, `circuit:${c.circuit}`, lang)}</Row>}
+        {single && <>
+          <Row label={t('Massenstrom', 'Mass flow')}>{fmt(lang, single.mass, 0)} kg/h</Row>
+          <Row label={t('Temperatur', 'Temperature')}>{fmt(lang, single.t)} °C</Row>
+          <Row label={t('Geschwindigkeit im Rohr', 'Velocity in the pipe')}>{fmt(lang, single.v, 2)} m/s</Row>
+        </>}
+        {inlet.map((p) => pipeRow(p, t('Eintritt', 'Inlet')))}{outlet.map((p) => pipeRow(p, t('Austritt', 'Outlet')))}
+      </Fold>
+      {bodies.length > 0 && <Fold id="place" title={t('Lage und Maße', 'Position and size')} open>
+        <Row label={t('Maße im Modell, x × y × z', 'Size in the model, x × y × z')}>{min.map((v, i) => fmt(lang, (max[i]! - v) * 1000, 0)).join(' × ')} mm</Row>
+        <Row label={t('Herkunft der Maße', 'Source of the size')}>{{ catalogue: t('aus Katalog', 'from catalogue'), standard: t('nach Norm', 'per standard'), placeholder: t('Platzhalter', 'placeholder') }[bodies[0]!.basis]}</Row>
+        <Row label={t('Mitte x / y', 'Centre x / y')}>{fmt(lang, (min[0]! + max[0]!) / 2, 2)} / {fmt(lang, (min[1]! + max[1]!) / 2, 2)} m</Row>
+        <Row label={t('Unterkante / Oberkante', 'Underside / top')}>{fmt(lang, min[2]!, 2)} / {fmt(lang, max[2]!, 2)} m</Row>
+      </Fold>}
+    </>
   );
 }
 
@@ -142,6 +230,7 @@ function ProductRows({ product: p }: { product: ProductSnapshot }) {
       <Row label={t('Hersteller', 'Manufacturer')}>{p.manufacturer}</Row>
       <Row label={t('Bezeichnung', 'Name')}>{p.name}</Row>
       {p.articleNo && <Row label={t('Artikelnummer', 'Article number')}>{p.articleNo}</Row>}
+      {p.ean && <Row label="EAN / GTIN">{p.ean}</Row>}
       {(Object.keys(p.props) as PropKey[]).map((x) => <Row key={x} label={PROP[x][k]}>{fmt(lang, p.props[x]!.value, Number.isInteger(p.props[x]!.value) ? 0 : 2)} {PROP[x][2]}</Row>)}
       <Row label="Status">{p.source.status || '–'} <i className={`dot qa-${p.source.qa.toLowerCase()}`} title={`QA ${p.source.qa}`} /></Row>
       <p className="muted src">{p.source.database}, {t('Produkt', 'product')} {p.source.productId}<br />{t('Blatt', 'Part')} {p.part}, {p.source.file}<br />{t('Datenstand', 'Data date')} {p.source.dataDate}</p>
@@ -184,6 +273,7 @@ function FreeProps({ id }: { id: string }) {
         <div className="addrow">{(x.product.shape?.coarse || x.product.shape?.fine) && <button onClick={() => show(x.product)}>{t('Produktansicht', 'Product view')}</button>}
           <button className="danger" onClick={() => { change(removeFree(project.design, id)); select(null); }}>{t('Entfernen', 'Remove')}</button></div>
       </section>
+      <ProductData product={x.product} />
     </div>
   );
 }
