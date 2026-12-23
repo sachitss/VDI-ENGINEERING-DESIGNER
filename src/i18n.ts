@@ -29,6 +29,7 @@ export function nameOf(s: Solution, id: string, lang: Lang): string {
   const L = (p: Pair) => p[lang === 'de' ? 0 : 1];
   if (id.startsWith('beam:')) return lang === 'de' ? 'Unterzug' : 'Beam';
   const circuit = (cid: string | null) => (cid === null ? (lang === 'de' ? 'Erzeugerkreis' : 'Generator circuit') : s.design.circuits.find((c) => c.id === cid)?.name ?? '');
+  if (id.startsWith('circuit:')) return circuit(id.slice(8));
   const p = s.net.pipes.get(id);
   if (p) {
     const role = p.role === 'bypass' ? (lang === 'de' ? 'Beimischleitung' : 'Bypass') : p.side === 's' ? (lang === 'de' ? 'Vorlauf' : 'Supply') : (lang === 'de' ? 'Rücklauf' : 'Return');

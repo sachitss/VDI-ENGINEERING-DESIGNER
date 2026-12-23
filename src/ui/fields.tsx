@@ -29,7 +29,7 @@ export function Num({ label, unit, value, min = 0, max = 1e6, nullable, onChange
   return (
     <div className="field">
       <label htmlFor={id}>{label}</label>
-      <span className={`inp${bad ? ' bad' : ''}`}><input id={id} inputMode="decimal" value={text} placeholder={placeholder} aria-invalid={bad} onChange={(e) => setText(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === 'Enter' && commit()} />{unit && <em>{unit}</em>}</span>
+      <span className={`inp${bad ? ' bad' : ''}`}><input id={id} data-clean={text === show(value)} inputMode="decimal" value={text} placeholder={placeholder} aria-invalid={bad} onChange={(e) => setText(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === 'Enter' && commit()} />{unit && <em>{unit}</em>}</span>
       {bad && <small className="err">{min} – {max}</small>}
     </div>
   );
@@ -40,7 +40,7 @@ export function Text({ label, value, onChange }: { label: string; value: string;
   const [text, setText] = useState(value);
   useEffect(() => setText(value), [value]);
   const commit = () => text !== value && onChange(text);
-  return <div className="field"><label htmlFor={id}>{label}</label><span className="inp"><input id={id} value={text} onChange={(e) => setText(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === 'Enter' && commit()} /></span></div>;
+  return <div className="field"><label htmlFor={id}>{label}</label><span className="inp"><input id={id} data-clean={text === value} value={text} onChange={(e) => setText(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === 'Enter' && commit()} /></span></div>;
 }
 
 export function Pick<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: readonly (readonly [T, string])[]; onChange: (v: T) => void }) {

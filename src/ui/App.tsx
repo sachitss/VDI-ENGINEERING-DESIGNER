@@ -404,6 +404,8 @@ export function App() {
     if (mod && e.key === 'F1') { e.preventDefault(); setFolded(!folded); return; }
     if (mod && (k === 's' || k === 'o')) { e.preventDefault(); run(k === 's' ? c.save : c.open); return; }
     if (e.key === 'Escape') { arm(null); setVis({ measure: false }); setHelp(null); setToolState(null); setFormState(null); }
+    // A field without unsaved typing leaves undo to the design; the browser would only change the text of some field.
+    if (mod && (k === 'z' || k === 'y') && !shown && !help && !saving && insert === null && (e.target as HTMLElement).closest('input[data-clean=true],select')) { e.preventDefault(); run(k === 'y' || e.shiftKey ? c.redo : c.undo); return; }
     if (e.altKey || (e.target as HTMLElement).closest('input:not([type=checkbox]):not([type=range]),select,textarea')) return;
     if (!mod && (k === 'g' || k === 'd')) { run(k === 'g' ? c.coarse : c.fine); return; }
     if (shown || help || saving || insert !== null) return;
@@ -422,7 +424,8 @@ export function App() {
       return;
     }
     const hit = [c.fit, c.zoom, c.measure, c.insert, ...cameras].find((x) => x.key?.toLowerCase() === k);
-    if (hit) run(hit);
+    // The key must not reach the search field of a window that opens.
+    if (hit) { e.preventDefault(); run(hit); }
   };
   const keyRef = useRef(onKey);
   keyRef.current = onKey;
