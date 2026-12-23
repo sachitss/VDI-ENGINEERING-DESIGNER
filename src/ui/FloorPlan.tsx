@@ -132,11 +132,17 @@ export function FloorPlan({ fit }: { fit: number }) {
   };
   const movable = (id: string) => id === 'shaft' || id === 'outdoor' || (id === 'gen' && !!b.outdoor) || id.startsWith('manifold:') || b.items.some((i) => i.id === id) || st.openings.some((o) => o.id === id) || sol.geo.spots.has(id) || design.circuits.some((c) => c.type !== 'floor' && c.consumers.some((u) => `${c.id}.${u.id}` === id));
 
+  /** The object under the pointer. A radiator below a window or a part in a doorway wins over the opening. */
+  const under = (e: React.MouseEvent) => {
+    const el = (e.target as Element).closest<SVGElement>('[data-id],[data-edge]');
+    if (!el?.classList.contains('grip')) return el;
+    return document.elementsFromPoint(e.clientX, e.clientY).map((x) => x.closest<SVGElement>('[data-id]')).find((x) => ['HEATER', 'EQUIPMENT', 'DEVICE'].includes(x?.dataset.layer ?? '')) ?? el;
+  };
   const down = (e: React.PointerEvent) => {
     if (e.button === 1) { act.current = { mode: 'pan', from: toPlan(e), px: [e.clientX, e.clientY], moved: false }; e.currentTarget.setPointerCapture(e.pointerId); return; }
     if (e.button) return;
     const p = toPlan(e);
-    const el = (e.target as Element).closest<SVGElement>('[data-id],[data-edge]');
+    const el = under(e);
     const id = el?.dataset.id;
     const side = el?.dataset.edge;
     act.current = side !== undefined ? { mode: 'edge', side: Number(side) as 0 | 1 | 2 | 3, from: p, px: [e.clientX, e.clientY], moved: false }
@@ -192,7 +198,7 @@ export function FloorPlan({ fit }: { fit: number }) {
   return (
     <div className="canvas-wrap">
       <svg ref={svg} className={`schematic floorplan${draw ? ' placing' : ''}`} viewBox={`${v.x} ${v.y} ${v.w} ${v.h}`} role="img" aria-label={`${t('Grundriss', 'Floor plan')} ${st.name}`}
-        onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerLeave={() => setMouse(null)} onContextMenu={(e) => { e.preventDefault(); if (draw) setDraw(null); else menuAt(e.clientX, e.clientY, (e.target as Element).closest<SVGElement>('[data-id]')?.dataset.id ?? null); }}>
+        onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerLeave={() => setMouse(null)} onContextMenu={(e) => { e.preventDefault(); if (draw) setDraw(null); else menuAt(e.clientX, e.clientY, under(e)?.dataset.id ?? null); }}>
         <rect x={-b.outerWall} y={-b.outerWall} width={b.length + 2 * b.outerWall} height={b.width + 2 * b.outerWall} className={st.rooms.length ? 'site' : 'site empty-site'} />
         {(draw === 'room' || !st.rooms.length) && <g className="metres">{Array.from({ length: Math.floor(b.length) + 1 }, (_, i) => <line key={`x${i}`} x1={i} x2={i} y1={0} y2={b.width} />)}{Array.from({ length: Math.floor(b.width) + 1 }, (_, i) => <line key={`y${i}`} y1={i} y2={i} x1={0} x2={b.length} />)}</g>}
         {plan.shapes.map((x, i) => (

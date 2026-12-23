@@ -534,7 +534,7 @@ export function View3D({ preset, fit, focus }: { preset: Camera; fit: number; fo
         stop();
       }
     };
-    const cancel = (e: KeyboardEvent) => { if (e.key === 'Escape' && (drag || frame)) { handled = true; stop(); } };
+    const cancel = (e: KeyboardEvent) => { if (e.key === 'Escape' && (drag || frame)) { handled = true; e.preventDefault(); stop(); } };
     el.addEventListener('pointerdown', press, true);
     canvas.addEventListener('pointermove', pull);
     canvas.addEventListener('pointerup', release);
@@ -547,7 +547,7 @@ export function View3D({ preset, fit, focus }: { preset: Camera; fit: number; fo
     const lift = (e: PointerEvent) => { if (e.button !== 2 || !right) return; const still = Math.hypot(e.clientX - right[0], e.clientY - right[1]) < 5; right = null; if (still) ask(e); };
     canvas.addEventListener('pointerup', lift);
     canvas.addEventListener('contextmenu', (e) => { e.preventDefault(); if (e.button !== 2 && !right) ask(e); });
-    addEventListener('keydown', cancel);
+    addEventListener('keydown', cancel, true);
     /** Place under the pointer: on the wall it points at, or on the level where the product will stand. Null outside the room. */
     const spotAt = (e: MouseEvent, p: Extract<Placing, { mode: 'room' }>): Pick<FreeProduct, 'x' | 'y' | 'z' | 'turns'> | null => {
       aim(e);
@@ -707,7 +707,7 @@ export function View3D({ preset, fit, focus }: { preset: Camera; fit: number; fo
       if (id && (design.free?.some((x) => x.id === id) || groupsOf(design, id).length)) now.pick(clickSelects(design, id, now.picked));
       else now.select(id ?? null);
     });
-    return () => { el.removeEventListener('pointerdown', press, true); removeEventListener('keydown', cancel); wipe(); ro.disconnect(); cancelAnimationFrame(queued); controls.dispose(); renderer.dispose(); renderer.domElement.remove(); api.current = null; };
+    return () => { el.removeEventListener('pointerdown', press, true); removeEventListener('keydown', cancel, true); wipe(); ro.disconnect(); cancelAnimationFrame(queued); controls.dispose(); renderer.dispose(); renderer.domElement.remove(); api.current = null; };
   }, []);
 
   useEffect(() => {

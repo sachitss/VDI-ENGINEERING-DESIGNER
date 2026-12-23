@@ -24,7 +24,7 @@ export function SchematicView({ fit }: { fit: number }) {
   const selected = picked.length === 1 ? picked[0]! : null;
   const [rubber, setRubber] = useState<{ x: number; y: number; w: number; h: number; touch: boolean } | null>(null);
   const frame = useRef<{ x: number; y: number } | null>(null);
-  useEffect(() => { const h = (e: KeyboardEvent) => { if (e.key === 'Escape') { frame.current = null; setRubber(null); } }; addEventListener('keydown', h); return () => removeEventListener('keydown', h); }, []);
+  useEffect(() => { const h = (e: KeyboardEvent) => { if (e.key === 'Escape') { if (frame.current) e.preventDefault(); frame.current = null; setRubber(null); } }; addEventListener('keydown', h, true); return () => removeEventListener('keydown', h, true); }, []);
   /** Selects what the window encloses, or with a window drawn to the left also what it touches. */
   const release = (e: React.PointerEvent) => {
     const f = frame.current;

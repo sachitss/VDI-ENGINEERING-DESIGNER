@@ -327,7 +327,7 @@ export function App() {
   const to3d = () => setView((v) => (v === 'schematic' || v === 'floor' ? 'persp' : v));
   const detail = (d: Vis['detail']) => { setVis({ detail: d }); if (!shown) to3d(); };
   const cam = (id: Camera, icon: string, label: string, key?: string, big?: boolean): Command => ({ icon, label, key, big, on: view === id, run: () => { setView(id); setFit((n) => n + 1); } });
-  const flag = (k: 'transparent' | 'colours' | 'ports' | 'insulation' | 'structure' | 'grid' | 'gridBack' | 'gridLeft' | 'envelopes' | 'spaces' | 'orbit' | 'spin' | 'byMaterial', icon: string, label: string): Command => ({ icon, label, on: vis[k], run: () => { setVis({ [k]: !vis[k] }); to3d(); } });
+  const flag = (k: 'transparent' | 'colours' | 'ports' | 'insulation' | 'structure' | 'grid' | 'gridBack' | 'gridLeft' | 'envelopes' | 'spaces' | 'orbit' | 'spin' | 'byMaterial', icon: string, label: string): Command => ({ icon, label, on: vis[k], run: () => { setVis({ [k]: !vis[k] }); if (k !== 'spaces' || view !== 'floor') to3d(); } });
   const shade = (k: Vis['shade'], icon: string, label: string): Command => ({ icon, label, on: vis.shade === k, run: () => { setVis({ shade: k }); to3d(); } });
   const panel = (k: keyof typeof panels, icon: string, label: string): Command => ({ icon, label, on: panels[k], run: () => setPanels({ ...panels, [k]: !panels[k] }) });
   const exporter = (id: string, big?: boolean): Command => { const [label, , run] = exporters.find((x) => x[1] === id)!; return { icon: 'export', label, run, big }; };
@@ -613,7 +613,12 @@ export function App() {
     const k = e.key.toLowerCase();
     if (mod && e.key === 'F1') { e.preventDefault(); setFolded(!folded); return; }
     if (mod && (k === 's' || k === 'o')) { e.preventDefault(); run(k === 's' ? c.save : c.open); return; }
-    if (e.key === 'Escape') { arm(null); setDrawState(null); setVis({ measure: false }); setHelp(null); setToolState(null); setFormState(null); }
+    if (e.key === 'Escape') {
+      // The first Escape ends a tool, a dialog or a drag, the next one clears the selection.
+      const busy = armed || placing || draw || tool || form || help || menu || vis.measure || e.defaultPrevented || (e.target as Element).closest?.('input, select, textarea') || document.querySelector('.modal');
+      if (!busy && picked.length) pick([]);
+      arm(null); setDrawState(null); setVis({ measure: false }); setHelp(null); setToolState(null); setFormState(null);
+    }
     // A field without unsaved typing leaves undo to the design; the browser would only change the text of some field.
     if (mod && (k === 'z' || k === 'y') && !shown && !help && !saving && !catalogue && insert === null && (e.target as HTMLElement).closest('input[data-clean=true],select')) { e.preventDefault(); run(k === 'y' || e.shiftKey ? c.redo : c.undo); return; }
     if (e.altKey || (e.target as HTMLElement).closest('input:not([type=checkbox]):not([type=range]),select,textarea')) return;
