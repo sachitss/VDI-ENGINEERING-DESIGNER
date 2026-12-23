@@ -28,6 +28,7 @@ Products come from the **VDI DMS Kit** (MS Access). The kit imports, stores and 
 8. **Export**: report, IFC4, DXF, SVG, CSV, project file.
 9. **Level of detail**: ribbon, group VDI 3805. *Coarse* (Grob, key G) draws record 970.02 of the manufacturer, *Fine* (Fein, key D) record 970.03, *Symbol* simplified bodies. If a manufacturer supplies only one level, that one is shown and counted above the 3D view. Products assigned before version 0.2 carry no geometry; assign them again.
 10. **Colour theme**: light, dark or like the system, in the ribbon under View and Settings. Reports and drawings stay light.
+11. **Auto save and backup** (ribbon Home, or the save state in the title bar): every change is stored in the browser. When something has changed, a copy is made every 10 minutes (adjustable); 20 copies per project and one per day for 14 days are kept, copies made by hand until you delete them. In Edge and Chrome copies can also go to a folder. All projects can be moved to another computer in one archive file.
 
 Radiators (part 6) are mostly described by formulas; they are inserted as a box from the stated height, depth and the length you choose.
 

@@ -14,6 +14,8 @@ import { exportIfc } from '../io/ifc';
 import { csv, reportHtml, tables } from '../io/report';
 import { schematicSvg } from '../io/schematicSvg';
 import { db } from '../store/db';
+import { backups, folders } from '../store/backup';
+import { BackupDialog, INTERVALS } from './BackupDialog';
 import { GROUPS, PARTS } from '../products/registry';
 import { openKit } from '../products/open';
 import { KitError, type KitErrorCode, type ProductDb } from '../products/types';
@@ -55,6 +57,15 @@ export function App() {
   const pickChoice = useCallback((c: Partial<Choice>) => setChoice((old) => choose(products?.products ?? [], old, c)), [products]);
   const [toast, setToast] = useState<{ text: string; bad: boolean } | null>(null);
   const [stored, setStored] = useState<'yes' | 'no' | 'pending'>('pending');
+  const [savedAt, setSavedAt] = useState<Date | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [folderOk, setFolderOk] = useState(true);
+  const [every, setEveryState] = useState(() => { try { const v = localStorage.getItem('ved-backup-min'); return v !== null && INTERVALS.includes(Number(v)) ? Number(v) : 10; } catch { return 10; } });
+  const setEvery = (m: number) => { setEveryState(m); try { localStorage.setItem('ved-backup-min', String(m)); } catch { /* storage is blocked */ } };
+  const current = useRef(project);
+  current.current = project;
+  /** Last state that was backed up, and when. */
+  const lastBackup = useRef({ project, at: Date.now() });
   const [vis, setVisState] = useState<Vis>(VIS);
   const setVis = useCallback((p: Partial<Vis>) => setVisState((v) => ({ ...v, ...p })), []);
   const [fit, setFit] = useState(0);
@@ -87,17 +98,54 @@ export function App() {
       try {
         const ps = await db.projects();
         const last = localStorage.getItem('ved-project');
-        const p = ps.find((x) => x.id === last) ?? ps[0];
-        if (p?.schema === 1) setProjectState(p);
+        // Left behind when the window was closed before the last change was stored.
+        const rest = localStorage.getItem('ved-pending');
+        localStorage.removeItem('ved-pending');
+        const p = rest ? JSON.parse(rest) as Project : ps.find((x) => x.id === last) ?? ps[0];
+        if (p?.schema === 1) { setProjectState(p); lastBackup.current = { project: p, at: Date.now() }; void backups.take(p, 'auto').catch(() => undefined); }
         setStored('yes');
+        // Asks the browser not to clear the projects when space runs low.
+        void navigator.storage?.persist?.().catch(() => false);
       } catch { setStored('no'); }
     })();
   }, []);
   useEffect(() => {
     if (stored !== 'yes') return;
-    const h = setTimeout(() => { db.saveProject(project).then(() => localStorage.setItem('ved-project', project.id)).catch(() => setStored('no')); }, 400);
-    return () => clearTimeout(h);
+    let waiting = true;
+    const save = () => {
+      db.saveProject(project).then(() => { waiting = false; localStorage.setItem('ved-project', project.id); setSavedAt((x) => (current.current === project ? new Date() : x)); }).catch(() => setStored('no'));
+    };
+    setSavedAt(null);
+    const h = setTimeout(save, 400);
+    // The database is too slow for a window that is closing, so the last change is kept aside until the next start.
+    const keep = () => { if (waiting) try { localStorage.setItem('ved-pending', JSON.stringify(project)); } catch { /* larger than this storage; the state before the last change is safe */ } };
+    addEventListener('pagehide', keep);
+    return () => { clearTimeout(h); removeEventListener('pagehide', keep); };
   }, [project, stored]);
+
+  // Where nothing can be stored, the browser asks before unsaved work is closed.
+  useEffect(() => {
+    if (stored !== 'no' || !undo.length) return;
+    const h = (e: BeforeUnloadEvent) => e.preventDefault();
+    addEventListener('beforeunload', h);
+    return () => removeEventListener('beforeunload', h);
+  }, [stored, undo.length]);
+  const backUp = useCallback(async (reason: 'auto' | 'manual' | 'before') => {
+    const p = current.current;
+    const { folder } = await backups.take(p, reason);
+    lastBackup.current = { project: p, at: Date.now() };
+    setFolderOk(folder !== false);
+  }, []);
+  useEffect(() => {
+    if (stored !== 'yes') return;
+    void folders.state().then((f) => setFolderOk(!f || f.ready)).catch(() => undefined);
+    if (!every) return;
+    const h = setInterval(() => {
+      const { project: p, at } = lastBackup.current;
+      if (current.current !== p && Date.now() - at >= every * 60_000) void backUp('auto').catch(() => setFolderOk(false));
+    }, 15_000);
+    return () => clearInterval(h);
+  }, [stored, every, backUp]);
 
   const change = useCallback((d: Design | null) => {
     if (!d) return;
@@ -136,10 +184,11 @@ export function App() {
     wanted.current = null;
   };
 
-  const download = (name: string, content: string, type: string) => {
+  const download = (name: string, content: string, type: string) => save(`${project.name.replace(/[^\p{L}\p{N}_-]+/gu, '_')}${name}`, content, type);
+  const save = (name: string, content: string, type = 'application/json') => {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([content], { type }));
-    a.download = `${project.name.replace(/[^\p{L}\p{N}_-]+/gu, '_')}${name}`;
+    a.download = name;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
   };
@@ -157,6 +206,7 @@ export function App() {
       const p = JSON.parse(await f.text()) as Project;
       if (p.schema !== 1 || !p.design?.circuits?.length || !p.design.plant || !p.design.room) throw new Error();
       solve(p.design);
+      if (stored === 'yes') await backUp('before').catch(() => undefined);
       load(p);
     } catch { setToast({ text: t('Diese Datei ist kein lesbares Projekt.', 'This file is not a readable project.'), bad: true }); }
   };
@@ -262,7 +312,9 @@ export function App() {
   ] };
   const ribbon: RibbonTab[] = [
     { id: 'start', label: t('Start', 'Home'), groups: [
-      { label: t('Datei', 'File'), items: [c.new, c.open, c.save] }, { label: t('Bearbeiten', 'Edit'), items: [c.undo, c.redo, c.del] }, levels,
+      { label: t('Datei', 'File'), items: [c.new, c.open, c.save,
+        { icon: 'backup', label: t('Jetzt sichern', 'Back up now'), off: stored !== 'yes' && t('Hier kann nichts gespeichert werden', 'Nothing can be stored here'), run: () => { backUp('manual').then(() => setToast({ text: t('Sicherung angelegt.', 'Backup made.'), bad: false })).catch(() => setToast({ text: t('Die Sicherung hat nicht geklappt. Der Speicher ist voll oder gesperrt.', 'The backup failed. The storage is full or blocked.'), bad: true })); } },
+        { icon: 'data', label: t('Sicherungen, Projekte', 'Backups, projects'), run: () => setSaving(true) }] }, { label: t('Bearbeiten', 'Edit'), items: [c.undo, c.redo, c.del] }, levels,
       { label: t('Ansicht', 'View'), items: [c.schema, c.fit, ...cameras] }, { label: t('Darstellung', 'Display'), items: shades },
     ] },
     { id: 'insert', label: t('Einfügen', 'Insert'), groups: [
@@ -305,7 +357,7 @@ export function App() {
     if (e.key === 'Escape') { arm(null); setVis({ measure: false }); setHelp(null); setToolState(null); setFormState(null); }
     if (e.altKey || (e.target as HTMLElement).closest('input:not([type=checkbox]):not([type=range]),select,textarea')) return;
     if (!mod && (k === 'g' || k === 'd')) { run(k === 'g' ? c.coarse : c.fine); return; }
-    if (shown || help || insert !== null) return;
+    if (shown || help || saving || insert !== null) return;
     if (!mod && k === 'r' && placing?.mode === 'room') { setPlacing({ ...placing, turns: ((placing.turns + 1) % 4) as 0 | 1 | 2 | 3 }); return; }
     if (mod) { if (k === 'z' || k === 'y') { e.preventDefault(); run(k === 'y' || e.shiftKey ? c.redo : c.undo); } return; }
     if (e.key === 'Delete') run(c.del);
@@ -326,6 +378,7 @@ export function App() {
   const keyRef = useRef(onKey);
   keyRef.current = onKey;
   useEffect(() => { const h = (e: KeyboardEvent) => keyRef.current(e); addEventListener('keydown', h); return () => removeEventListener('keydown', h); }, []);
+  const closeSaving = useCallback(() => { setSaving(false); void folders.state().then((f) => setFolderOk(!f || f.ready)).catch(() => undefined); }, []);
   const closeInsert = useCallback(() => setInsert(null), []);
   const closeProduct = useCallback(() => show(null), []);
   const shortcuts = [c.open, c.save, c.undo, c.redo, c.del, c.insert, c.coarse, c.fine, c.fit, ...cameras, c.measure].filter((x) => x.key);
@@ -337,7 +390,7 @@ export function App() {
           <strong className="brand">VDI Engineering Designer</strong>
           <input className="pname" aria-label={t('Projektname', 'Project name')} value={project.name} onChange={(e) => setProjectState({ ...project, name: e.target.value })} />
           <span className="spacer" />
-          {stored === 'no' && <span className="muted">{t('Wird hier nicht gespeichert; Projektdatei exportieren', 'Not saved here; export the project file')}</span>}
+          <button className={`saved${stored === 'no' || !folderOk ? ' bad' : ''}`} onClick={() => setSaving(true)} title={t('Sicherungen und Projekte öffnen', 'Open backups and projects')}>{stored === 'no' ? t('Wird hier nicht gespeichert', 'Not saved here') : !folderOk ? t('Gespeichert, aber Sicherungsordner nicht erreichbar', 'Saved, but backup folder not available') : savedAt ? `✓ ${t('Gespeichert', 'Saved')} ${savedAt.toLocaleTimeString(lang === 'de' ? 'de-DE' : 'en-GB', { hour: '2-digit', minute: '2-digit' })}` : t('Speichert …', 'Saving …')}</button>
         </header>
         <Ribbon tabs={ribbon} quick={[c.open, c.save, c.undo, c.redo]} collapsed={folded} setCollapsed={setFolded} />
         {panels.left && <LeftPanel onOpen={() => file.current!.click()} tab={leftTab} setTab={setLeftTab} />}
@@ -353,6 +406,7 @@ export function App() {
         {panels.right && <Properties>{!panels.bottom && <Powered />}</Properties>}
         {panels.bottom && <div className="foot"><BottomPanel /><Powered /></div>}
         {insert !== null && products && <InsertDialog part={insert} setPart={setInsert} onClose={closeInsert} />}
+        {saving && <BackupDialog stored={stored === 'yes'} every={every} setEvery={setEvery} backUp={backUp} load={load} download={save} onClose={closeSaving} />}
         {shown && <ProductView product={shown} onClose={closeProduct} />}
         {help && <div className="modal" onMouseDown={(e) => { if (e.target === e.currentTarget) setHelp(null); }}><div className="dialog small" role="dialog" aria-modal aria-label={help === 'keys' ? t('Tastenkürzel', 'Shortcuts') : t('Über', 'About')}>
           <header><h2>{help === 'keys' ? t('Tastenkürzel', 'Shortcuts') : 'VDI Engineering Designer'}</h2><button autoFocus onClick={() => setHelp(null)}>{t('Schließen', 'Close')}</button></header>

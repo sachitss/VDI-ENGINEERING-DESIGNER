@@ -22,5 +22,6 @@ async function run<T>(mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBReq
 
 export const db = {
   projects: () => run<Project[]>('readonly', (s) => s.getAll()),
+  removeProject: (id: string) => run('readwrite', (s) => s.delete(id)),
   saveProject: (p: Project) => run('readwrite', (s) => s.put(p)),
 };
