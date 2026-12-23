@@ -1,6 +1,6 @@
 import type { Issue } from './core/checks';
 import type { Solution } from './core/engine';
-import type { ConsumerType, Kind, Quality } from './core/model';
+import { fullName, type ConsumerType, type Kind, type Quality } from './core/model';
 
 export type Lang = 'de' | 'en';
 type Pair = readonly [de: string, en: string];
@@ -34,6 +34,8 @@ export function nameOf(s: Solution, id: string, lang: Lang): string {
     const role = p.role === 'bypass' ? (lang === 'de' ? 'Beimischleitung' : 'Bypass') : p.side === 's' ? (lang === 'de' ? 'Vorlauf' : 'Supply') : (lang === 'de' ? 'Rücklauf' : 'Return');
     return `${circuit(p.circuit)}, ${role} DN ${s.sizes.pipes.get(id)!.size.dn}`;
   }
+  const free = s.design.free?.find((x) => x.id === id);
+  if (free) return fullName(free.product);
   const c = s.net.components.get(id);
   if (!c) return id;
   const own = s.design.overrides[id]?.label;
@@ -83,6 +85,8 @@ export const ISSUES: Record<string, Msg> = {
   tooHigh: (a) => ({ title: [`Installation braucht ${n(a.need)} m Höhe, Raum hat ${n(a.have)} m`, `Installation needs ${n(a.need)} m of height, room has ${n(a.have)} m`], fix: ['Weniger Bauteile übereinander setzen oder höheren Raum wählen.', 'Stack fewer components or use a higher room.'] }),
   tooLong: (a) => ({ title: [`Installation braucht ${n(a.need)} m Länge, Raum hat ${n(a.have)} m`, `Installation needs ${n(a.need)} m of length, room has ${n(a.have)} m`], fix: ['Raum vergrößern oder Heizkreise aufteilen.', 'Enlarge the room or split the circuits.'] }),
   noAccess: (a) => ({ title: [`Mit 0,8 m Bediengang sind ${n(a.need)} m Raumtiefe nötig, vorhanden ${n(a.have)} m`, `A 0.8 m service aisle needs ${n(a.need)} m of room depth, available ${n(a.have)} m`], fix: ['Raumtiefe oder Aufstellung ändern.', 'Change the room depth or the layout.'] }),
+  outsideRoom: () => ({ title: ['Produkt ragt aus dem Raum', 'Product reaches outside the room'], fix: ['Lage, Höhe oder Raummaße ändern.', 'Change its position or height, or the room size.'] }),
+  freeProducts: (a) => ({ title: [`${n(a.n)} frei aufgestellte Produkte sind nicht angeschlossen`, `${n(a.n)} free-standing products are not connected`], fix: ['Sie stehen in Zeichnung, Stückliste und Kollisionsprüfung, aber nicht in Hydraulik und Leistung.', 'They are in the drawing, bill of materials and clash check, but not in hydraulics or output.'] }),
   placeholders: (a) => ({ title: [`${n(a.n)} Bauteile haben nur Platzhaltermaße`, `${n(a.n)} components have placeholder dimensions only`], fix: ['Herstellerprodukte zuordnen, bevor die Kollisionsprüfung verbindlich wird.', 'Assign manufacturer products before relying on the clash check.'] }),
 };
 

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import type { ProductShape, ShapeLevel, Solid } from '../core/model';
+import type { FreeProduct, ProductShape, ProductSnapshot, ShapeLevel, Solid } from '../core/model';
 
 export type Detail = 'envelope' | 'coarse' | 'fine';
 
@@ -125,6 +125,18 @@ export function levelGeometry(level: ShapeLevel): Map<number, THREE.BufferGeomet
   for (const [rgb, l] of groups) { const m = mergeGeometries(l); if (m) out.set(rgb, m); }
   cache.set(level, out);
   return out;
+}
+
+/** Room a product takes up: the manufacturer's envelope or the drawn blocks if the shape is complete, else stated dimensions, else a marked placeholder of 200 mm. */
+export function placementBox({ shape, props: { length: l, width: w, height: h } }: ProductSnapshot): Pick<FreeProduct, 'box' | 'basis'> {
+  const drawn = pickLevel(shape, 'coarse');
+  if (l && w && h && (!drawn || drawn.level.formulas)) return { box: { min: [-l.value / 2, -w.value, 0], max: [l.value / 2, 0, h.value] }, basis: 'dimensions' };
+  if (shape?.box) return { box: shape.box, basis: 'catalogue' };
+  const b = new THREE.Box3();
+  if (drawn) for (const g of levelGeometry(drawn.level).values()) { g.computeBoundingBox(); b.union(g.boundingBox!); }
+  const size = b.getSize(new THREE.Vector3());
+  if (!b.isEmpty() && Math.min(size.x, size.y, size.z) > 1) return { box: { min: b.min.toArray(), max: b.max.toArray() }, basis: 'catalogue' };
+  return { box: { min: [-100, -100, 0], max: [100, 100, 200] }, basis: 'placeholder' };
 }
 
 const edgeCache = new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry>();

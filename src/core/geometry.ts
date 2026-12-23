@@ -1,4 +1,4 @@
-import type { Component, Design, Network, Pipe } from './model';
+import type { Component, Design, FreeProduct, Network, Pipe } from './model';
 import { indexPipes } from './network';
 import { faceToFace, flangeOd } from './pipes';
 import type { Sizes } from './sizing';
@@ -21,6 +21,8 @@ export interface Body {
 
 export interface Geometry {
   bodies: Body[];
+  /** Envelopes of the free-standing products. */
+  free: Body[];
   ports: Map<string, Vec3>;
   routes: Map<string, Vec3[]>;
   /** Modelled length (m) and number of 90° elbows per pipe. */
@@ -52,6 +54,13 @@ function inlineRadius(c: Component, dn: number, design: Design): number {
   if (w) return mm(w.value) / 2;
   if (c.kind === 'sensor' || c.kind === 'tee' || c.kind === 'bypassTee' || c.kind === 'safety' || c.kind === 'expansion') return mm(flangeOd(dn)) / 3;
   return (mm(flangeOd(dn)) / 2) * (c.kind === 'pump' ? 1.2 : 1);
+}
+
+/** Envelope of a free-standing product in the room. */
+export function freeBox(p: Omit<FreeProduct, 'id' | 'product'>): Extract<Shape, { type: 'box' }> {
+  const [l, w, h] = [0, 1, 2].map((k) => mm(p.box.max[k]! - p.box.min[k]!)) as Vec3;
+  const [dx, dy] = p.turns % 2 ? [w / 2, l / 2] : [l / 2, w / 2];
+  return { type: 'box', min: [p.x - dx, p.y - dy, p.z], max: [p.x + dx, p.y + dy, p.z + h] };
 }
 
 /** Geometry engine: places the plant-room equipment and routes every plant-room pipe orthogonally. */
@@ -211,7 +220,7 @@ export function buildGeometry(design: Design, net: Network, sizes: Sizes): Geome
   }
   addDetails(net, ports, bodies);
   return {
-    bodies, ports, routes, measured,
+    bodies, free: (design.free ?? []).map((x) => ({ comp: x.id, shape: freeBox(x), basis: x.basis === 'placeholder' ? 'placeholder' : 'catalogue' })), ports, routes, measured,
     top: zExit + maxBranchOd / 2 + ins,
     extent: { x: headX + headLen, y: Math.max(yRet + maxFlange, rowY + genSize[1] / 2) },
   };

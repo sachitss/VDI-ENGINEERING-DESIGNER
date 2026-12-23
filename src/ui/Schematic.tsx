@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { insertItem, moveItem, slotForPipe } from '../core/edit';
-import type { Kind } from '../core/model';
+import { assignProduct, insertItem, moveItem, slotForPipe } from '../core/edit';
+import { fullName, type Kind } from '../core/model';
 import { layoutSchematic, type Placed, type Prim } from '../core/schematic';
 import { fmt, nameOf } from '../i18n';
 import { useApp } from './context';
@@ -16,7 +16,8 @@ function Shape({ p, rot }: { p: Prim; rot: number }) {
 }
 
 export function SchematicView({ fit }: { fit: number }) {
-  const { sol, lang, t, selected, select, change, armed, arm } = useApp();
+  const { sol, lang, t, selected, select, change, armed, arm, placing } = useApp();
+  const product = placing?.mode === 'pipe' ? placing.product : undefined;
   const sch = useMemo(() => layoutSchematic(sol), [sol]);
   const svg = useRef<SVGSVGElement>(null);
   const [view, setView] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
@@ -51,7 +52,7 @@ export function SchematicView({ fit }: { fit: number }) {
     const pipe = sol.net.pipes.get(pipeId)!;
     const slot = slotForPipe(sol.design, sol.net, pipe);
     if (slot && dragging) { const d = moveItem(sol.design, sol.net, dragging, slot); if (d) change(d); }
-    else if (slot && armed) { change(insertItem(sol.design, slot, armed)); arm(null); }
+    else if (slot && armed) { change(insertItem(sol.design, slot, armed, product)); if (!product) arm(null); }
     setOver(null); setDragging(null);
   };
   const canPlace = (pipeId: string) => {
@@ -61,6 +62,8 @@ export function SchematicView({ fit }: { fit: number }) {
     const c = sol.net.components.get(dragging)!;
     return c.circuit === slot.circuit && c.side === slot.side;
   };
+  /** A product can also replace the data of a component of its kind. */
+  const canTake = (comp: string) => !!product && sol.net.components.get(comp)!.kind === armed;
   /** The pipe under the pointer, found through the hit-test because pointer capture hides hover events. */
   const pipeAt = (x: number, y: number) => document.elementsFromPoint(x, y).map((e) => (e as SVGElement).dataset?.pipe).find((id) => id && canPlace(id)) ?? null;
 
@@ -105,9 +108,9 @@ export function SchematicView({ fit }: { fit: number }) {
           );
         })}
         {sch.symbols.map((s) => (
-          <g key={s.comp} className={`sym${selected === s.comp ? ' sel' : ''} ${severity.get(s.comp) ?? ''}`}
+          <g key={s.comp} className={`sym${selected === s.comp ? ' sel' : ''}${canTake(s.comp) ? ' ok' : ''} ${severity.get(s.comp) ?? ''}`}
             onPointerDown={(e) => { if (sol.net.components.get(s.comp)!.chainItem && selected === s.comp && !armed) { e.stopPropagation(); pan.current = null; setDragging(s.comp); } }}
-            onClick={() => { if (!pan.current?.moved) select(s.comp); }}>
+            onClick={() => { if (pan.current?.moved) return; if (canTake(s.comp)) change(assignProduct(sol.design, s.comp, product!)); else select(s.comp); }}>
             <g transform={`translate(${s.x} ${s.y}) rotate(${s.rot})`}>
               {s.prims.map((p, i) => <Shape key={i} p={p} rot={s.rot} />)}
               {s.kind !== 'tee' && s.kind !== 'bypassTee' && !['generator', 'separator', 'headerS', 'headerR', 'consumer'].includes(s.kind) && <circle r={15} className="hitc" />}
@@ -130,7 +133,7 @@ export function SchematicView({ fit }: { fit: number }) {
       <div className="canvas-tools">
         <button onClick={() => setView(null)}>{t('Einpassen', 'Fit')}</button>
       </div>
-      {(armed || dragging) && <div className="hint">{t('Auf eine hervorgehobene Leitung setzen. Esc bricht ab.', 'Place it on a highlighted pipe. Esc cancels.')}</div>}
+      {(armed || dragging) && <div className="hint">{product ? t(`${fullName(product)}: hervorgehobene Leitung oder gleichartiges Bauteil anklicken. Esc beendet.`, `${fullName(product)}: click a highlighted pipe or a component of the same kind. Esc ends.`) : t('Auf eine hervorgehobene Leitung setzen. Esc bricht ab.', 'Place it on a highlighted pipe. Esc cancels.')}</div>}
     </div>
   );
 }

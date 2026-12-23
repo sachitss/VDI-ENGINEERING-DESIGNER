@@ -90,7 +90,18 @@ export function evaluate(design: Design, net: Network, flows: FlowResult, sizes:
   if (geo.top > room.height) add('error', 'geometry', 'tooHigh', 'hs', { need: f(geo.top, 2), have: room.height });
   if (geo.extent.x + 0.1 > room.length) add('error', 'geometry', 'tooLong', 'hs', { need: f(geo.extent.x + 0.1, 2), have: room.length });
   if (geo.extent.y + 0.8 > room.width) add('warning', 'geometry', 'noAccess', 'hr', { need: f(geo.extent.y + 0.8, 2), have: room.width });
-  const placeholders = geo.bodies.filter((b) => !b.detail && b.basis === 'placeholder').length;
+  for (const b of geo.free) if (b.shape.type === 'box') {
+    const { min, max } = b.shape;
+    const e = 1e-4;
+    if (min[0] < -e || min[1] < -e || min[2] < -e || max[0] > room.length + e || max[1] > room.width + e || max[2] > room.height + e) add('error', 'geometry', 'outsideRoom', b.comp);
+  }
+  for (const x of design.free ?? []) {
+    const { status, qa } = x.product.source;
+    if (/^(Gesperrt|Veraltet)$/i.test(status)) add('warning', 'data', 'productStatus', x.id, { status });
+    if (qa === 'RED') add('warning', 'data', 'productQa', x.id);
+  }
+  if (design.free?.length) add('info', 'data', 'freeProducts', design.free[0]!.id, { n: design.free.length });
+  const placeholders = [...geo.bodies, ...geo.free].filter((b) => !b.detail && b.basis === 'placeholder').length;
   if (placeholders) add('info', 'data', 'placeholders', 'gen', { n: placeholders });
 
   const order: Severity[] = ['error', 'warning', 'info'];

@@ -1,4 +1,5 @@
-import type { ChainItem, Design, Kind, Network, Override, Pipe, ProductShape } from './model';
+import type { ChainItem, Design, FreeProduct, Kind, Network, Override, Pipe, ProductShape, ProductSnapshot } from './model';
+import { uid } from './template';
 
 /** Copy for editing. Product geometry is large and never edited, so all copies share it. */
 export function cloneDesign(d: Design): Design {
@@ -9,7 +10,9 @@ export function cloneDesign(d: Design): Design {
     shapes.set(id, shape);
     return [id, { ...o, product }];
   }));
-  const next = structuredClone({ ...d, overrides: light });
+  const free = d.free?.map((x) => { const { shape: _, ...product } = x.product; return { ...x, product }; });
+  const next = structuredClone({ ...d, overrides: light, ...(free && { free }) });
+  d.free?.forEach((x, i) => { if (x.product.shape) (next.free![i]!.product as ProductSnapshot).shape = x.product.shape; });
   for (const [id, shape] of shapes) next.overrides[id]!.product!.shape = shape;
   return next;
 }
@@ -45,10 +48,41 @@ const freshId = (chain: ChainItem[], kind: Kind): string => {
   return `${kind}${n}`;
 };
 
-export function insertItem(d: Design, slot: Slot, kind: Kind): Design {
+/** Inserts a component; with a product, both are one step for undo. */
+export function insertItem(d: Design, slot: Slot, kind: Kind, product?: ProductSnapshot): Design {
   const next = cloneDesign(d);
   const chain = chainOf(next, slot.circuit, slot.side);
-  chain.splice(slot.index, 0, { id: freshId(chain, kind), kind });
+  const id = freshId(chain, kind);
+  chain.splice(slot.index, 0, { id, kind });
+  if (product) next.overrides[`${slot.circuit ?? 'plant'}.${slot.side}.${id}`] = { product };
+  return next;
+}
+
+/** Gives a component or a free-standing product new product data and keeps all other settings. `space` is for the latter only. */
+export function assignProduct(d: Design, id: string, product: ProductSnapshot, space?: Pick<FreeProduct, 'box' | 'basis'>): Design {
+  const next = cloneDesign(d);
+  const free = next.free?.find((x) => x.id === id);
+  if (free) {
+    Object.assign(free, { product }, space);
+  } else next.overrides[id] = { ...next.overrides[id], product };
+  return next;
+}
+
+export function addFree(d: Design, item: Omit<FreeProduct, 'id'>): Design {
+  const next = cloneDesign(d);
+  (next.free ??= []).push({ ...item, id: uid('free:') });
+  return next;
+}
+
+export function editFree(d: Design, id: string, patch: Partial<Pick<FreeProduct, 'x' | 'y' | 'z' | 'turns'>>): Design {
+  const next = cloneDesign(d);
+  Object.assign(next.free!.find((x) => x.id === id)!, patch);
+  return next;
+}
+
+export function removeFree(d: Design, id: string): Design {
+  const next = cloneDesign(d);
+  next.free = next.free!.filter((x) => x.id !== id);
   return next;
 }
 

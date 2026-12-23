@@ -2,15 +2,18 @@ import { existsSync, readFileSync } from 'node:fs';
 import MDBReader from 'mdb-reader';
 import { describe, expect, it } from 'vitest';
 import { Vector3 } from 'three';
-import { cloneDesign } from '../src/core/edit';
+import { addFree, cloneDesign, editFree, insertItem, removeFree, slotForPipe } from '../src/core/edit';
 import { solve } from '../src/core/engine';
-import type { Solid } from '../src/core/model';
+import type { ProductSnapshot, Solid } from '../src/core/model';
+import { fullName } from '../src/core/model';
+import { exportIfc } from '../src/io/ifc';
+import { tables as reportTables } from '../src/io/report';
 import { newProject } from '../src/core/template';
 import { affectedComponents } from '../src/products/changes';
 import { readKit, sizeOf, snapshotOf, type AccessDb } from '../src/products/kit';
 import { kindsOf, num } from '../src/products/map';
 import { KitError } from '../src/products/types';
-import { inlineMatrix, levelGeometry } from '../src/ui/solids';
+import { inlineMatrix, levelGeometry, placementBox } from '../src/ui/solids';
 
 type Row = Record<string, unknown>;
 const fake = (tables: Record<string, Row[]>, linked: string[] = []): AccessDb => ({
@@ -222,5 +225,54 @@ describe('solids', () => {
     const at = (x: number, y: number, z: number) => new Vector3(x, y, z).applyMatrix4(m).toArray().map((v) => Math.round(v * 1e4) / 1e4);
     expect(at(80, 0, 0)).toEqual([1, 1.08, 1]);
     expect(at(0, 0, 50)).toEqual([1, 1, 1.05]);
+  });
+});
+
+describe('inserting products', () => {
+  const product = (part: number): ProductSnapshot => ({
+    key: 'k', manufacturer: 'M', part, series: 's', name: 'Teil', articleNo: '1', props: {}, source: { database: 'd', productId: 1, variant: '1', file: 'f', edition: '', dataDate: '2020-01-01', version: 1, changedAt: '', status: '', qa: '' },
+    shape: { geometry: '1', ports: [], box: { min: [-500, -50, 0], max: [500, 50, 600] } },
+  });
+  const item = (part: number, x: number, y: number) => ({ product: product(part), x, y, z: 0, turns: 0 as const, box: { min: [-500, -50, 0] as [number, number, number], max: [500, 50, 600] as [number, number, number] }, basis: 'catalogue' as const });
+
+  it('puts component and product on a pipe in one step', () => {
+    const d = newProject('x', 'de').design;
+    const s = solve(d);
+    const pipe = [...s.net.pipes.values()].find((x) => slotForPipe(d, s.net, x)?.circuit)!;
+    const next = insertItem(d, slotForPipe(d, s.net, pipe)!, 'shutoff', product(2));
+    const [id] = Object.keys(next.overrides);
+    expect(solve(next).net.components.get(id!)?.kind).toBe('shutoff');
+    expect(d.overrides).toEqual({});
+  });
+  it('keeps free products out of the calculation but in clash check, list and IFC', () => {
+    const p = newProject('x', 'de');
+    const before = solve(p.design);
+    const design = addFree(addFree(p.design, item(6, 7, 3.5)), item(77, 1, 0.5));
+    const s = solve(design);
+    expect(s.hyd.sections).toEqual(before.hyd.sections);
+    expect(s.flows.totalKw).toBe(before.flows.totalKw);
+    const [far, near] = design.free!.map((x) => x.id);
+    expect(s.clashes.some((c) => c.a === near || c.b === near)).toBe(true);
+    expect(s.clashes.some((c) => c.a === far || c.b === far)).toBe(false);
+    expect(reportTables(s, 'de').bom.rows.map((r) => r[0])).toEqual(expect.arrayContaining(['Heizkörper, Konvektoren', 'Blatt 77']));
+    const ifc = exportIfc(s, p, 'de');
+    expect(ifc).toContain('IFCSPACEHEATER(');
+    expect(ifc).toContain('IFCBUILDINGELEMENTPROXY(');
+  });
+  it('uses stated dimensions of a radiator whose shape is only a formula', () => {
+    const p: ProductSnapshot = { ...product(6), props: { length: { value: 1000, field: '' }, width: { value: 100, field: '' }, height: { value: 600, field: '' } } };
+    p.shape = { geometry: '1', ports: [], coarse: { solids: [], omitted: {}, formulas: 1, untrimmed: 0 } };
+    expect(placementBox(p)).toEqual({ basis: 'dimensions', box: { min: [-500, -100, 0], max: [500, 0, 600] } });
+    expect(placementBox({ ...p, props: {} }).basis).toBe('placeholder');
+    expect(fullName(p)).toBe('s, Teil, 600 × 100 × 1000 mm');
+  });
+  it('turns the footprint and reports products outside the room', () => {
+    const d = addFree(newProject('x', 'de').design, item(6, 0.3, 3.5));
+    const id = d.free![0]!.id;
+    const outside = (x: typeof d) => solve(x).issues.some((i) => i.code === 'outsideRoom' && i.target === id);
+    expect(outside(d)).toBe(true);
+    expect(outside(editFree(d, id, { turns: 1 }))).toBe(false);
+    expect(removeFree(d, id).free).toEqual([]);
+    expect(cloneDesign(d).free![0]!.product.shape).toBe(d.free![0]!.product.shape);
   });
 });

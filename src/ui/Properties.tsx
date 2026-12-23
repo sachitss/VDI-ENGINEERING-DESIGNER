@@ -1,8 +1,11 @@
-import { setOverride, removeItem } from '../core/edit';
-import type { CircuitInput, ConsumerInput, PropKey } from '../core/model';
+import { POWERED_BY } from '../brand';
+import logo from '../assets/powered-by.png';
+import { editFree, removeFree, removeItem, setOverride } from '../core/edit';
+import { fullName, type CircuitInput, type ConsumerInput, type ProductSnapshot, type PropKey } from '../core/model';
 import { PIPE_SIZES } from '../core/pipes';
 import { uid } from '../core/template';
 import { CONSUMER, fmt, issueText, KIND, nameOf } from '../i18n';
+import { partName } from '../products/registry';
 import { useApp } from './context';
 import { Badge, Check, Num, Pick, Row, Text } from './fields';
 import { PumpCurve } from './PumpCurve';
@@ -14,13 +17,18 @@ export const PROP: Record<PropKey, [string, string, string]> = {
 };
 
 export function Properties() {
+  return <aside className="right"><Content /><div className="powered"><img src={logo} alt="Ing.-Büro Sachit Shrestha, Team Nepal Solutions" /><span>Powered by<br /><b>{POWERED_BY}</b></span></div></aside>;
+}
+
+function Content() {
   const { selected, sol, t, lang } = useApp();
-  if (selected?.startsWith('circuit:')) return <aside className="right"><CircuitProps id={selected.slice(8)} /></aside>;
-  if (selected && sol.net.pipes.has(selected)) return <aside className="right"><PipeProps id={selected} /></aside>;
-  if (selected && sol.net.components.has(selected)) return <aside className="right"><CompProps id={selected} /></aside>;
+  if (selected?.startsWith('circuit:')) return <CircuitProps id={selected.slice(8)} />;
+  if (selected && sol.net.pipes.has(selected)) return <PipeProps id={selected} />;
+  if (selected && sol.net.components.has(selected)) return <CompProps id={selected} />;
+  if (selected && sol.design.free?.some((x) => x.id === selected)) return <FreeProps id={selected} />;
   const f = sol.flows;
   return (
-    <aside className="right"><div className="scroll"><section>
+    <div className="scroll"><section>
       <h2>{t('Anlage', 'System')}</h2>
       <Row label={t('Gesamtleistung', 'Total load')}>{fmt(lang, f.totalKw)} kW</Row>
       <Row label={t('Erzeugerstrom', 'Generator flow')}>{fmt(lang, f.generatorMass, 0)} kg/h</Row>
@@ -30,13 +38,13 @@ export function Properties() {
       <Row label={t('Erzeuger Rücklauf', 'Generator return')}>{fmt(lang, f.generatorReturnT)} °C</Row>
       <Row label={t('Verteiler', 'Header')}>DN {sol.sizes.header.dn}</Row>
       <p className="muted">{t('Bauteil oder Leitung anklicken, um Werte zu sehen und zu ändern.', 'Click a component or pipe to see and change its values.')}</p>
-    </section></div></aside>
+    </section></div>
   );
 }
 
 function Issues({ ids }: { ids: string[] }) {
   const { sol, lang } = useApp();
-  const list = sol.issues.filter((i) => ids.includes(i.target) || ids.includes(String(i.args.b ?? '')));
+  const list = sol.issues.filter((i) => i.code !== 'freeProducts' && (ids.includes(i.target) || ids.includes(String(i.args.b ?? ''))));
   return <>{list.map((i, k) => { const x = issueText(sol, i, lang); return <div key={k} className={`note ${i.severity}`}><b>{x.title}</b>{x.fix}</div>; })}</>;
 }
 
@@ -111,13 +119,7 @@ function CompProps({ id }: { id: string }) {
       </section>}
       {o?.product && <section>
         <h3>{t('Produkt', 'Product')}</h3>
-        <Row label={t('Hersteller', 'Manufacturer')}>{o.product.manufacturer}</Row>
-        <Row label={t('Bezeichnung', 'Name')}>{o.product.name}</Row>
-        {o.product.articleNo && <Row label={t('Artikelnummer', 'Article number')}>{o.product.articleNo}</Row>}
-        {(Object.keys(o.product.props) as PropKey[]).map((p) => <Row key={p} label={PROP[p][k]}>{fmt(lang, o.product!.props[p]!.value, Number.isInteger(o.product!.props[p]!.value) ? 0 : 2)} {PROP[p][2]}</Row>)}
-        <Row label="Status">{o.product.source.status || '–'} <i className={`dot qa-${o.product.source.qa.toLowerCase()}`} title={`QA ${o.product.source.qa}`} /></Row>
-        <p className="muted src">{o.product.source.database}, {t('Produkt', 'product')} {o.product.source.productId}<br />{t('Blatt', 'Part')} {o.product.part}, {o.product.source.file}<br />{t('Datenstand', 'Data date')} {o.product.source.dataDate}</p>
-        <Row label={t('Geometrie', 'Geometry')}>{o.product.shape ? [o.product.shape.coarse && t('Grob', 'coarse'), o.product.shape.fine && t('Fein', 'fine')].filter(Boolean).join(', ') || t('nur Anschlüsse', 'connections only') : t('keine im Projekt', 'none in the project')}</Row>
+        <ProductRows product={o.product} />
         {o.product.shape && !o.product.shape.axis && c.kind !== 'generator' && <div className="note">{t('Das Produkt hat keine zwei gegenüberliegenden Anschlüsse. In der Anlage bleibt deshalb das Symbol; die echte Form zeigt die Produktansicht.', 'The product has no two opposite connections. The plant therefore keeps the symbol; the product view shows the real shape.')}</div>}
         {o.product.shape && c.kind === 'generator' && <div className="note">{t('Die Rohre enden an angenommenen Stellen, nicht an den Anschlüssen des Herstellers.', 'The pipes end at assumed positions, not at the manufacturer’s connections.')}</div>}
         <div className="addrow">{(o.product.shape?.coarse || o.product.shape?.fine) && <button onClick={() => show(o.product!)}>{t('Produktansicht', 'Product view')}</button>}
@@ -129,6 +131,57 @@ function CompProps({ id }: { id: string }) {
         <button className="danger" onClick={() => { change(removeItem(project.design, sol.net, id)); select(null); }}>{t('Bauteil entfernen', 'Remove component')}</button>
       </section>}
       {c.circuit && <section><button className="link" onClick={() => select(`circuit:${c.circuit}`)}>{t('Heizkreis bearbeiten', 'Edit circuit')}</button></section>}
+    </div>
+  );
+}
+
+function ProductRows({ product: p }: { product: ProductSnapshot }) {
+  const { lang, t } = useApp();
+  const k = lang === 'de' ? 0 : 1;
+  return (
+    <>
+      <Row label={t('Hersteller', 'Manufacturer')}>{p.manufacturer}</Row>
+      <Row label={t('Bezeichnung', 'Name')}>{p.name}</Row>
+      {p.articleNo && <Row label={t('Artikelnummer', 'Article number')}>{p.articleNo}</Row>}
+      {(Object.keys(p.props) as PropKey[]).map((x) => <Row key={x} label={PROP[x][k]}>{fmt(lang, p.props[x]!.value, Number.isInteger(p.props[x]!.value) ? 0 : 2)} {PROP[x][2]}</Row>)}
+      <Row label="Status">{p.source.status || '–'} <i className={`dot qa-${p.source.qa.toLowerCase()}`} title={`QA ${p.source.qa}`} /></Row>
+      <p className="muted src">{p.source.database}, {t('Produkt', 'product')} {p.source.productId}<br />{t('Blatt', 'Part')} {p.part}, {p.source.file}<br />{t('Datenstand', 'Data date')} {p.source.dataDate}</p>
+      <Row label={t('Geometrie', 'Geometry')}>{p.shape ? [p.shape.coarse && t('Grob', 'coarse'), p.shape.fine && t('Fein', 'fine')].filter(Boolean).join(', ') || t('nur Anschlüsse', 'connections only') : t('keine im Projekt', 'none in the project')}</Row>
+    </>
+  );
+}
+
+function FreeProps({ id }: { id: string }) {
+  const { project, change, select, sol, lang, t, show, place } = useApp();
+  const x = project.design.free!.find((f) => f.id === id)!;
+  const height = Math.round(x.box.max[2] - x.box.min[2]) / 1000;
+  const set = (patch: Parameters<typeof editFree>[2]) => change(editFree(project.design, id, patch));
+  return (
+    <div className="scroll">
+      <section>
+        <h2>{fullName(x.product)}</h2>
+        <p className="muted">{t('Blatt', 'Part')} {x.product.part}: {partName(x.product.part, lang)}</p>
+        <Issues ids={[id]} />
+        <div className="note"><b>{t('Frei aufgestellt', 'Free-standing')}</b>{t('Nicht an Leitungen angeschlossen und nicht Teil der Berechnung.', 'Not connected to pipes and not part of the calculation.')}</div>
+        <Row label={t('Abmessungen', 'Dimensions')}>{x.basis !== 'placeholder' ? `${x.box.max.map((v, i) => fmt(lang, v - x.box.min[i]!, 0)).join(' × ')} mm` : t('Platzhalter, keine Geometrie in den Daten', 'placeholder, no geometry in the data')}</Row>
+        {x.basis === 'dimensions' && <p className="muted">{t('Gezeichnet als Hüllkörper aus Baulänge, Bautiefe und Bauhöhe. Die genaue Form gibt der Hersteller nur als Formel an.', 'Drawn as a box from length, depth and height. The manufacturer gives the exact shape only as formulas.')}</p>}
+      </section>
+      <section>
+        <h3>{t('Lage, Mitte und Unterkante', 'Position, centre and underside')}</h3>
+        <div className="grid3">{(['x', 'y', 'z'] as const).map((a) => <Num key={a} label={{ x: t('Länge x', 'Length x'), y: t('Tiefe y', 'Depth y'), z: t('Höhe z', 'Height z') }[a]} unit="m" min={-100} max={100} value={x[a]} onChange={(v) => set({ [a]: v! })} />)}</div>
+        <div className="addrow">
+          <button onClick={() => place({ mode: 'room', move: id, product: x.product, box: x.box, basis: x.basis, turns: x.turns, z: x.z })}>{t('Verschieben', 'Move')}</button>
+          <button onClick={() => set({ turns: ((x.turns + 1) % 4) as 0 | 1 | 2 | 3 })}>{t('90° drehen', 'Turn 90°')}</button>
+          <button onClick={() => set({ z: 0 })}>{t('Auf den Boden', 'To the floor')}</button>
+          <button onClick={() => set({ z: Math.round((sol.design.room.height - height) * 1000) / 1000 })}>{t('An die Decke', 'To the ceiling')}</button>
+        </div>
+      </section>
+      <section>
+        <h3>{t('Produkt', 'Product')}</h3>
+        <ProductRows product={x.product} />
+        <div className="addrow">{(x.product.shape?.coarse || x.product.shape?.fine) && <button onClick={() => show(x.product)}>{t('Produktansicht', 'Product view')}</button>}
+          <button className="danger" onClick={() => { change(removeFree(project.design, id)); select(null); }}>{t('Entfernen', 'Remove')}</button></div>
+      </section>
     </div>
   );
 }

@@ -1,10 +1,12 @@
 import type { Solution } from './engine';
-import type { Kind } from './model';
+import { fullName, type Kind } from './model';
 import { PIPE_STANDARD } from './pipes';
 
 export interface BomRow {
   group: 'equipment' | 'pipe' | 'fitting' | 'insulation';
-  kind: Kind | 'pipe' | 'elbow' | 'tee' | 'reducer' | 'insulation';
+  kind: Kind | 'free' | 'pipe' | 'elbow' | 'tee' | 'reducer' | 'insulation';
+  /** VDI 3805 part of a free-standing product; it has no component kind. */
+  part?: number;
   dn: number | null; dn2?: number;
   spec: string; manufacturer: string; articleNo: string; source: string;
   qty: number; unit: 'pcs' | 'm';
@@ -14,7 +16,7 @@ export interface BomRow {
 export function billOfMaterials(s: Solution): BomRow[] {
   const rows = new Map<string, BomRow>();
   const add = (r: BomRow) => {
-    const key = [r.kind, r.dn, r.dn2, r.spec, r.manufacturer, r.articleNo].join('|');
+    const key = [r.kind, r.part, r.dn, r.dn2, r.spec, r.manufacturer, r.articleNo].join('|');
     const e = rows.get(key);
     if (e) e.qty += r.qty; else rows.set(key, { ...r });
   };
@@ -35,6 +37,10 @@ export function billOfMaterials(s: Solution): BomRow[] {
       source: pr ? `${pr.source.file}, ${pr.source.dataDate}, ID ${pr.source.productId}` : '', qty: 1, unit: 'pcs',
     });
   }
+  for (const { product: x } of design.free ?? []) add({
+    group: 'equipment', kind: 'free', part: x.part, dn: x.props.dn?.value ?? null, spec: fullName(x), manufacturer: x.manufacturer, articleNo: x.articleNo,
+    source: `${x.source.file}, ${x.source.dataDate}, ID ${x.source.productId}`, qty: 1, unit: 'pcs',
+  });
   for (const sec of hyd.sections.values()) {
     if (sec.length > 0.001) {
       add({ group: 'pipe', kind: 'pipe', dn: sec.dn, spec: PIPE_STANDARD[design.rules.material], ...blank, qty: sec.length, unit: 'm' });

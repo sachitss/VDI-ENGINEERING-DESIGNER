@@ -1,7 +1,9 @@
 import type { Solution } from '../core/engine';
 import { billOfMaterials } from '../core/bom';
+import { partName } from '../products/registry';
 import type { Project } from '../core/model';
 import { PIPE_STANDARD } from '../core/pipes';
+import { POWERED_BY } from '../brand';
 import { fmt, issueText, KIND, nameOf, QUALITY, type Lang } from '../i18n';
 
 const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -44,7 +46,7 @@ export function tables(s: Solution, lang: Lang): { pumps: Table; consumers: Tabl
     bom: {
       title: t('Stückliste', 'Bill of materials'), numeric: [1, 3],
       head: [t('Position', 'Item'), 'DN', t('Ausführung', 'Specification'), t('Menge', 'Quantity'), t('Einheit', 'Unit'), t('Hersteller', 'Manufacturer'), t('Artikelnummer', 'Article number'), t('Datenquelle', 'Data source')],
-      rows: billOfMaterials(s).map((r) => [KIND[r.kind][lang === 'de' ? 0 : 1], r.dn2 ? `${r.dn}/${r.dn2}` : r.dn ? String(r.dn) : '', r.spec, f(r.qty, r.unit === 'm' ? 1 : 0), r.unit === 'm' ? 'm' : t('St.', 'pcs'), r.manufacturer, r.articleNo, r.source]),
+      rows: billOfMaterials(s).map((r) => [r.kind === 'free' ? partName(r.part!, lang) : KIND[r.kind][lang === 'de' ? 0 : 1], r.dn2 ? `${r.dn}/${r.dn2}` : r.dn ? String(r.dn) : '', r.spec, f(r.qty, r.unit === 'm' ? 1 : 0), r.unit === 'm' ? 'm' : t('St.', 'pcs'), r.manufacturer, r.articleNo, r.source]),
     },
     issues: {
       title: t('Prüfergebnisse', 'Check results'), numeric: [],
@@ -62,7 +64,7 @@ export function csv(t: Table, lang: Lang): string {
   return `\ufeff${[t.head, ...t.rows].map((r) => r.map(cell).join(sep)).join('\r\n')}\r\n`;
 }
 
-export function reportHtml(s: Solution, project: Project, lang: Lang, svg: string, now = new Date()): string {
+export function reportHtml(s: Solution, project: Project, lang: Lang, svg: string, logo = '', now = new Date()): string {
   const t = (de: string, en: string) => (lang === 'de' ? de : en);
   const T = tables(s, lang);
   const f = (x: number | null | undefined, d = 1) => fmt(lang, x, d);
@@ -78,11 +80,12 @@ export function reportHtml(s: Solution, project: Project, lang: Lang, svg: strin
   return `<!doctype html><html lang="${lang}"><meta charset="utf-8"><title>${esc(project.name)}</title><style>
 @page{size:A4 landscape;margin:14mm}body{font:10.5pt/1.45 system-ui,sans-serif;color:#1b2529;margin:24px;max-width:1100px}h1{font-size:19pt;margin:0}h2{font-size:12.5pt;margin:24px 0 6px;break-after:avoid}
 table{border-collapse:collapse;width:100%;font-size:8.8pt}th,td{border-bottom:1px solid #cfd8dc;padding:3px 7px;text-align:left;vertical-align:top}th{border-bottom:1.5px solid #37474f}thead{display:table-header-group}tr{break-inside:avoid}.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
-.note{border:1px solid #b0bec5;padding:8px 12px;margin:14px 0}svg{max-width:100%;height:auto;max-height:165mm}dl{display:grid;grid-template-columns:max-content 1fr;gap:2px 18px}dt{color:#546e7a}dd{margin:0}</style>
+footer{margin-top:26px;border-top:1px solid #cfd8dc;padding-top:10px;display:flex;align-items:center;gap:16px;break-inside:avoid}footer img{height:64px}.note{border:1px solid #b0bec5;padding:8px 12px;margin:14px 0}svg{max-width:100%;height:auto;max-height:165mm}dl{display:grid;grid-template-columns:max-content 1fr;gap:2px 18px}dt{color:#546e7a}dd{margin:0}</style>
 <h1>${esc(project.name)}</h1><p>${t('Berechnungsbericht Heizungsverteiler', 'Heating distributor calculation report')} · ${now.toLocaleString(lang === 'de' ? 'de-DE' : 'en-GB')} · ${t('Revision', 'Revision')} ${project.revisions.length ? project.revisions[project.revisions.length - 1]!.no : t('Arbeitsstand', 'working copy')}</p>
 <div class="note">${t('Vorläufige Auslegung, nicht geprüft und nicht freigegeben.', 'Preliminary design, not verified or approved.')} ${missing ? t(`${missing} Druckverluste fehlen; betroffene Förderhöhen sind mit „>“ als Mindestwerte gekennzeichnet.`, `${missing} pressure losses are missing; affected pump heads are marked “>” as minimum values.`) : ''} ${t('Einzelwiderstände beruhen auf allgemeinen ζ-Werten.', 'Local losses use generic ζ values.')}</div>
 <dl>${facts.map(([a, b]) => `<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join('')}</dl>
 <h2>${t('Anlagenschema', 'System schematic')}</h2>${svg}
 ${table(T.pumps)}${table(T.valves)}${table(T.consumers)}${table(T.issues)}${table(T.sections)}${table(T.bom)}
-<h2>${t('Verfahren', 'Methods')}</h2><p>${t('Rohrreibung: Darcy-Weisbach mit Reibungszahl nach Colebrook-White (laminar 64/Re, Übergang linear zwischen Re 2320 und 4000). Stoffwerte: reines Wasser, Dichte nach Kell, Viskosität nach Vogel, cp = 4,19 kJ/(kg·K). Ventile: Δp = 100 kPa · (V̇/kv)² · ρ/1000. Glykolgemische werden nicht berechnet.', 'Pipe friction: Darcy-Weisbach with the Colebrook-White friction factor (64/Re when laminar, linear transition between Re 2320 and 4000). Fluid: pure water, density after Kell, viscosity after Vogel, cp = 4.19 kJ/(kg·K). Valves: Δp = 100 kPa · (V̇/kv)² · ρ/1000. Glycol mixtures are not calculated.')}</p></html>`;
+<h2>${t('Verfahren', 'Methods')}</h2><p>${t('Rohrreibung: Darcy-Weisbach mit Reibungszahl nach Colebrook-White (laminar 64/Re, Übergang linear zwischen Re 2320 und 4000). Stoffwerte: reines Wasser, Dichte nach Kell, Viskosität nach Vogel, cp = 4,19 kJ/(kg·K). Ventile: Δp = 100 kPa · (V̇/kv)² · ρ/1000. Glykolgemische werden nicht berechnet.', 'Pipe friction: Darcy-Weisbach with the Colebrook-White friction factor (64/Re when laminar, linear transition between Re 2320 and 4000). Fluid: pure water, density after Kell, viscosity after Vogel, cp = 4.19 kJ/(kg·K). Valves: Δp = 100 kPa · (V̇/kv)² · ρ/1000. Glycol mixtures are not calculated.')}</p>
+<footer>${logo ? `<img src="${esc(logo)}" alt="">` : ''}<span>Powered by<br><b>${POWERED_BY}</b></span></footer></html>`;
 }

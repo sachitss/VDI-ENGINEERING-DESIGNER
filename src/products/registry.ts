@@ -1,19 +1,37 @@
-/** VDI 3805 parts that occur in building services, for display only. */
-export const PARTS: Record<string, [de: string, en: string]> = {
-  2: ['Heizungsarmaturen', 'Heating valves'],
-  3: ['Wärmeerzeuger', 'Heat generators'],
-  4: ['Pumpen', 'Pumps'],
-  5: ['Luftdurchlässe', 'Air outlets'],
-  6: ['Heizkörper und Konvektoren', 'Radiators and convectors'],
-  7: ['Ventilatoren', 'Fans'],
-  11: ['Wärmeübertrager', 'Heat exchangers'],
-  16: ['Brandschutzklappen', 'Fire dampers'],
-  17: ['Trinkwasserarmaturen', 'Drinking water fittings'],
-  18: ['Flächenheizung/-kühlung', 'Surface heating and cooling'],
-  20: ['Speicher und Durchlauferhitzer', 'Storage tanks and water heaters'],
-  22: ['Wärmepumpen', 'Heat pumps'],
-  24: ['Stellantriebe', 'Actuators'],
-  29: ['Rohre und Formstücke', 'Pipes and fittings'],
-  32: ['Verteiler/Sammler', 'Distributors and collectors'],
-  35: ['Klappen und Volumenstromregler', 'Dampers and airflow regulators'],
-};
+import type { Lang } from '../i18n';
+
+type Group = 'heating' | 'air' | 'sanitary' | 'control';
+/** `rare`: no catalogue seen so far, so the ribbon lists it only if the database has it. */
+export interface Part { no: number; group: Group; de: string; en: string; rare?: true }
+
+/** VDI 3805 parts by discipline, for display only. Order within a group follows the part number. */
+export const PARTS: Part[] = [
+  { no: 2, group: 'heating', de: 'Heizungsarmaturen', en: 'Heating valves' },
+  { no: 3, group: 'heating', de: 'Wärmeerzeuger', en: 'Heat generators' },
+  { no: 4, group: 'heating', de: 'Pumpen', en: 'Pumps' },
+  { no: 6, group: 'heating', de: 'Heizkörper, Konvektoren', en: 'Radiators, convectors' },
+  { no: 18, group: 'heating', de: 'Flächenheizung/-kühlung', en: 'Surface heating/cooling' },
+  { no: 19, group: 'heating', de: 'Sonnenkollektoren', en: 'Solar collectors' },
+  { no: 20, group: 'heating', de: 'Speicher, Durchlauferhitzer', en: 'Tanks, water heaters' },
+  { no: 22, group: 'heating', de: 'Wärmepumpen', en: 'Heat pumps' },
+  { no: 32, group: 'heating', de: 'Verteiler/Sammler', en: 'Distributors/collectors' },
+  { no: 5, group: 'air', de: 'Luftdurchlässe', en: 'Air outlets' },
+  { no: 7, group: 'air', de: 'Ventilatoren', en: 'Fans', rare: true },
+  { no: 11, group: 'air', de: 'Wärmeübertrager', en: 'Heat exchangers', rare: true },
+  { no: 14, group: 'air', de: 'Schalldämpfer', en: 'Silencers' },
+  { no: 16, group: 'air', de: 'Brandschutzklappen', en: 'Fire dampers' },
+  { no: 23, group: 'air', de: 'Wohnungslüftungsgeräte', en: 'Home ventilation units' },
+  { no: 35, group: 'air', de: 'Klappen, Volumenstromregler', en: 'Dampers, airflow regulators' },
+  { no: 17, group: 'sanitary', de: 'Trinkwasserarmaturen', en: 'Drinking water fittings' },
+  { no: 21, group: 'sanitary', de: 'Hygienespülung', en: 'Hygiene flushing' },
+  { no: 29, group: 'sanitary', de: 'Rohre und Formstücke', en: 'Pipes and fittings' },
+  { no: 38, group: 'sanitary', de: 'Abläufe', en: 'Drains', rare: true },
+  { no: 45, group: 'sanitary', de: 'Sanitärobjekte', en: 'Sanitary fixtures', rare: true },
+  { no: 24, group: 'control', de: 'Stellantriebe', en: 'Actuators' },
+  { no: 99, group: 'control', de: 'Allgemeine Komponenten', en: 'General components' },
+];
+export const GROUPS: [Group, de: string, en: string][] = [['heating', 'Heizung', 'Heating'], ['air', 'Lüftung', 'Ventilation'], ['sanitary', 'Sanitär', 'Sanitary'], ['control', 'Regelung und Allgemein', 'Controls and general']];
+
+const byNo = new Map(PARTS.map((p) => [p.no, p]));
+/** Name of a part, or only its number if this application does not know it. */
+export const partName = (no: number, lang: Lang): string => byNo.get(no)?.[lang] ?? (lang === 'de' ? `Blatt ${no}` : `Part ${no}`);

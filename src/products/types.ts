@@ -11,6 +11,8 @@ export interface DbProduct extends ProductSnapshot {
   /** Text the search looks through, lower case. */
   haystack: string;
   fields: KitField[];
+  /** Lengths in mm the product can be ordered in (part 6, record 710.01); empty for all others. */
+  lengths: number[];
   /** Key of the geometry in the store; empty if the variant refers to none. */
   geometry: string;
   /** Which of the records 970.02 (coarse) and 970.03 (fine) the manufacturer supplies. */

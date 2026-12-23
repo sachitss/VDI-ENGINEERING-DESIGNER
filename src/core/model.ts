@@ -155,10 +155,35 @@ export interface ProductSnapshot {
   };
 }
 
+/** Catalogues often name a variant only by its size; the range makes it recognisable. */
+export function fullName(p: ProductSnapshot): string {
+  const name = !p.series || p.name.includes(p.series) ? p.name : `${p.series}, ${p.name}`;
+  const { length, width, height } = p.props;
+  // Radiators are ordered by height, depth and length; the name alone does not say which one it is.
+  return p.part === 6 && length && width && height ? `${name}, ${height.value} × ${width.value} × ${length.value} mm` : name;
+}
+
 export interface Override {
   dn?: number; kvs?: number; zeta?: number; dpKpa?: number; label?: string;
   reversed?: boolean;
   product?: ProductSnapshot;
+}
+
+/**
+ * A product set up anywhere in the room, e.g. a radiator or an air outlet. It is drawn, listed and
+ * checked for clashes, but it is not connected to a pipe and takes no part in any calculation.
+ */
+export interface FreeProduct {
+  id: string;
+  product: ProductSnapshot;
+  /** Centre of the footprint and underside, m. */
+  x: number; y: number; z: number;
+  /** Quarter turns seen from above. */
+  turns: 0 | 1 | 2 | 3;
+  /** Envelope in product coordinates, mm. */
+  box: { min: P3; max: P3 };
+  /** dimensions = length, depth and height stated by the manufacturer; the product is then drawn as a plain box. */
+  basis: 'catalogue' | 'dimensions' | 'placeholder';
 }
 
 export interface Design {
@@ -167,6 +192,8 @@ export interface Design {
   rules: Rules;
   room: RoomInput;
   overrides: Record<string, Override>;
+  /** Absent in projects saved before version 0.3. */
+  free?: FreeProduct[];
 }
 
 export interface Revision { no: number; at: string; note: string; approved: boolean; design: Design }

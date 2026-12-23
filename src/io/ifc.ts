@@ -1,6 +1,7 @@
 import type { Solution } from '../core/engine';
 import type { Shape, Vec3 } from '../core/geometry';
-import type { Component } from '../core/model';
+import { fullName, type Component, type ProductSnapshot } from '../core/model';
+import { VERSION } from '../brand';
 import { nameOf, type Lang } from '../i18n';
 
 const B64 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_$';
@@ -42,6 +43,14 @@ function entity(c: Component, s: Solution): [cls: string, type: string] {
   }
 }
 
+/** Class of a free-standing product by its VDI 3805 part. The exact type is left open where the part does not define it. */
+const FREE: Record<number, [cls: string, type: string]> = {
+  2: ['IFCVALVE', '.NOTDEFINED.'], 3: ['IFCBOILER', '.NOTDEFINED.'], 4: ['IFCPUMP', '.NOTDEFINED.'], 5: ['IFCAIRTERMINAL', '.NOTDEFINED.'], 6: ['IFCSPACEHEATER', '.NOTDEFINED.'],
+  7: ['IFCFAN', '.NOTDEFINED.'], 11: ['IFCCOIL', '.NOTDEFINED.'], 14: ['IFCDUCTSILENCER', '.NOTDEFINED.'], 16: ['IFCDAMPER', '.FIREDAMPER.'], 17: ['IFCVALVE', '.NOTDEFINED.'],
+  19: ['IFCSOLARDEVICE', '.SOLARCOLLECTOR.'], 20: ['IFCTANK', '.NOTDEFINED.'], 22: ['IFCUNITARYEQUIPMENT', '.NOTDEFINED.'], 23: ['IFCUNITARYEQUIPMENT', '.NOTDEFINED.'],
+  24: ['IFCACTUATOR', '.NOTDEFINED.'], 29: ['IFCPIPEFITTING', '.NOTDEFINED.'], 35: ['IFCDAMPER', '.NOTDEFINED.'], 45: ['IFCSANITARYTERMINAL', '.NOTDEFINED.'],
+};
+
 /** IFC4 (STEP) export with geometry, ports, port connections, systems and property sets. */
 export function exportIfc(s: Solution, project: { id: string; name: string; author: string }, lang: Lang, now = new Date()): string {
   const lines: string[] = [];
@@ -54,7 +63,7 @@ export function exportIfc(s: Solution, project: { id: string; name: string; auth
   const person = e(`IFCPERSON($,${str(project.author || 'n/a')},$,$,$,$,$,$)`);
   const org = e(`IFCORGANIZATION($,'VDI Engineering Designer',$,$,$)`);
   const po = e(`IFCPERSONANDORGANIZATION(${person},${org},$)`);
-  const app = e(`IFCAPPLICATION(${org},'0.2.0','VDI Engineering Designer','VED')`);
+  const app = e(`IFCAPPLICATION(${org},'${VERSION}','VDI Engineering Designer','VED')`);
   const oh = e(`IFCOWNERHISTORY(${po},${app},$,.NOCHANGE.,$,$,$,${Math.floor(now.getTime() / 1000)})`);
   const units = e(`IFCUNITASSIGNMENT(${list([
     e('IFCSIUNIT(*,.LENGTHUNIT.,$,.METRE.)'), e('IFCSIUNIT(*,.AREAUNIT.,$,.SQUARE_METRE.)'), e('IFCSIUNIT(*,.VOLUMEUNIT.,$,.CUBIC_METRE.)'),
@@ -122,6 +131,11 @@ export function exportIfc(s: Solution, project: { id: string; name: string; auth
     if (ids.length) e(`IFCRELNESTS(${gid(`${key}|nest`)},${oh},$,$,${el},${list(ids)})`);
   };
 
+  const catalogue = (el: string, key: string, pr: ProductSnapshot) => {
+    pset(el, key, 'Pset_ManufacturerTypeInformation', [['ArticleNumber', pr.articleNo], ['ModelLabel', pr.name], ['Manufacturer', pr.manufacturer]]);
+    pset(el, key, 'VED_VDI3805_Source', [['Part', String(pr.part)], ['File', pr.source.file], ['Edition', pr.source.edition], ['DataDate', pr.source.dataDate], ['KitDatabase', pr.source.database], ['KitProductId', String(pr.source.productId)], ['Variant', pr.source.variant], ['KitStatus', pr.source.status], ['KitQA', pr.source.qa]]);
+  };
+
   const { net, design, geo, hyd, sizes } = s;
   for (const c of net.components.values()) {
     const [cls, type] = entity(c, s);
@@ -137,10 +151,7 @@ export function exportIfc(s: Solution, project: { id: string; name: string; auth
       ['RequiredHead_m', pump?.headM], ['RequiredHeadQuality', pump?.dp.quality], ['GeometryBasis', geo.bodies.find((b) => b.comp === c.id)?.basis ?? 'not modelled'],
     ]);
     const pr = design.overrides[c.id]?.product;
-    if (pr) {
-      pset(el, c.id, 'Pset_ManufacturerTypeInformation', [['ArticleNumber', pr.articleNo], ['ModelLabel', pr.name], ['Manufacturer', pr.manufacturer]]);
-      pset(el, c.id, 'VED_VDI3805_Source', [['Part', String(pr.part)], ['File', pr.source.file], ['Edition', pr.source.edition], ['DataDate', pr.source.dataDate], ['KitDatabase', pr.source.database], ['KitProductId', String(pr.source.productId)], ['Variant', pr.source.variant], ['KitStatus', pr.source.status], ['KitQA', pr.source.qa]]);
-    }
+    if (pr) catalogue(el, c.id, pr);
     const names = new Map<string, 'SOURCE' | 'SINK'>();
     for (const p of net.pipes.values()) { if (p.from.c === c.id) names.set(p.from.p, 'SOURCE'); if (p.to.c === c.id) names.set(p.to.p, 'SINK'); }
     portsOf(el, c.id, [...names]);
@@ -161,6 +172,13 @@ export function exportIfc(s: Solution, project: { id: string; name: string; auth
     e(`IFCRELCONNECTSPORTS(${gid(`${p.id}|c1`)},${oh},$,$,${portIds.get(`${p.from.c}|${p.from.p}`)},${portIds.get(`${p.id}|in`)},$)`);
     e(`IFCRELCONNECTSPORTS(${gid(`${p.id}|c2`)},${oh},$,$,${portIds.get(`${p.id}|out`)},${portIds.get(`${p.to.c}|${p.to.p}`)},$)`);
   }
+  (design.free ?? []).forEach((x, i) => {
+    const [cls, type] = FREE[x.product.part] ?? ['IFCBUILDINGELEMENTPROXY', '.NOTDEFINED.'];
+    const el = e(`${cls}(${gid(x.id)},${oh},${str(fullName(x.product))},$,${str(`VDI 3805-${x.product.part}`)},${place(stP)},${shape([solid(geo.free[i]!.shape, 'n')])},${str(x.id)},${type})`);
+    elements.push(el);
+    pset(el, x.id, 'VED_Design', [['GeometryBasis', x.basis], ['Connected', 'no']]);
+    catalogue(el, x.id, x.product);
+  });
   e(`IFCRELCONTAINEDINSPATIALSTRUCTURE(${gid('contain')},${oh},$,$,${list(elements)},${storey})`);
   for (const [k, ids] of systems) {
     const name = k ? design.circuits.find((c) => c.id === k)!.name : lang === 'de' ? 'Erzeugerkreis' : 'Generator circuit';
@@ -169,5 +187,5 @@ export function exportIfc(s: Solution, project: { id: string; name: string; auth
     e(`IFCRELSERVICESBUILDINGS(${gid(`sysbld|${k}`)},${oh},$,$,${sys},${list([bld])})`);
   }
   const ts = now.toISOString().slice(0, 19);
-  return `ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('ViewDefinition [ReferenceView_V1.2]'),'2;1');\nFILE_NAME(${str(`${project.name}.ifc`)},'${ts}',(${str(project.author)}),(''),'VDI Engineering Designer 0.2.0','VDI Engineering Designer 0.2.0','');\nFILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\n${lines.join('\n')}\nENDSEC;\nEND-ISO-10303-21;\n`;
+  return `ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('ViewDefinition [ReferenceView_V1.2]'),'2;1');\nFILE_NAME(${str(`${project.name}.ifc`)},'${ts}',(${str(project.author)}),(''),'VDI Engineering Designer ${VERSION}','VDI Engineering Designer ${VERSION}','');\nFILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\n${lines.join('\n')}\nENDSEC;\nEND-ISO-10303-21;\n`;
 }

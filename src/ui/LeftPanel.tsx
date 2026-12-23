@@ -1,11 +1,11 @@
 import { useMemo, useState } from 'react';
-import { cloneDesign, INSERTABLE } from '../core/edit';
+import { assignProduct, INSERTABLE } from '../core/edit';
 import type { Kind } from '../core/model';
 import { symbol } from '../core/schematic';
 import { circuitTemplate, uid } from '../core/template';
 import { CONSUMER, fmt, KIND } from '../i18n';
 import { snapshotOf } from '../products/kit';
-import { PARTS } from '../products/registry';
+import { partName } from '../products/registry';
 import type { DbProduct } from '../products/types';
 import { useApp } from './context';
 import { Num, Pick } from './fields';
@@ -127,9 +127,7 @@ function ProductsTab({ onOpen }: { onOpen: () => void }) {
     return pipe ? list.sort((a, b) => off(a) - off(b)) : list;
   }, [all, q, maker, part, dn, fit, comp, sol]);
   const assign = (p: DbProduct) => {
-    const d = cloneDesign(project.design);
-    d.overrides[comp!.id] = { ...d.overrides[comp!.id], product: snapshotOf(p, db!) };
-    change(d);
+    change(assignProduct(project.design, comp!.id, snapshotOf(p, db!)));
   };
   const any = ['', t('Alle', 'All')] as const;
   return (
@@ -147,7 +145,7 @@ function ProductsTab({ onOpen }: { onOpen: () => void }) {
           <input className="search" type="search" placeholder={t('Produkt, Artikelnummer, EAN, Baureihe', 'Product, article number, EAN, range')} value={q} onChange={(e) => setQ(e.target.value)} aria-label={t('Produktsuche', 'Product search')} />
           <div className="grid2">
             {makers.length > 1 && <Pick label={t('Hersteller', 'Manufacturer')} value={maker} options={[any, ...makers.map((m) => [m, m] as const)]} onChange={setMaker} />}
-            {parts.length > 1 && <Pick label={t('Blatt', 'Part')} value={part} options={[any, ...parts.map((p) => [String(p), `${p} ${PARTS[p]?.[lang === 'de' ? 0 : 1] ?? ''}`] as const)]} onChange={setPart} />}
+            {parts.length > 1 && <Pick label={t('Blatt', 'Part')} value={part} options={[any, ...parts.map((p) => [String(p), `${p} ${partName(p, lang)}`] as const)]} onChange={setPart} />}
             <Pick label="DN" value={dn} options={[any, ...dns.map((x) => [String(x), String(x)] as const)]} onChange={setDn} />
           </div>
           {comp && <label className="check"><input type="checkbox" checked={fit} onChange={(e) => setFit(e.target.checked)} /> {t('Nur', 'Only')} {KIND[comp.kind][lang === 'de' ? 0 : 1]}</label>}

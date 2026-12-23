@@ -208,7 +208,19 @@ export function readKit(db: AccessDb, file: string): ProductDb {
       const size: Partial<Record<'length' | 'width' | 'height' | 'reach', number>> = kinds[0] === 'generator' ? standing(key) : sizes.get(key) ?? {};
       for (const k of ['length', 'width', 'height', 'reach'] as const) if (size[k]) props[k] = { value: size[k]!, field: `970/${geometry}` };
 
-      const name = described || v.label || `${base}${props.dn ? ` DN ${props.dn.value}` : ''}`;
+      const lengths: number[] = [];
+      if (part === 6) {
+        // Shapes of radiators are mostly formulas, but height, depth and the lengths on offer are plain numbers.
+        for (const [k, label] of [['height', 'Bauhöhe'], ['width', 'Bautiefe']] as const) {
+          const f = fields.find((x) => x.name === label && x.unit === 'mm');
+          const x = num(f?.value);
+          if (f && x) props[k] = { value: x, field: f.code };
+        }
+        for (const r of v.records) if (r.type === '710.01') { const x = num(r.fields.find((f) => f.name === 'Gesamtbaulänge')?.value); if (x) lengths.push(x); }
+      }
+
+      // ¶ marks a line break in VDI 3805 texts.
+      const name = (described || v.label || `${base}${props.dn ? ` DN ${props.dn.value}` : ''}`).replace(/\s*¶\s*/g, ' ');
       const source: ProductSnapshot['source'] = {
         database: file, productId: p.Produkt_ID as number, variant: v.index, file: str(imp?.Dateiname) || str(p.Quelle_Datei),
         edition: str(p.VDI_Version), dataDate: day(imp?.Revisionsdatum) || day(p.Revisionsdatum) || day(imp?.Importdatum),
@@ -216,8 +228,8 @@ export function readKit(db: AccessDb, file: string): ProductDb {
       };
       const manufacturer = makers.get(p.Hersteller_ID) ?? '';
       out.push({
-        key: v.article || `${str(p.Produktnummer)}#${v.index}`, manufacturer, part, series: base, name, articleNo: v.article, props, source, kinds, fields, geometry: key, levels: levelsOf(store, key),
-        haystack: [manufacturer, base, name, v.article, v.ean, texts[1], texts[2], str(p.Serie)].join(' ').toLowerCase(),
+        key: v.article || `${str(p.Produktnummer)}#${v.index}`, manufacturer, part, series: base, name, articleNo: v.article, props, source, kinds, fields, lengths: [...new Set(lengths)], geometry: key, levels: levelsOf(store, key),
+        haystack: [manufacturer, base, name, v.article, v.ean, texts[1], texts[2], str(p.Serie), part === 6 ? fields.find((f) => f.name === 'Typ')?.value ?? '' : ''].join(' ').toLowerCase(),
       });
     }
   }
@@ -229,9 +241,11 @@ export function readKit(db: AccessDb, file: string): ProductDb {
   };
 }
 
-/** The part of a database product that is copied into the project, with its drawable geometry. */
-export function snapshotOf(p: DbProduct, db: ProductDb): ProductSnapshot {
-  const { kinds: _k, haystack: _h, fields: _f, geometry, levels: _l, ...s } = p;
+/** The part of a database product that is copied into the project, with its drawable geometry and the length chosen from `lengths`. */
+export function snapshotOf(p: DbProduct, db: ProductDb, length?: number): ProductSnapshot {
+  const { kinds: _k, lengths: _n, haystack: _h, fields: _f, geometry, levels: _l, ...s } = p;
   const shape = geometry ? shapeOf(db.geometry, geometry) : undefined;
-  return { ...structuredClone(s), ...(shape && { shape }) };
+  const copy = structuredClone(s);
+  if (length && p.lengths.includes(length)) copy.props.length = { value: length, field: '710.01-F03' };
+  return { ...copy, ...(shape && { shape }) };
 }

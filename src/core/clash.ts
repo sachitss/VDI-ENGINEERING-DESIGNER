@@ -96,6 +96,7 @@ export function findClashes(design: Design, net: Network, geo: Geometry, sizes: 
     if (b.detail) continue;
     solids.push({ owner: b.comp, near: touching.get(b.comp) ?? new Set([b.comp]), insulated: 0, shape: b.shape });
   }
+  for (const b of geo.free) solids.push({ owner: b.comp, near: new Set(), insulated: 0, shape: b.shape });
   for (const b of beams(design)) solids.push({ owner: b.comp, near: new Set(), insulated: 0, shape: b.shape, structure: true });
 
   const best = new Map<string, Clash>();

@@ -4,12 +4,13 @@ import type { DbProduct, ProductDb } from './types';
 export interface Change { prop: PropKey | 'name' | 'status'; from: string; to: string }
 export interface AffectedComponent { comp: string; product: ProductSnapshot; state: 'changed' | 'missing'; changes: Change[]; replacement?: DbProduct; dataDate: string }
 
-function compare(a: ProductSnapshot, b: ProductSnapshot): Change[] {
+function compare(a: ProductSnapshot, b: DbProduct): Change[] {
   const out: Change[] = [];
   if (a.name !== b.name) out.push({ prop: 'name', from: a.name, to: b.name });
   if (a.source.status !== b.source.status) out.push({ prop: 'status', from: a.source.status, to: b.source.status });
   for (const k of new Set([...Object.keys(a.props), ...Object.keys(b.props)]) as Set<PropKey>) {
     const [x, y] = [a.props[k]?.value, b.props[k]?.value];
+    if (k === 'length' && x !== undefined && b.lengths.includes(x)) continue; // chosen by the engineer and still on offer
     if (x !== y) out.push({ prop: k, from: String(x ?? '–'), to: String(y ?? '–') });
   }
   return out;
@@ -27,7 +28,8 @@ const newest = (l: DbProduct[]) => l.reduce((a, b) => (b.source.version > a.sour
 export function affectedComponents(project: Project, db: ProductDb | null): AffectedComponent[] {
   if (!db) return [];
   const out: AffectedComponent[] = [];
-  for (const [comp, { product: p }] of Object.entries(project.design.overrides)) {
+  const used: [string, ProductSnapshot | undefined][] = [...Object.entries(project.design.overrides).map(([id, o]) => [id, o.product] as [string, typeof o.product]), ...(project.design.free ?? []).map((x) => [x.id, x.product] as [string, ProductSnapshot])];
+  for (const [comp, p] of used) {
     if (!p) continue;
     const range = db.products.filter((x) => x.manufacturer === p.manufacturer && x.part === p.part);
     if (!range.length) continue; // another manufacturer's database says nothing about this product

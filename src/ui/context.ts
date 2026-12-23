@@ -1,6 +1,6 @@
 import { createContext, useContext } from 'react';
 import type { Solution } from '../core/engine';
-import type { Design, Kind, Project } from '../core/model';
+import type { Design, FreeProduct, Kind, Project } from '../core/model';
 import type { Lang } from '../i18n';
 import type { ProductSnapshot } from '../core/model';
 import type { ProductDb } from '../products/types';
@@ -25,6 +25,11 @@ export interface Vis {
 }
 export const VIS: Vis = { detail: 'coarse', shade: 'edges', transparent: false, colours: true, ports: false, insulation: false, structure: true, grid: false, measure: false };
 
+/** A product waiting for its place: on a pipe of the schematic, or free in the room. */
+export type Placing =
+  | { mode: 'pipe'; kind: Kind; product: ProductSnapshot }
+  | ({ mode: 'room'; /** Existing item that is moved. */ move?: string } & Pick<FreeProduct, 'product' | 'box' | 'basis' | 'turns' | 'z'>);
+
 export interface AppState {
   lang: Lang;
   t: (de: string, en: string) => string;
@@ -37,6 +42,9 @@ export interface AppState {
   setProject: (p: Project) => void;
   armed: Kind | null;
   arm: (k: Kind | null) => void;
+  placing: Placing | null;
+  /** Starts placing in the matching view; null ends it. */
+  place: (p: Placing | null) => void;
   /** The kit database opened in this session; it is never stored by this application. */
   products: ProductDb | null;
   vis: Vis;

@@ -1,7 +1,7 @@
 # VDI Engineering Designer
 
 Design tool for building services that works with real VDI 3805 manufacturer products.
-Version 0.2 covers the first system: heating distributors (Verteiler) with plant room, from product selection to calculation, 3D, clash check, IFC and bill of materials. The interface is in German and English.
+Version 0.3 covers the first system: heating distributors (Verteiler) with plant room, from product selection to calculation, 3D, clash check, IFC and bill of materials. The interface is in German and English.
 
 Products come from the **VDI DMS Kit** (MS Access). The kit imports, stores and maintains the catalogues; this application opens its database read-only.
 
@@ -20,11 +20,15 @@ Products come from the **VDI DMS Kit** (MS Access). The kit imports, stores and 
 
 1. **System**: set generator, decoupling, circuits, consumers, pipe rules and room. The network, sizes, schematic and 3D model follow at once.
 2. **Products**: open `VDI_Backend.accdb` or a project database (`VDI_DMS\Projekte\…`). Select a component in the schematic, then assign a product. Its kvs, size, temperature limit and dimensions replace the estimates.
-3. **Components**: drag a component onto a pipe, or select one and drag, delete or relabel it.
-4. **Checks**: every finding links to the component and says what to do. Nothing is changed automatically.
-5. **Revisions** freeze a state; **Product changes** compares assigned products with the opened database and waits for your approval.
-6. **Export**: report, IFC4, DXF, SVG, CSV, project file.
-7. **Level of detail**: ribbon, group VDI 3805. *Coarse* (Grob, key G) draws record 970.02 of the manufacturer, *Fine* (Fein, key D) record 970.03, *Symbol* simplified bodies. If a manufacturer supplies only one level, that one is shown and counted above the 3D view. Products assigned before version 0.2 carry no geometry; assign them again.
+3. **Insert** (ribbon, key I): one button per VDI 3805 part, grouped by discipline. Pick manufacturer, range and variant, then place it: valves and pumps on a pipe of the schematic (or click a component of the same kind to give it the product), generators as the plant's generator, everything else free in the room. R turns a product, Esc ends placing. Free products appear in 3D, plan, bill of materials, IFC and clash check; they are not connected to pipes and not calculated. Parts missing in the opened database are greyed out.
+4. **Components**: drag a component onto a pipe, or select one and drag, delete or relabel it.
+5. **Checks**: every finding links to the component and says what to do. Nothing is changed automatically.
+6. **Revisions** freeze a state; **Product changes** compares assigned products with the opened database and waits for your approval.
+7. **Export**: report, IFC4, DXF, SVG, CSV, project file.
+8. **Level of detail**: ribbon, group VDI 3805. *Coarse* (Grob, key G) draws record 970.02 of the manufacturer, *Fine* (Fein, key D) record 970.03, *Symbol* simplified bodies. If a manufacturer supplies only one level, that one is shown and counted above the 3D view. Products assigned before version 0.2 carry no geometry; assign them again.
+9. **Colour theme**: light, dark or like the system, in the ribbon under View and Settings. Reports and drawings stay light.
+
+Radiators (part 6) are mostly described by formulas; they are inserted as a box from the stated height, depth and the length you choose.
 
 Geometry limits: blocks whose size comes from a manufacturer formula and some transition pieces are not drawn, and cut-outs are not applied. The product view lists what is missing. The detailed shapes are for display; clash detection and IFC still use the envelopes.
 
@@ -38,3 +42,5 @@ Geometry limits: blocks whose size comes from a manufacturer formula and some tr
 - Other disciplines (ventilation, sanitary, cooling, electrical, fire protection) are planned, see [docs/architecture.md](docs/architecture.md).
 
 Do not commit kit databases, VDI 3805 catalogues or guideline texts here; `.gitignore` excludes them.
+
+Powered by BIMDAS | Ing.-Büro Sachit Shrestha. The logo in `src/assets` belongs to its owner and is not covered by any licence of this code.

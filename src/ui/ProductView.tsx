@@ -2,19 +2,21 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { ProductSnapshot } from '../core/model';
-import { useApp } from './context';
+import { useApp, type Vis } from './context';
 import { DetailSwitch } from './DetailSwitch';
 import { Row } from './fields';
 import { edgesOf, levelGeometry, pickLevel, portMarks, UPRIGHT } from './solids';
 
-/** The manufacturer's geometry of one product with the switch between record 970.02 and 970.03. */
-export function ProductView({ product, onClose }: { product: ProductSnapshot; onClose: () => void }) {
-  const { t, vis, setVis, lang } = useApp();
+const levelOf = (product: ProductSnapshot, vis: Vis) => pickLevel(product.shape, vis.detail === 'envelope' ? 'coarse' : vis.detail);
+
+/** Turntable picture of one product. */
+export function ProductCanvas({ product }: { product: ProductSnapshot }) {
+  const { t, vis, setVis } = useApp();
   const host = useRef<HTMLDivElement>(null);
   const api = useRef<{ root: THREE.Group; render: () => void; fit: () => void } | null>(null);
   const [failed, setFailed] = useState(false);
   const shape = product.shape;
-  const picked = pickLevel(shape, vis.detail === 'envelope' ? 'coarse' : vis.detail);
+  const picked = levelOf(product, vis);
 
   useEffect(() => {
     const el = host.current!;
@@ -64,6 +66,19 @@ export function ProductView({ product, onClose }: { product: ProductSnapshot; on
     if (first.current) { first.current = false; a.fit(); }
     a.render();
   }, [picked?.level, shape, vis]);
+  return (
+    <div className="pcanvas"><div ref={host} className="three" aria-label={t('Produktgeometrie', 'Product geometry')} />
+      {failed && <div className="empty">{t('Dieser Browser stellt kein WebGL bereit.', 'This browser does not provide WebGL.')}</div>}
+      <div className="canvas-tools"><label><input type="checkbox" checked={vis.ports} onChange={(e) => setVis({ ports: e.target.checked })} /> {t('Anschlüsse', 'Connections')}</label><button onClick={() => api.current?.fit()}>{t('Einpassen', 'Fit')}</button></div>
+    </div>
+  );
+}
+
+/** The manufacturer's geometry of one product with the switch between record 970.02 and 970.03. */
+export function ProductView({ product, onClose }: { product: ProductSnapshot; onClose: () => void }) {
+  const { t, vis, lang } = useApp();
+  const shape = product.shape;
+  const picked = levelOf(product, vis);
   useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); }; addEventListener('keydown', k); return () => removeEventListener('keydown', k); }, [onClose]);
 
   const l = picked?.level;
@@ -75,10 +90,7 @@ export function ProductView({ product, onClose }: { product: ProductSnapshot; on
       <div className="dialog pview" role="dialog" aria-modal aria-label={t('Produktansicht', 'Product view')}>
         <header><h2>{product.name}</h2><DetailSwitch shape={shape} /><button autoFocus onClick={onClose}>{t('Schließen', 'Close')}</button></header>
         <div className="pbody">
-          <div className="pcanvas"><div ref={host} className="three" aria-label={t('Produktgeometrie', 'Product geometry')} />
-            {failed && <div className="empty">{t('Dieser Browser stellt kein WebGL bereit.', 'This browser does not provide WebGL.')}</div>}
-            <div className="canvas-tools"><label><input type="checkbox" checked={vis.ports} onChange={(e) => setVis({ ports: e.target.checked })} /> {t('Anschlüsse', 'Connections')}</label><button onClick={() => api.current?.fit()}>{t('Einpassen', 'Fit')}</button></div>
-          </div>
+          <ProductCanvas product={product} />
           <div className="scroll"><section>
             <Row label={t('Hersteller', 'Manufacturer')}>{product.manufacturer}</Row>
             {product.articleNo && <Row label={t('Artikelnummer', 'Article number')}>{product.articleNo}</Row>}
