@@ -43,6 +43,8 @@ Rules:
 
 **Main database** (`src/products/catalogue.ts`): a compressed read-only copy of what the designer needs from several kit databases. Every database stays a part of its own with its own field names and geometry; shapes and technical data are unpacked only for the product that is looked at. It is a copy for reading: import and maintenance stay in the kit, and a changed kit database is added again and replaces its part.
 
+**Product groups** (`PRODUCT_GROUPS` in `src/products/registry.ts`, `src/ui/useCatalogue.ts`): the header of each part lists its catalogues, so the application knows the contents without unpacking them. Only databases with a group that the project has chosen (`Project.groups`) are unpacked. This works best if every kit database holds one group; mixed databases also work, their other products are left out of the lists.
+
 Limits: the whole file is loaded into memory, so large databases need a 64-bit browser with enough memory. Password-protected databases are refused. Saved Access queries are not used.
 
 ## Connection logic

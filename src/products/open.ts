@@ -1,5 +1,4 @@
 import { readFile, type Order, type Reply } from './read';
-import type { ProductDb } from './types';
 import { KitError } from './types';
 import KitWorker from './worker?worker&inline';
 
@@ -16,7 +15,7 @@ function inWorker(order: Order): Promise<Reply | null> {
 }
 
 /** Reads a database or a main catalogue in a worker so that the interface stays usable. Without workers it is read in the page, which stands still meanwhile. */
-export async function openKit(order: Order): Promise<ProductDb[]> {
+export async function openKit(order: Order): Promise<Exclude<Reply, { error: unknown }>> {
   let r = await inWorker(order);
   if (!r) {
     // Lets the page show its message first.
@@ -24,5 +23,5 @@ export async function openKit(order: Order): Promise<ProductDb[]> {
     r = await readFile(order);
   }
   if ('error' in r) throw new KitError(r.error);
-  return r.dbs;
+  return r;
 }

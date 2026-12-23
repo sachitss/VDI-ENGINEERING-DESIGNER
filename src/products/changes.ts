@@ -4,6 +4,9 @@ import type { DbProduct, ProductDb } from './types';
 export interface Change { prop: PropKey | 'name' | 'status'; from: string; to: string }
 export interface AffectedComponent { comp: string; product: ProductSnapshot; state: 'changed' | 'missing'; changes: Change[]; replacement?: DbProduct; dataDate: string }
 
+/** The kit writes a maker as its first catalogue does, so capitals differ between databases. */
+export const sameMaker = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
+
 function compare(a: ProductSnapshot, b: DbProduct): Change[] {
   const out: Change[] = [];
   if (a.name !== b.name) out.push({ prop: 'name', from: a.name, to: b.name });
@@ -31,7 +34,7 @@ export function affectedComponents(project: Project, db: ProductDb | null): Affe
   const used: [string, ProductSnapshot | undefined][] = [...Object.entries(project.design.overrides).map(([id, o]) => [id, o.product] as [string, typeof o.product]), ...(project.design.free ?? []).map((x) => [x.id, x.product] as [string, ProductSnapshot])];
   for (const [comp, p] of used) {
     if (!p) continue;
-    const range = db.products.filter((x) => x.manufacturer === p.manufacturer && x.part === p.part);
+    const range = db.products.filter((x) => sameMaker(x.manufacturer, p.manufacturer) && x.part === p.part);
     if (!range.length) continue; // another manufacturer's database says nothing about this product
     const same = range.filter((x) => x.key === p.key);
     if (!same.length) {

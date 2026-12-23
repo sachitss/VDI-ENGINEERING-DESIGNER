@@ -17,7 +17,11 @@ const BLOCK_NUMBERS = 250_000;
 const BLOCK_PRODUCTS = 400;
 
 type Span = [at: number, length: number];
-interface Header { file: string; count: number; products: Span[]; meta: Span; shapes: Span[]; texts: Span[] }
+interface Header { file: string; count: number; products: Span[]; meta: Span; shapes: Span[]; texts: Span[]; /** Missing in files of version 0.9.0. */ catalogues?: Holding[] }
+/** One catalogue in a database: identity, VDI 3805 part, manufacturer and number of variants. */
+export interface Holding { key: string; part: number; maker: string; file: string; n: number }
+/** A database of the main catalogue as it is stored, before any product is unpacked. */
+export interface Stored { file: string; part: Uint8Array<ArrayBuffer>; catalogues: Holding[]; /** The contents had to be counted; storing the new `part` saves that next time. */ upgraded?: true }
 interface Meta {
   imports: DbImport[]; skipped: ProductDb['skipped']; dataFields: Source['dataFields']; titles: Source['titles'];
   ids: [string, number][]; importOf: [number, number][]; at: [number, [number, number, number]][]; links: [string, number[]][];
@@ -26,6 +30,17 @@ interface Meta {
 
 const packJson = (x: unknown) => deflateSync(strToU8(JSON.stringify(x)), { level: 6 });
 const readJson = <T>(b: Uint8Array): T => JSON.parse(strFromU8(inflateSync(b))) as T;
+
+/** Header, then the blocks. Positions of blocks count from the end of the header, so it can be replaced. */
+function assemble(h: Header, blocks: Uint8Array[]): Uint8Array<ArrayBuffer> {
+  const header = strToU8(JSON.stringify(h));
+  const out = new Uint8Array(4 + header.length + blocks.reduce((a, b) => a + b.length, 0));
+  new DataView(out.buffer).setUint32(0, header.length, true);
+  out.set(header, 4);
+  let p = 4 + header.length;
+  for (const b of blocks) { out.set(b, p); p += b.length; }
+  return out;
+}
 
 /** Compresses a database that was just read from the kit. */
 export function encode(db: ProductDb): Uint8Array<ArrayBuffer> {
@@ -60,18 +75,24 @@ export function encode(db: ProductDb): Uint8Array<ArrayBuffer> {
     imports: db.imports, skipped: db.skipped, dataFields: s.dataFields, titles: s.titles, at,
     ids: [...g.ids], importOf: [...g.importOf], links: [...g.links], unknown: [...g.unknown], envelopes: [...g.envelopes].map(([k, v]) => [k, [...v]]), colours: [...g.colours], rooms: [...g.rooms],
   };
-  const header = strToU8(JSON.stringify({ file: db.file, count: db.products.length, products, meta: add(packJson(meta)), shapes, texts } satisfies Header));
-  const out = new Uint8Array(4 + header.length + size);
-  new DataView(out.buffer).setUint32(0, header.length, true);
-  out.set(header, 4);
-  let p = 4 + header.length;
-  for (const b of blocks) { out.set(b, p); p += b.length; }
-  return out;
+  return assemble({ file: db.file, count: db.products.length, products, meta: add(packJson(meta)), shapes, texts, catalogues: holdings(db.products) }, blocks);
+}
+
+function headerOf(part: Uint8Array): [Header, start: number] {
+  const start = 4 + new DataView(part.buffer, part.byteOffset).getUint32(0, true);
+  return [JSON.parse(strFromU8(part.subarray(4, start))) as Header, start];
+}
+
+/** What a database holds, without unpacking its products. */
+export function glance(part: Uint8Array<ArrayBuffer>): Stored {
+  const [h, start] = headerOf(part);
+  if (h.catalogues) return { file: h.file, part, catalogues: h.catalogues };
+  const catalogues = holdings(decode(part).products);
+  return { file: h.file, part: assemble({ ...h, catalogues }, [part.subarray(start)]), catalogues, upgraded: true };
 }
 
 export function decode(part: Uint8Array<ArrayBuffer>): ProductDb {
-  const start = 4 + new DataView(part.buffer, part.byteOffset).getUint32(0, true);
-  const h = JSON.parse(strFromU8(part.subarray(4, start))) as Header;
+  const [h, start] = headerOf(part);
   const block = ([at, length]: Span) => part.subarray(start + at, start + at + length);
   const m = readJson<Meta>(block(h.meta));
   const products = h.products.flatMap((x) => readJson<DbProduct[]>(block(x)));
@@ -118,35 +139,56 @@ export function pieces(parts: Uint8Array<ArrayBuffer>[]): Uint8Array<ArrayBuffer
   return [strToU8(MAGIC) as Uint8Array<ArrayBuffer>, ...parts.flatMap((p) => { const n = new Uint8Array(4); new DataView(n.buffer).setUint32(0, p.length, true); return [n, p]; })];
 }
 
-/** The same catalogue file, maker, part and data date. */
-const catalogueOf = (p: DbProduct) => [p.manufacturer, p.part, p.source.file, p.source.edition, p.source.dataDate].join('|');
+/** The same catalogue file, maker, part and data date. The kit writes a maker as its first catalogue does, so capitals differ between databases. */
+const catalogueOf = (p: DbProduct) => [p.manufacturer.toLowerCase(), p.part, p.source.file, p.source.edition, p.source.dataDate].join('|');
+function holdings(products: DbProduct[]): Holding[] {
+  const by = new Map<string, Holding>();
+  for (const p of products) {
+    const key = catalogueOf(p);
+    const h = by.get(key);
+    if (h) h.n++; else by.set(key, { key, part: p.part, maker: p.manufacturer, file: p.source.file, n: 1 });
+  }
+  return [...by.values()];
+}
+/** Every catalogue once, also if several databases hold it. */
+export const distinct = (list: Stored[]): Holding[] => { const by = new Map<string, Holding>(); for (const s of list) for (const h of s.catalogues) if (!by.has(h.key)) by.set(h.key, h); return [...by.values()]; };
+/** Files of catalogues that more than one database holds. */
+export const repeated = (list: Stored[]): string[] => { const seen = new Set<string>(), out = new Set<string>(); for (const s of list) for (const h of s.catalogues) { if (seen.has(h.key)) out.add(h.file); seen.add(h.key); } return [...out].sort(); };
 
 /**
  * Joins databases. A catalogue that several of them hold is taken from the first one only; different
- * editions all stay and can be told apart by their catalogue file and data date.
+ * editions all stay and can be told apart by their catalogue file and data date. `parts` limits the
+ * result to these VDI 3805 parts.
  */
-export function join(dbs: ProductDb[], file: string): ProductDb & { twice: string[] } {
+export function join(dbs: ProductDb[], file: string, parts?: ReadonlySet<number>): ProductDb {
   const home = new Map<string, string>();
-  const twice = new Set<string>();
   const products: DbProduct[] = [];
   const skipped = new Map<ProductDb['skipped'][number]['reason'], number>();
   dbs.forEach((d, src) => {
     for (const p of d.products) {
+      if (parts && !parts.has(p.part)) continue;
       const key = catalogueOf(p);
       const first = home.get(key);
       if (first === undefined) home.set(key, d.file);
-      else if (first !== d.file) { twice.add(p.source.file); continue; }
+      else if (first !== d.file) continue;
       products.push(p.src === src ? p : { ...p, src });
     }
     for (const s of d.skipped) skipped.set(s.reason, (skipped.get(s.reason) ?? 0) + s.n);
   });
   const seen = new Set<string>();
-  const imports = dbs.flatMap((d) => d.imports).filter((i) => { const k = `${i.file}|${i.part}|${i.edition}|${i.dataDate}`; return !seen.has(k) && !!seen.add(k); });
-  return { file, products, imports, sources: dbs.map((d) => d.sources[0]!), skipped: [...skipped].map(([reason, n]) => ({ reason, n })), twice: [...twice].sort() };
+  const imports = dbs.flatMap((d) => d.imports).filter((i) => { if (parts && !parts.has(Number(i.part))) return false; const k = `${i.file}|${i.part}|${i.edition}|${i.dataDate}`; return !seen.has(k) && !!seen.add(k); });
+  return { file, products, imports, sources: dbs.map((d) => d.sources[0]!), skipped: [...skipped].map(([reason, n]) => ({ reason, n })) };
 }
 
-/** Adds databases to a catalogue. One with the same file name is replaced, so an updated project database can simply be added again. */
-export const withDbs = (old: ProductDb[], more: ProductDb[]): ProductDb[] => {
+/**
+ * Adds databases to a catalogue. One with the same file name is replaced, so an updated project database
+ * can simply be added again. An older one whose catalogues are all in the new ones is taken out, so that
+ * databases sorted in another way do not double everything.
+ */
+export function withDbs(old: Stored[], more: Stored[]): { list: Stored[]; replaced: string[] } {
   const by = new Map(more.map((d) => [d.file, d]));
-  return [...old.map((d) => { const x = by.get(d.file); by.delete(d.file); return x ?? d; }), ...by.values()];
-};
+  const now = new Set(more.flatMap((d) => d.catalogues.map((h) => h.key)));
+  const replaced = old.filter((d) => !by.has(d.file) && d.catalogues.every((h) => now.has(h.key))).map((d) => d.file);
+  const stay = old.filter((d) => !replaced.includes(d.file)).map((d) => { const x = by.get(d.file); by.delete(d.file); return x ?? d; });
+  return { list: [...stay, ...by.values()], replaced };
+}

@@ -4,6 +4,7 @@ import { assignProduct, INSERTABLE, replaceFree } from '../core/edit';
 import { fullName, type Kind, type Mount } from '../core/model';
 import { fmt, KIND, nameOf } from '../i18n';
 import { matches, NO_FILTER, sizes, type Filter } from '../products/filter';
+import { sameMaker } from '../products/changes';
 import { snapshotOf } from '../products/kit';
 import { partName, usualMount } from '../products/registry';
 import type { DbProduct } from '../products/types';
@@ -51,7 +52,7 @@ export function InsertDialog({ part, setPart, targets, onClose }: { part: number
   const all = useMemo(() => (known && strict ? whole.filter((p) => p.kinds.includes(kind!)) : whole), [whole, known, strict, kind]);
   const makers = useMemo(() => [...new Set(all.map((p) => p.manufacturer))].sort((a, b) => a.localeCompare(b)), [all]);
   /** '' = all manufacturers. */
-  const now = maker === ANY ? '' : makers.includes(maker) ? maker : makers[0] ?? '';
+  const now = maker === ANY ? '' : makers.includes(maker) ? maker : makers.find((m) => sameMaker(m, maker)) ?? makers[0] ?? '';
   const files = useMemo(() => optionsFor(all, { maker: now, file: '', part }).files, [all, now, part]);
   const from = files.some(([f]) => f === file) ? file : '';
   const base = useMemo(() => all.filter((p) => (!now || p.manufacturer === now) && (!from || p.source.file === from)), [all, now, from]);

@@ -23,9 +23,10 @@ import { schematicSvg } from '../io/schematicSvg';
 import { db } from '../store/db';
 import { backups, folders } from '../store/backup';
 import { BackupDialog, INTERVALS } from './BackupDialog';
-import { GROUPS, PARTS } from '../products/registry';
+import { groupOf, GROUPS, PARTS, PRODUCT_GROUPS } from '../products/registry';
 import { openKit } from '../products/open';
-import { FILE_END, join as joinDbs, pieces, withDbs } from '../products/catalogue';
+import { distinct, FILE_END, pieces, withDbs, type Stored } from '../products/catalogue';
+import { useCatalogue } from './useCatalogue';
 import { mainStore } from '../store/catalogue';
 import { CatalogueDialog } from './CatalogueDialog';
 import { ContextMenu, type MenuItem } from './ContextMenu';
@@ -70,11 +71,11 @@ export function App() {
   const [zoomStep, setZoomStep] = useState<ZoomStep>({ n: 0, k: 1 });
   const [theme, setTheme] = useState<Theme>(() => { try { return THEMES.find((x) => x === localStorage.getItem('ved-theme')) ?? 'system'; } catch { return 'system'; } });
   const [view, setView] = useState<View>('schematic');
-  /** Kit databases of the main database, and one that was opened on its own and is used instead. */
-  const [dbs, setDbsState] = useState<ProductDb[]>([]);
+  /** The main database, and a database that was opened on its own and is used instead. */
+  const inUse = [...new Set([...Object.values(project.design.overrides).map((o) => o.product?.part), ...(project.design.free ?? []).map((x) => x.product.part)])].filter((x) => x !== undefined).sort((a, b) => a - b).join();
+  const { dbs, setDbs: setDbsState, held, active, main, unpacking } = useCatalogue(project.groups, inUse, lang === 'de' ? 'Hauptdatenbank' : 'Main database', (e) => { wanted.current = null; setToast({ text: t(...why[e instanceof KitError ? e.code : 'failed']), bad: true }); });
   const dbsNow = useRef(dbs);
   const [single, setSingle] = useState<ProductDb | null>(null);
-  const main = useMemo(() => (dbs.length ? joinDbs(dbs, lang === 'de' ? 'Hauptdatenbank' : 'Main database') : null), [dbs, lang]);
   const products = single ?? main;
   const [catalogue, setCatalogue] = useState(false);
   const [reading, setReading] = useState('');
@@ -217,10 +218,10 @@ export function App() {
     memory: ['Die Datenbank ist zu groß für diesen Browser. Im Kit eine kleinere Projektdatenbank anlegen.', 'The database is too large for this browser. Create a smaller project database in the kit.'],
   };
   /** Changes the main database and keeps it in this browser. */
-  const setDbs = async (next: ProductDb[]) => {
+  const setDbs = async (next: Stored[]) => {
     dbsNow.current = next;
     setDbsState(next);
-    try { await (next.length ? mainStore.write(new Blob(pieces(next.map((d) => d.sources[0]!.part!)))) : mainStore.clear()); setKept(true); } catch { setKept(false); }
+    try { await (next.length ? mainStore.write(new Blob(pieces(next.map((d) => d.part)))) : mainStore.clear()); setKept(true); } catch { setKept(false); }
   };
   /** Continues what waited for a database: opens the product browser. */
   const goOn = (d: ProductDb) => {
@@ -236,33 +237,32 @@ export function App() {
     if (readingNow.current || !files.length) return;
     readingNow.current = true;
     const joined = toMain || files.length > 1 || files[0]!.name.toLowerCase().endsWith(FILE_END);
-    const got: ProductDb[] = [];
+    const got: Stored[] = [];
+    let alone: ProductDb | undefined;
     const failed: string[] = [];
     for (const [i, f] of files.entries()) {
       const text = `${files.length > 1 ? `${i + 1}/${files.length}: ` : ''}${t(`${f.name} wird gelesen …`, `Reading ${f.name} …`)}`;
       setReading(text);
       setToast({ text, bad: false });
-      try { got.push(...await openKit({ file: f, name: f.name, join: joined })); } catch (e) { failed.push(`${f.name}: ${t(...why[e instanceof KitError ? e.code : 'notAccess'])}`); }
+      try { const x = await openKit({ file: f, name: f.name, mode: joined ? 'store' : 'alone' }); got.push(...x.stored); alone = x.dbs[0]; } catch (e) { failed.push(`${f.name}: ${t(...why[e instanceof KitError ? e.code : 'notAccess'])}`); }
     }
     let text = '';
     if (got.length) {
       setChoice(ALL);
-      if (joined) {
-        const next = withDbs(dbsNow.current, got);
-        setSingle(null);
-        await setDbs(next);
-        const d = joinDbs(next, '');
-        goOn(d);
-        text = t(`Hauptdatenbank: ${d.products.length.toLocaleString(lang)} Produktvarianten aus ${next.length} Kit-Datenbanken`, `Main database: ${d.products.length.toLocaleString(lang)} product variants from ${next.length} kit databases`);
-      } else {
-        const d = got[0]!;
-        setSingle(d);
-        goOn(d);
-        text = `${d.file}: ${d.products.length.toLocaleString(lang)} ${t('Produktvarianten', 'product variants')}`;
-      }
+      const { list, replaced } = withDbs(dbsNow.current, got);
+      setSingle(null);
+      await setDbs(list);
+      const n = distinct(list).reduce((a, h) => a + h.n, 0);
+      text = [t(`Hauptdatenbank: ${n.toLocaleString(lang)} Produktvarianten aus ${list.length} Kit-Datenbanken`, `Main database: ${n.toLocaleString(lang)} product variants from ${list.length} kit databases`),
+        replaced.length && t(`Ersetzt, weil alle Kataloge auch in den neuen Datenbanken sind: ${replaced.join(', ')}`, `Replaced because the new databases hold all their catalogues: ${replaced.join(', ')}`)].filter(Boolean).join('\n');
+    } else if (alone) {
+      setChoice(ALL);
+      setSingle(alone);
+      goOn(alone);
+      text = `${alone.file}: ${alone.products.length.toLocaleString(lang)} ${t('Produktvarianten', 'product variants')}`;
     }
     setToast({ text: [text, ...failed].filter(Boolean).join('\n'), bad: failed.length > 0 });
-    wanted.current = null;
+    if (!got.length) wanted.current = null;
     readingNow.current = false;
     setReading('');
   };
@@ -275,14 +275,17 @@ export function App() {
         if (!file || stop || readingNow.current) return;
         readingNow.current = true;
         setReading('…');
-        const list = await openKit({ file, name: '', join: true });
-        if (!stop) { dbsNow.current = list; setDbsState(list); goOn(joinDbs(list, '')); }
+        const { stored: list } = await openKit({ file, name: '', mode: 'store' });
+        if (!stop) { if (list.some((x) => x.upgraded)) void setDbs(list); else { dbsNow.current = list; setDbsState(list); } }
       } catch (e) { if (e instanceof KitError) setToast({ text: t(...why[e.code]), bad: true }); }
       readingNow.current = false;
       setReading('');
     })();
     return () => { stop = true; };
   }, []);
+  useEffect(() => { if (main && !single && !unpacking && !reading && wanted.current !== null) goOn(main); }, [main, single, unpacking, reading]);
+  /** Product groups the project loads; all of them again if every one is chosen. */
+  const setGroups = (ids: string[]) => { setChoice(ALL); setProjectState((p) => ({ ...p, groups: [...held.keys()].every((no) => ids.includes(groupOf(no))) ? undefined : ids })); };
 
   const download = (name: string, content: string | ArrayBuffer, type: string) => save(`${project.name.replace(/[^\p{L}\p{N}_-]+/gu, '_')}${name}`, content, type);
   const save = (name: string, content: string | ArrayBuffer | Blob, type = 'application/json') => {
@@ -342,12 +345,23 @@ export function App() {
     if (p?.mode === 'room') setView((v) => (v === 'persp' || v === 'iso' ? v : p.mount === 'wall' ? 'persp' : 'plan'));
   };
   const inDb = useMemo(() => { const m = new Map<number, number>(); for (const x of products?.products ?? []) m.set(x.part, (m.get(x.part) ?? 0) + 1); return m; }, [products]);
+  /** The main database holds this part, but the project does not load its product group. */
+  const asleep = (no: number) => !single && held.has(no) && !active.has(no);
   /** Opens the product browser for a part; asks for the database first if none is open. -1 = any part. */
   const browse = (part: number, ids: string[] = []) => {
     setTargets(ids);
+    if (asleep(part)) {
+      const g = groupOf(part);
+      wanted.current = part;
+      setGroups([...new Set([...active].map(groupOf)), g]);
+      const name = PRODUCT_GROUPS.find((x) => x.id === g);
+      setToast({ text: t(`Produktgruppe „${name?.de ?? 'Weitere'}“ für dieses Projekt eingeschaltet`, `Product group “${name?.en ?? 'Other'}” switched on for this project`), bad: false });
+      return;
+    }
     if (products) { setInsert(part < 0 || (ids.length && !inDb.has(part)) ? insert ?? products.products[0]!.part : part); return; }
+    if (dbs.length && !unpacking) { setCatalogue(true); return; } // no product group is chosen
     wanted.current = part;
-    if (readingNow.current) setToast({ text: t('Die Hauptdatenbank wird noch gelesen. Die Produktauswahl öffnet sich danach.', 'The main database is still being read. The product selection opens afterwards.'), bad: false }); else file.current!.click();
+    if (readingNow.current || unpacking) setToast({ text: t('Die Hauptdatenbank wird noch gelesen. Die Produktauswahl öffnet sich danach.', 'The main database is still being read. The product selection opens afterwards.'), bad: false }); else file.current!.click();
   };
   /** Opens the product browser with the manufacturer, catalogue and part chosen in the ribbon. */
   const browseChoice = () => browse(choice.part || (choices.parts[0]?.[0] ?? -1));
@@ -367,7 +381,7 @@ export function App() {
     coarse: { icon: 'coarse', label: t('Grob [970.02]', 'Coarse [970.02]'), key: 'G', big: true, on: vis.detail === 'coarse', run: () => detail('coarse') },
     fine: { icon: 'fine', label: t('Fein [970.03]', 'Fine [970.03]'), key: 'D', big: true, on: vis.detail === 'fine', run: () => detail('fine') },
     data: { icon: 'data', label: t('Produktdatenbank öffnen', 'Open product database'), big: true, hint: t('Eine Access-Datenbank des Kits für sich, mehrere auf einmal oder eine Hauptdatenbank-Datei (.vedcat)', 'One Access database of the kit on its own, several at once, or a main database file (.vedcat)'), run: () => { wanted.current = null; setTargets([]); file.current!.click(); } },
-    main: { icon: 'maindb', label: t('Hauptdatenbank', 'Main database'), big: true, on: !!products && products === main, hint: main ? `${main.products.length.toLocaleString(lang)} ${t('Varianten aus', 'variants from')} ${dbs.length} ${t('Kit-Datenbanken', 'kit databases')}` : t('Mehrere Kit-Datenbanken zu einer verbinden', 'Join several kit databases into one'), run: () => setCatalogue(true) },
+    main: { icon: 'maindb', label: t('Hauptdatenbank', 'Main database'), big: true, on: !!main && products === main, hint: main ? `${t('Produktgruppen für dieses Projekt wählen', 'Choose the product groups for this project')}. ${main.products.length.toLocaleString(lang)} ${t('Varianten geladen', 'variants loaded')}` : t('Mehrere Kit-Datenbanken zu einer verbinden', 'Join several kit databases into one'), run: () => setCatalogue(true) },
     zoomIn: { icon: 'zoomin', label: t('Vergrößern', 'Zoom in'), key: '+', run: () => zoomBy(1 / 1.4) },
     zoomOut: { icon: 'zoomout', label: t('Verkleinern', 'Zoom out'), key: '−', run: () => zoomBy(1.4) },
     measure: { icon: 'measure', label: t('Punkt–Punkt', 'Point to point'), key: 'M', big: true, on: vis.measure, run: () => { setToolState(null); setVis({ measure: !vis.measure }); to3d(); } },
@@ -378,8 +392,8 @@ export function App() {
   const shades = [...styles(t).map(([k, label]) => shade(k, k, label)), flag('transparent', 'glass', t('Transparenz', 'Transparency'))];
   const partButton = (no: number, name: string): Command => { const n = inDb.get(no); return {
     icon: `p${no}`, label: `${no}  ${name}`,
-    hint: products ? `${t('Blatt', 'Part')} ${no}: ${n?.toLocaleString(lang)} ${t('Varianten', 'variants')}` : t(`Blatt ${no}: fragt zuerst nach der Produktdatenbank`, `Part ${no}: asks for the product database first`),
-    off: !!products && !n && t(`Blatt ${no} ist in dieser Datenbank nicht enthalten`, `Part ${no} is not in this database`), run: () => browse(no),
+    hint: asleep(no) ? t(`Blatt ${no}: Produktgruppe ist für dieses Projekt aus. Ein Klick schaltet sie ein.`, `Part ${no}: product group is off for this project. A click switches it on.`) : products ? `${t('Blatt', 'Part')} ${no}: ${n?.toLocaleString(lang)} ${t('Varianten', 'variants')}` : t(`Blatt ${no}: fragt zuerst nach der Produktdatenbank`, `Part ${no}: asks for the product database first`),
+    off: !!products && !n && !asleep(no) && t(`Blatt ${no} ist in dieser Datenbank nicht enthalten`, `Part ${no} is not in this database`), run: () => browse(no),
   }; };
   const other = [...inDb.keys()].filter((no) => !PARTS.some((x) => x.no === no)).sort((a, b) => a - b);
   const themes: Record<Theme, [string, string]> = { light: ['sun', t('Hell', 'Light')], dark: ['moon', t('Dunkel', 'Dark')], system: ['screen', t('Wie Windows', 'Like Windows')] };
@@ -613,7 +627,7 @@ export function App() {
   const shortcuts = [c.open, c.save, c.undo, c.redo, c.del, c.insert, { ...replace, label: t('Produkt tauschen oder zuordnen', 'Replace or assign product') }, c.coarse, c.fine, c.fit, c.zoomIn, c.zoomOut, ...cameras, c.measure].filter((x) => x.key);
 
   return (
-    <Ctx.Provider value={{ lang, t, project, sol, selected, select, picked, pick, movable, tool, setTool, form, setForm, snap, ghosts, setGhosts, change, setProject: setProjectState, armed, arm: (k) => { arm(k); if (k) setView('schematic'); }, products, choice, choices, pickChoice, menuAt, zoomStep, reading, vis, setVis, show, placing, place, dim, setDim, addDims, look, storey, setStorey, goPlan, draw, setDraw, drawing: { ...drawing, fallback }, setDrawing, plan: planShow, setPlan: setPlanShow }}>
+    <Ctx.Provider value={{ lang, t, project, sol, selected, select, picked, pick, movable, tool, setTool, form, setForm, snap, ghosts, setGhosts, change, setProject: setProjectState, armed, arm: (k) => { arm(k); if (k) setView('schematic'); }, products, choice, choices, pickChoice, menuAt, zoomStep, reading: reading || (unpacking ? '…' : ''), vis, setVis, show, placing, place, dim, setDim, addDims, look, storey, setStorey, goPlan, draw, setDraw, drawing: { ...drawing, fallback }, setDrawing, plan: planShow, setPlan: setPlanShow }}>
       <div className="app" style={{ '--left': panels.left ? '290px' : '26px', '--right': panels.right ? `${wide}px` : '26px', '--bottom': panels.bottom ? (bottomTab === 'library' ? 'max(230px, 42vh)' : '230px') : '28px' } as React.CSSProperties} onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }} onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); void openDatabases([...e.dataTransfer.files]); } }}>
         <header className="top">
           <strong className="brand">{APP_NAME}<small>powered by BIMDAS</small></strong>
@@ -635,8 +649,8 @@ export function App() {
         {panels.right ? <Properties onHide={() => fold('right')}>{!panels.bottom && <Powered />}</Properties> : <button className="strip right" aria-label={t('Rechtes Fenster ausklappen', 'Expand the right panel')} onClick={() => fold('right')}><i>«</i><span>{t('Eigenschaften', 'Properties')}</span></button>}
         {panels.bottom ? <div className="foot"><BottomPanel tab={bottomTab} setTab={setBottomTab} onHide={() => fold('bottom')} /><Powered /></div> : <button className="strip bottom" aria-label={t('Unteres Fenster ausklappen', 'Expand the bottom panel')} onClick={() => fold('bottom')}><i>▴</i><span>{t('Prüfung', 'Checks')}: {sol.issues.filter((x) => x.severity === 'error').length} {t('Fehler', 'errors')}, {sol.issues.filter((x) => x.severity === 'warning').length} {t('Warnungen', 'warnings')}</span></button>}
         {insert !== null && products && <InsertDialog part={insert} setPart={setInsert} targets={targets} onClose={closeInsert} />}
-        {catalogue && <CatalogueDialog dbs={dbs} main={main} twice={main?.twice ?? []} single={single} kept={kept} busy={reading} add={(f) => void openDatabases(f, true)} remove={(f) => { setChoice(ALL); void setDbs(dbs.filter((d) => d.file !== f)); }} back={() => { setSingle(null); setChoice(ALL); }}
-          save={() => save(`${t('Hauptdatenbank', 'Main-database')}_${new Date().toISOString().slice(0, 10)}${FILE_END}`, new Blob(pieces(dbs.map((d) => d.sources[0]!.part!))), 'application/octet-stream')} onClose={closeCatalogue} />}
+        {catalogue && <CatalogueDialog dbs={dbs} parts={active} inUse={inUse} setGroups={setGroups} single={single} kept={kept} busy={reading} unpacking={unpacking} add={(f) => void openDatabases(f, true)} remove={(f) => { setChoice(ALL); void setDbs(dbs.filter((d) => d.file !== f)); }} back={() => { setSingle(null); setChoice(ALL); }}
+          save={(list) => save(`${list.length < dbs.length ? `${project.name.replace(/[^\p{L}\p{N}_-]+/gu, '_')}_${t('Produktgruppen', 'product-groups')}` : t('Hauptdatenbank', 'Main-database')}_${new Date().toISOString().slice(0, 10)}${FILE_END}`, new Blob(pieces(list.map((d) => d.part))), 'application/octet-stream')} onClose={closeCatalogue} />}
         {menu && <ContextMenu x={menu.x} y={menu.y} title={menuTitle} items={menuItems} onClose={closeMenu} />}
         {saving && <BackupDialog stored={stored === 'yes'} every={every} setEvery={setEvery} backUp={backUp} load={load} download={save} onClose={closeSaving} />}
         {shown && <ProductView product={shown} onClose={closeProduct} />}

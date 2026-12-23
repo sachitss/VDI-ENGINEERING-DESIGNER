@@ -4,7 +4,8 @@ import { solve } from '../src/core/engine';
 import { freeBox, supportOf } from '../src/core/geometry';
 import type { ProductSnapshot } from '../src/core/model';
 import { newProject } from '../src/core/template';
-import { decode, encode, isCatalogue, join, pieces, split, withDbs } from '../src/products/catalogue';
+import { decode, distinct, encode, glance, isCatalogue, join, pieces, repeated, split, withDbs } from '../src/products/catalogue';
+import { groupOf, PARTS, PRODUCT_GROUPS } from '../src/products/registry';
 import { readKit, snapshotOf, type AccessDb } from '../src/products/kit';
 
 type Row = Record<string, unknown>;
@@ -14,22 +15,23 @@ const fake = (tables: Record<string, Row[]>): AccessDb => ({
 });
 
 /** Invented valves: more than one block of technical data, each with its own cuboid. */
-const kit = (maker: string, file: string, n: number, date = '2025-05-01') => {
+const kit = (maker: string, file: string, n: number, date = '2025-05-01', part = '2') => {
   let id = 0;
   const each = <T,>(f: (i: number) => T) => Array.from({ length: n }, (_, i) => f(i + 1));
   return fake({
     T_Hersteller: [{ Hersteller_ID: 1, Herstellername: maker }],
-    T_Import: [{ Import_ID: 1, Dateiname: file, VDI_Blatt: '2', VDI_Version: '200302', Revisionsdatum: new Date(date), Importstatus: 'OK', QA_Status: 'GREEN' }],
-    T_Produkt: [{ Produkt_ID: 1, Hersteller_ID: 1, Produktnummer: 'K', Datensatz_Version: 1, Produktbezeichnung: 'Kugelhahn', VDI_Blatt: '2', VDI_Version: '200302', Status: 'Importiert', QA_Status: 'GREEN', Import_ID: 1 }],
+    T_Import: [{ Import_ID: 1, Dateiname: file, VDI_Blatt: part, VDI_Version: '200302', Revisionsdatum: new Date(date), Importstatus: 'OK', QA_Status: 'GREEN' }],
+    T_Produkt: [{ Produkt_ID: 1, Hersteller_ID: 1, Produktnummer: 'K', Datensatz_Version: 1, Produktbezeichnung: 'Kugelhahn', VDI_Blatt: part, VDI_Version: '200302', Status: 'Importiert', QA_Status: 'GREEN', Import_ID: 1 }],
     T_Variante: each((i) => ({ Variante_ID: i, Produkt_ID: 1, Variante_Index: String(i), Artikelnummer: `${maker}-${i}`, Geometrie_Index: String(i) })),
     T_VDI_Daten: each((i) => ({ VDI_Daten_ID: ++id, Produkt_ID: 1, Variante_ID: i, Satzart: '700', Satz_Index: String(i), Feld_Nr: 6, Parameter_Name: 'kvs-Wert', Parameter_Wert: String(i), Einheit: 'm³/h', VDI_Parameter_Code: '700-F06' })),
-    T_VDI_Satzart: [{ VDI_Blatt: '2', Satzart: '700', Bezeichnung: `Daten ${maker}` }],
+    T_VDI_Satzart: [{ VDI_Blatt: part, Satzart: '700', Bezeichnung: `Daten ${maker}` }],
     T_Geometry: each((i) => ({ Geometry_ID: i, Import_ID: 1, VDI_Index: i, Env_Form: 'QUAD', Env_X: 0, Env_Y: 0, Env_Z: 0, Env_XX: 1, Env_XY: 0, Env_XZ: 0, Env_YX: 0, Env_YY: 1, Env_YZ: 0, Env_P1: 50 + i, Env_P2: 40, Env_P3: 90 })),
     T_Geometry_Object: each((i) => ({ Geometry_ID: i, Satzart: '970.02', VDI_Index: 1, Kennung: 'G', Object_Type: 'QUAD', Position_X: 0, Position_Y: 0, Position_Z: 0, XAchse_X: 1, XAchse_Y: 0, XAchse_Z: 0, YAchse_X: 0, YAchse_Y: 1, YAchse_Z: 0, P1: 50 + i, P2: 40.123456789, P3: 90, Material_Index: 1 })),
     T_Geometry_Material: each((i) => ({ Geometry_ID: i, Material_Index: 1, Farbe_R: 0, Farbe_G: 0, Farbe_B: 0, Spec_R: 1, Spec_G: 0, Spec_B: 0 })),
   });
 };
-const packed = (db: AccessDb, file: string) => decode(encode(readKit(db, file)));
+const store = (db: AccessDb, file: string) => glance(encode(readKit(db, file)));
+const packed = (db: AccessDb, file: string) => decode(store(db, file).part);
 
 describe('main catalogue', () => {
   it('gives every product back unchanged after compression', () => {
@@ -56,15 +58,57 @@ describe('main catalogue', () => {
   });
 
   it('counts a catalogue once, but keeps other editions', () => {
-    const all = join([packed(kit('A', 'a.vdi', 3), 'a.accdb'), packed(kit('A', 'a.vdi', 3), 'copy.accdb'), packed(kit('A', 'a.vdi', 3, '2026-05-01'), 'new.accdb')], 'main');
+    const list = [store(kit('A', 'a.vdi', 3), 'a.accdb'), store(kit('A', 'a.vdi', 3), 'copy.accdb'), store(kit('A', 'a.vdi', 3, '2026-05-01'), 'new.accdb')];
+    const all = join(list.map((x) => decode(x.part)), 'main');
     expect(all.products).toHaveLength(6);
-    expect(all.twice).toEqual(['a.vdi']);
     expect(all.imports).toHaveLength(2);
+    expect(distinct(list).map((h) => h.n)).toEqual([3, 3]);
+    expect(repeated(list)).toEqual(['a.vdi']);
+  });
+
+  it('limits the products to the parts a project loads', () => {
+    const dbs = [packed(kit('A', 'a.vdi', 3), 'a.accdb'), packed(kit('B', 'b.vdi', 2, undefined, '4'), 'b.accdb')];
+    const some = join(dbs, 'main', new Set([4]));
+    expect(some.products.map((p) => p.manufacturer)).toEqual(['B', 'B']);
+    expect(some.imports.map((i) => i.file)).toEqual(['b.vdi']);
+    expect(snapshotOf(some.products[1]!, some).shape!.box!.max[0]).toBe(52);
+  });
+
+  it('puts every known part into exactly one product group', () => {
+    const all = PRODUCT_GROUPS.flatMap((g) => g.parts);
+    expect([...all].sort((a, b) => a - b)).toEqual(PARTS.map((p) => p.no).sort((a, b) => a - b));
+    expect(groupOf(77)).toBe('other');
   });
 
   it('replaces a database that is added again', () => {
-    const [a, b, a2] = [packed(kit('A', 'a.vdi', 3), 'a.accdb'), packed(kit('B', 'b.vdi', 2), 'b.accdb'), packed(kit('A', 'a.vdi', 5), 'a.accdb')];
-    expect(withDbs([a, b], [a2]).map((d) => [d.file, d.products.length])).toEqual([['a.accdb', 5], ['b.accdb', 2]]);
+    const [a, b, a2] = [store(kit('A', 'a.vdi', 3), 'a.accdb'), store(kit('B', 'b.vdi', 2), 'b.accdb'), store(kit('A', 'a.vdi', 5), 'a.accdb')];
+    expect(withDbs([a, b], [a2]).list.map((d) => [d.file, d.catalogues[0]!.n])).toEqual([['a.accdb', 5], ['b.accdb', 2]]);
+  });
+
+  it('takes out an old database only if the new ones hold all its catalogues', () => {
+    const [old, b, sorted] = [store(kit('A', 'a.vdi', 3), 'old.accdb'), store(kit('B', 'b.vdi', 2), 'b.accdb'), store(kit('A', 'a.vdi', 3), 'PG05.accdb')];
+    const x = withDbs([old, b], [sorted]);
+    expect(x.list.map((d) => d.file)).toEqual(['b.accdb', 'PG05.accdb']);
+    expect(x.replaced).toEqual(['old.accdb']);
+  });
+
+  it('knows a maker again that another database writes in capitals', () => {
+    const [old, now] = [store(kit('Max W GmbH', 'a.vdi', 3), 'old.accdb'), store(kit('MAX W GMBH', 'a.vdi', 3), 'PG01.accdb')];
+    expect(withDbs([old], [now]).list.map((d) => d.file)).toEqual(['PG01.accdb']);
+    expect(join([decode(old.part), decode(now.part)], 'main').products).toHaveLength(3);
+  });
+
+  it('counts the contents of a file from version 0.9.0, which does not list them', () => {
+    const now = store(kit('A', 'a.vdi', 3), 'a.accdb');
+    const n = new DataView(now.part.buffer).getUint32(0, true);
+    const { catalogues, ...h } = JSON.parse(new TextDecoder().decode(now.part.subarray(4, 4 + n))) as Record<string, unknown>;
+    expect(catalogues).toHaveLength(1);
+    const head = new TextEncoder().encode(JSON.stringify(h));
+    const old = new Uint8Array([...new Uint8Array(new Uint32Array([head.length]).buffer), ...head, ...now.part.subarray(4 + n)]);
+    const x = glance(old);
+    expect(x).toMatchObject({ file: 'a.accdb', catalogues: now.catalogues, upgraded: true });
+    expect(decode(x.part).products).toEqual(decode(now.part).products);
+    expect(glance(x.part).upgraded).toBeUndefined();
   });
 
   it('writes and reads a file, and notices a damaged one', async () => {

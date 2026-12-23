@@ -337,6 +337,8 @@ export interface Project {
   author: string;
   design: Design;
   revisions: Revision[];
+  /** Product groups that this project loads from the main database; all if missing. */
+  groups?: string[];
 }
 
 // ---- Generated network (never edited directly; always derived from Design) ----
