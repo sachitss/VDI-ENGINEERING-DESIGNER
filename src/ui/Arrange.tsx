@@ -1,0 +1,201 @@
+import { useEffect, useMemo, useState } from 'react';
+import { boxes, circleArray, copies, dissolve, editGroup, gridArray, groupsOf, MAX_COPIES, membersOf, mirror, mirrored, moveBy, removeAll, toggle, turn, union, unitsOf, type Box } from '../core/arrange';
+import { freeBox, type Vec3 } from '../core/geometry';
+import { fullName, type Group } from '../core/model';
+import { fmt, nameOf } from '../i18n';
+import { useApp } from './context';
+import { Check, Num, Pick, Row, Text } from './fields';
+
+/** Values for moving, repeating or mirroring the selection. The result is shown in the 3D view before it is applied. */
+export function ArrangeForm() {
+  const { form } = useApp();
+  return form === 'move' ? <MoveForm /> : form === 'array' ? <ArrayForm /> : form === 'mirror' ? <MirrorForm /> : null;
+}
+
+type Result = { design: Parameters<typeof moveBy>[0]; ids: string[]; added: string[] } | null;
+
+function Frame({ title, result, children }: { title: string; result: Result; children: React.ReactNode }) {
+  const { change, pick, movable, setForm, setGhosts, project, t } = useApp();
+  const placed = useMemo(() => (result ? result.design.free!.filter((x) => result.ids.includes(x.id)).map(freeBox) : []), [result]);
+  const { room } = project.design;
+  const outside = placed.filter((b) => [room.length, room.width, room.height].some((size, k) => b.min[k]! < -1e-4 || b.max[k]! > size + 1e-4)).length;
+  useEffect(() => { setGhosts(placed); return () => setGhosts([]); }, [placed, setGhosts]);
+  return (
+    <section className="arrange">
+      <h3>{title}</h3>
+      {children}
+      {outside > 0 && <div className="note warning">{t(`${outside} Produkte liegen dann außerhalb des Raums.`, `${outside} products would be outside the room.`)}</div>}
+      <div className="addrow">
+        <button className="primary" disabled={!result} onClick={() => { change(result!.design); pick([...movable, ...result!.added]); setForm(null); }}>{t('Anwenden', 'Apply')}</button>
+        <button onClick={() => setForm(null)}>{t('Abbrechen', 'Cancel')}</button>
+      </div>
+    </section>
+  );
+}
+
+const useBox = (): Box => { const { project, movable } = useApp(); return useMemo(() => union(project.design.free!.filter((x) => movable.includes(x.id)).map(freeBox)), [project.design, movable]); };
+const r3 = (v: number) => Math.round(v * 1000) / 1000;
+
+function MoveForm() {
+  const { project, movable, t } = useApp();
+  const [by, setBy] = useState<Vec3>([0, 0, 0]);
+  const [copy, setCopy] = useState(false);
+  const result = useMemo<Result>(() => {
+    if (!by.some(Boolean)) return null;
+    if (!copy) return { design: moveBy(project.design, movable, by), ids: movable, added: [] };
+    const { design, added } = copies(project.design, movable, gridArray([2, 1, 1], [0, 0, 0]).map(() => (x) => ({ x: r3(x.x + by[0]), y: r3(x.y + by[1]), z: r3(x.z + by[2]) })));
+    return { design, ids: added, added };
+  }, [project.design, movable, by, copy]);
+  return (
+    <Frame title={t('Um einen Wert verschieben', 'Move by a distance')} result={result}>
+      <div className="grid3">{(['Δx', 'Δy', 'Δz'] as const).map((l, k) => <Num key={l} label={l} unit="m" min={-100} max={100} value={by[k]} onChange={(v) => setBy(by.map((o, i) => (i === k ? v! : o)) as Vec3)} />)}</div>
+      <Check label={t('Kopie verschieben, Original bleibt', 'Move a copy, keep the original')} checked={copy} onChange={setCopy} />
+    </Frame>
+  );
+}
+
+function ArrayForm() {
+  const { project, movable, t } = useApp();
+  const box = useBox();
+  const { room } = project.design;
+  const [type, setType] = useState<'grid' | 'circle'>('grid');
+  const [count, setCount] = useState<Vec3>([3, 1, 1]);
+  // Starts with a clear distance of 0.5 m, 0 m above each other.
+  const [step, setStep] = useState<Vec3>(() => [0, 1, 2].map((k) => r3(box.max[k]! - box.min[k]! + (k < 2 ? 0.5 : 0))) as Vec3);
+  const [n, setN] = useState(4);
+  const [angle, setAngle] = useState(90);
+  const [centre, setCentre] = useState<[number, number]>([r3(room.length / 2), r3(room.width / 2)]);
+  const whole = (v: number | null) => Math.round(v!);
+  const total = (type === 'grid' ? count[0] * count[1] * count[2] : n) - 1;
+  const over = total * movable.length > MAX_COPIES;
+  const result = useMemo<Result>(() => {
+    if (total < 1 || over) return null;
+    const { design, added } = copies(project.design, movable, type === 'grid' ? gridArray(count, step) : circleArray(project.design, movable, n, centre, angle));
+    return { design, ids: added, added };
+  }, [project.design, movable, type, count, step, n, angle, centre, total, over]);
+  const set3 = (v: Vec3, k: number, x: number) => v.map((o, i) => (i === k ? x : o)) as Vec3;
+  return (
+    <Frame title={t('Reihe oder Kreis (Array)', 'Row or circle (array)')} result={result}>
+      <Pick label={t('Art', 'Type')} value={type} options={[['grid', t('Reihen, Spalten und Ebenen', 'Rows, columns and layers')], ['circle', t('Im Kreis, von oben gesehen', 'In a circle, seen from above')]]} onChange={setType} />
+      {type === 'grid' ? <>
+        <div className="grid3">{([t('Anzahl x', 'Count x'), t('Anzahl y', 'Count y'), t('Anzahl z', 'Count z')]).map((l, k) => <Num key={l} label={l} min={1} max={MAX_COPIES} value={count[k]} onChange={(v) => setCount(set3(count, k, whole(v)))} />)}</div>
+        <div className="grid3">{([t('Abstand x', 'Spacing x'), t('Abstand y', 'Spacing y'), t('Abstand z', 'Spacing z')]).map((l, k) => <Num key={l} label={l} unit="m" min={-100} max={100} value={step[k]} onChange={(v) => setStep(set3(step, k, v!))} />)}</div>
+        <p className="muted">{t('Anzahl mit Original, Abstand von Mitte zu Mitte.', 'Count includes the original, spacing from centre to centre.')}</p>
+      </> : <>
+        <div className="grid2">
+          <Num label={t('Anzahl mit Original', 'Count with original')} min={2} max={MAX_COPIES} value={n} onChange={(v) => setN(whole(v))} />
+          <Num label={t('Winkel je Schritt', 'Angle per step')} unit="°" min={-360} max={360} value={angle} onChange={(v) => setAngle(v!)} />
+          <Num label={t('Mittelpunkt x', 'Centre x')} unit="m" min={-100} max={100} value={centre[0]} onChange={(v) => setCentre([v!, centre[1]])} />
+          <Num label={t('Mittelpunkt y', 'Centre y')} unit="m" min={-100} max={100} value={centre[1]} onChange={(v) => setCentre([centre[0], v!])} />
+        </div>
+        <button onClick={() => setAngle(r3(360 / n))}>{t('Auf den ganzen Kreis verteilen', 'Spread over the full circle')}</button>
+        <p className="muted">{angle % 90 ? t('Die Produkte behalten ihre Richtung. Mitdrehen geht nur in Schritten von 90°.', 'The products keep their direction. They turn along only in steps of 90°.') : t('Die Produkte drehen sich mit.', 'The products turn along.')}</p>
+      </>}
+      {over && <div className="note warning">{t(`Höchstens ${MAX_COPIES} Kopien in einem Schritt.`, `At most ${MAX_COPIES} copies in one step.`)}</div>}
+    </Frame>
+  );
+}
+
+function MirrorForm() {
+  const { project, movable, t } = useApp();
+  const box = useBox();
+  const { room } = project.design;
+  const [axis, setAxis] = useState<'x' | 'y'>('x');
+  const [plane, setPlane] = useState(r3(room.length / 2));
+  const [copy, setCopy] = useState(true);
+  const k = axis === 'x' ? 0 : 1;
+  const size = k ? room.width : room.length;
+  const result = useMemo<Result>(() => {
+    if (!copy) return { design: mirror(project.design, movable, k, plane), ids: movable, added: [] };
+    const { design, added } = copies(project.design, movable, [mirrored(k, plane)]);
+    return { design, ids: added, added };
+  }, [project.design, movable, k, plane, copy]);
+  return (
+    <Frame title={t('Spiegeln (Symmetrie)', 'Mirror (symmetry)')} result={result}>
+      <Pick label={t('Richtung', 'Direction')} value={axis} options={[['x', t('Links und rechts tauschen', 'Swap left and right')], ['y', t('Hinten und vorne tauschen', 'Swap back and front')]]} onChange={(a) => { setAxis(a); setPlane(r3((a === 'x' ? room.length : room.width) / 2)); }} />
+      <Num label={t(`Spiegelebene bei ${axis}`, `Mirror plane at ${axis}`)} unit="m" min={-100} max={100} value={plane} onChange={(v) => setPlane(v!)} />
+      <div className="addrow">
+        <button onClick={() => setPlane(r3(size / 2))}>{t('Raummitte', 'Room centre')}</button>
+        <button onClick={() => setPlane(r3((box.min[k] + box.max[k]) / 2))}>{t('Mitte der Auswahl', 'Centre of selection')}</button>
+        <button onClick={() => setPlane(r3(box.min[k]))}>{k ? t('Hintere Kante', 'Back edge') : t('Linke Kante', 'Left edge')}</button>
+        <button onClick={() => setPlane(r3(box.max[k]))}>{k ? t('Vordere Kante', 'Front edge') : t('Rechte Kante', 'Right edge')}</button>
+      </div>
+      <Check label={t('Kopie spiegeln, Original bleibt', 'Mirror a copy, keep the original')} checked={copy} onChange={setCopy} />
+      <p className="muted">{t('Gespiegelt werden Platz und Richtung, nicht das Produkt selbst. Links- und Rechtsausführungen sind eigene Artikel und müssen getrennt gewählt werden.', 'Place and direction are mirrored, not the product itself. Left and right versions are separate articles and must be chosen separately.')}</p>
+    </Frame>
+  );
+}
+
+const kindName = (g: Group, t: (de: string, en: string) => string) => (g.kind === 'bundle' ? t('Bündel', 'Bundle') : g.parent ? t('Untergruppe', 'Subgroup') : t('Gruppe', 'Group'));
+
+/** Properties of several selected objects. */
+export function SelectionProps() {
+  const { project, sol, picked, movable, pick, change, lang, t } = useApp();
+  const d = project.design;
+  const all = useMemo(() => boxes(d, sol.geo), [d, sol]);
+  const units = unitsOf(d, picked);
+  const group = units.length === 1 ? units[0]!.group : undefined;
+  const list = picked.map((id) => all.get(id)).filter((b): b is Box => !!b);
+  const b = list.length ? union(list) : null;
+  const fixed = picked.length - picked.filter((x) => movable.includes(x)).length;
+  return (
+    <div className="scroll">
+      <section>
+        <h2>{group ? group.name : t(`${picked.length} Objekte gewählt`, `${picked.length} objects selected`)}</h2>
+        {group && <>
+          <p className="muted">{kindName(group, t)}, {membersOf(d, group.id).length} {t('Produkte', 'products')}{group.kind === 'bundle' && t('. Die Teile bleiben fest zusammen.', '. The parts stay fixed together.')}</p>
+          <Text label={t('Name', 'Name')} value={group.name} onChange={(name) => name.trim() && change(editGroup(d, group.id, { name: name.trim() }))} />
+        </>}
+        {b && <Row label={t('Hüllmaß', 'Envelope')}>{b.max.map((v, k) => fmt(lang, (v - b.min[k]!) * 1000, 0)).join(' × ')} mm</Row>}
+        {b && <Row label={t('Von', 'From')}>{b.min.map((v) => fmt(lang, v, 2)).join(' / ')} m</Row>}
+        {fixed > 0 && <div className="note">{t(`${fixed} Bauteile der Anlage dienen nur als Bezug. Ihre Lage folgt aus der Rohrführung und wird hier nicht verändert.`, `${fixed} plant components serve only as a reference. Their position follows from the pipe routing and is not changed here.`)}</div>}
+      </section>
+      <ArrangeForm />
+      <section>
+        <div className="addrow">
+          {movable.length > 0 && <button onClick={() => change(turn(d, movable))}>{t('90° drehen', 'Turn 90°')}</button>}
+          {group && <button onClick={() => change(editGroup(d, group.id, { kind: group.kind === 'bundle' ? 'group' : 'bundle' }))}>{group.kind === 'bundle' ? t('In Gruppe umwandeln', 'Change to group') : t('In Bündel umwandeln', 'Change to bundle')}</button>}
+          {group && <button onClick={() => change(dissolve(d, group.id))}>{t('Auflösen', 'Dissolve')}</button>}
+          {movable.length > 0 && <button className="danger" onClick={() => { change(removeAll(d, movable)); pick([]); }}>{t('Entfernen', 'Remove')}</button>}
+        </div>
+      </section>
+      <section>
+        <h3>{t('Auswahl', 'Selection')}</h3>
+        {units.length > 1 && <p className="muted">{t('Das erste Objekt ist der Bezug zum Ausrichten. Anklicken macht ein anderes zum Bezug.', 'The first object is the reference for aligning. Click another one to make it the reference.')}</p>}
+        <ul className="tree">{units.slice(0, 200).map((u, i) => <li key={u.ids[0]}><button className={!i && units.length > 1 ? 'on ref' : ''} onClick={() => pick([...u.ids, ...picked.filter((x) => !u.ids.includes(x))])}><b>{u.group ? u.group.name : nameOf(sol, u.ids[0]!, lang)}</b>{!i && units.length > 1 && <span>{t('Bezug', 'Reference')}</span>}</button></li>)}</ul>
+      </section>
+    </div>
+  );
+}
+
+/** All free products of the room with their groups. */
+export function GroupsTab() {
+  const { project, picked, pick, t } = useApp();
+  const d = project.design;
+  const [closed, setClosed] = useState<string[]>([]);
+  const free = d.free ?? [];
+  const same = (ids: string[]) => ids.length > 0 && ids.every((x) => picked.includes(x));
+  const click = (e: React.MouseEvent, ids: string[]) => {
+    if (!(e.ctrlKey || e.metaKey || e.shiftKey)) pick(ids);
+    else if (ids.length === 1) pick(toggle(d, ids[0]!, picked));
+    else pick(same(ids) ? picked.filter((x) => !ids.includes(x)) : [...picked, ...ids.filter((x) => !picked.includes(x))]);
+  };
+  const branch = (parent: string | undefined, depth: number, bundle: string[] | null): React.ReactNode => <>
+    {(d.groups ?? []).filter((g) => g.parent === parent).map((g) => {
+      const ids = membersOf(d, g.id);
+      const shut = closed.includes(g.id);
+      const unit = bundle ?? (g.kind === 'bundle' ? ids : null);
+      return <li key={g.id}><div className="gline" style={{ paddingLeft: depth * 14 }}>
+        <button className="gfold" aria-expanded={!shut} aria-label={`${g.name}: ${t('auf- oder zuklappen', 'expand or collapse')}`} onClick={() => setClosed(shut ? closed.filter((x) => x !== g.id) : [...closed, g.id])}>{shut ? '▸' : '▾'}</button>
+        <button className={same(ids) ? 'on' : ''} onClick={(e) => click(e, bundle ?? ids)}><b>{g.name}</b><span>{kindName(g, t)}, {ids.length} {t('Produkte', 'products')}</span></button>
+      </div>{!shut && <ul>{branch(g.id, depth + 1, unit)}</ul>}</li>;
+    })}
+    {free.filter((x) => (parent ? x.group === parent : !groupsOf(d, x.id).length)).map((x) => <li key={x.id}><div className="gline" style={{ paddingLeft: depth * 14 + (depth ? 22 : 0) }}><button className={picked.includes(x.id) ? 'on' : ''} onClick={(e) => click(e, bundle ?? [x.id])}>{fullName(x.product)}<span>x {x.x} · y {x.y} · z {x.z} m</span></button></div></li>)}
+  </>;
+  return (
+    <section>
+      <p className="muted">{free.length ? t('Anklicken wählt aus, Strg+Klick nimmt dazu. Gruppen und Bündel entstehen im Menüband unter Ändern.', 'Click to select, Ctrl+click to add. Groups and bundles are made in the ribbon under Modify.') : t('Noch keine freien Produkte im Raum. Sie kommen über Einfügen in den Raum und lassen sich dann ausrichten und gruppieren.', 'No free products in the room yet. Add them with Insert, then align and group them.')}</p>
+      <ul className="tree gtree">{branch(undefined, 0, null)}</ul>
+    </section>
+  );
+}

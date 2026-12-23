@@ -1,3 +1,4 @@
+import type { Box } from '../core/arrange';
 import type { Choice, Options } from '../products/choice';
 import { createContext, useContext } from 'react';
 import type { Solution } from '../core/engine';
@@ -31,6 +32,11 @@ export type Placing =
   | { mode: 'pipe'; kind: Kind; product: ProductSnapshot }
   | ({ mode: 'room'; /** Existing item that is moved. */ move?: string; /** Surface the pointer snaps to; without it the height z is kept. */ mount: Mount | null } & Pick<FreeProduct, 'product' | 'box' | 'basis' | 'turns' | 'z'>);
 
+/** window = drag a selection window, points = move from one picked point to another. */
+export type Tool = 'window' | 'points' | null;
+export type Form = 'move' | 'array' | 'mirror' | null;
+export interface Snap { objects: boolean; walls: boolean; grid: boolean; /** m */ step: number }
+
 export interface AppState {
   lang: Lang;
   t: (de: string, en: string) => string;
@@ -38,6 +44,19 @@ export interface AppState {
   sol: Solution;
   selected: string | null;
   select: (id: string | null) => void;
+  /** Everything that is selected, the reference first. `selected` is set only while it is a single object. */
+  picked: string[];
+  pick: (ids: string[]) => void;
+  /** Selected free products, completed by the bundles they belong to. Only these can be moved. */
+  movable: string[];
+  tool: Tool;
+  setTool: (t: Tool) => void;
+  form: Form;
+  setForm: (f: Form) => void;
+  snap: Snap;
+  /** Places shown in 3D before a change is applied. */
+  ghosts: Box[];
+  setGhosts: (b: Box[]) => void;
   /** Applies a design change and records it for undo. */
   change: (d: Design | null) => void;
   setProject: (p: Project) => void;

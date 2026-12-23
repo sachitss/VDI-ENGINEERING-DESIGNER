@@ -21,12 +21,13 @@ Products come from the **VDI DMS Kit** (MS Access). The kit imports, stores and 
 1. **System**: set generator, decoupling, circuits, consumers, pipe rules and room. The network, sizes, schematic and 3D model follow at once.
 2. **Products**: open `VDI_Backend.accdb` or a project database (`VDI_DMS\Projekte\…`). Select a component in the schematic, then assign a product. Its kvs, size, temperature limit and dimensions replace the estimates.
 3. **Insert** (ribbon, key I): one button per VDI 3805 part, grouped by discipline. Pick manufacturer, range and variant, then place it: valves and pumps on a pipe of the schematic (or click a component of the same kind to give it the product), generators as the plant's generator, everything else free in the room. R turns a product, Esc ends placing. Free products appear in 3D, plan, bill of materials, IFC and clash check; they are not connected to pipes and not calculated. Parts missing in the opened database are greyed out. The ribbon tab *VDI 3805* offers the same browser narrowed by manufacturer, catalogue file and part; the product search on the left uses the same selection.
-4. **Components**: drag a component onto a pipe, or select one and drag, delete or relabel it.
-5. **Checks**: every finding links to the component and says what to do. Nothing is changed automatically.
-6. **Revisions** freeze a state; **Product changes** compares assigned products with the opened database and waits for your approval.
-7. **Export**: report, IFC4, DXF, SVG, CSV, project file.
-8. **Level of detail**: ribbon, group VDI 3805. *Coarse* (Grob, key G) draws record 970.02 of the manufacturer, *Fine* (Fein, key D) record 970.03, *Symbol* simplified bodies. If a manufacturer supplies only one level, that one is shown and counted above the 3D view. Products assigned before version 0.2 carry no geometry; assign them again.
-9. **Colour theme**: light, dark or like the system, in the ribbon under View and Settings. Reports and drawings stay light.
+4. **Modify** (ribbon): works on free products. Click selects, Ctrl+click adds, dragging moves with snapping to objects, walls or a grid; window selection, point to point, by distance, arrow keys. Align with the first selected object (plant components can be the reference), equal spacing, array (rows, columns, layers, circle), mirroring of place and direction. Groups can hold subgroups; a bundle is a fixed unit and becomes one IfcElementAssembly in IFC. Plant components stay where the pipe routing puts them.
+5. **Components**: drag a component onto a pipe, or select one and drag, delete or relabel it.
+6. **Checks**: every finding links to the component and says what to do. Nothing is changed automatically.
+7. **Revisions** freeze a state; **Product changes** compares assigned products with the opened database and waits for your approval.
+8. **Export**: report, IFC4, DXF, SVG, CSV, project file.
+9. **Level of detail**: ribbon, group VDI 3805. *Coarse* (Grob, key G) draws record 970.02 of the manufacturer, *Fine* (Fein, key D) record 970.03, *Symbol* simplified bodies. If a manufacturer supplies only one level, that one is shown and counted above the 3D view. Products assigned before version 0.2 carry no geometry; assign them again.
+10. **Colour theme**: light, dark or like the system, in the ribbon under View and Settings. Reports and drawings stay light.
 
 Radiators (part 6) are mostly described by formulas; they are inserted as a box from the stated height, depth and the length you choose.
 

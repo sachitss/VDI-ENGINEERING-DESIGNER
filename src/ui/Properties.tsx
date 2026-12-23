@@ -1,4 +1,6 @@
-import { editFree, removeFree, removeItem, setOverride } from '../core/edit';
+import { groupsOf, membersOf, removeAll } from '../core/arrange';
+import { ArrangeForm, SelectionProps } from './Arrange';
+import { editFree, removeItem, setOverride } from '../core/edit';
 import { onWall, supportOf, type Vec3 } from '../core/geometry';
 import { fullName, type CircuitInput, type ConsumerInput, type Material, type ProductSnapshot, type PropKey } from '../core/model';
 import { PIPE_SIZES, PIPE_STANDARD, PIPE_DENSITY, ROUGHNESS, type PipeSize } from '../core/pipes';
@@ -22,7 +24,8 @@ export function Properties({ children }: { children?: React.ReactNode }) {
 }
 
 function Content() {
-  const { selected, sol, t, lang } = useApp();
+  const { selected, picked, sol, t, lang } = useApp();
+  if (picked.length > 1) return <SelectionProps />;
   if (selected?.startsWith('circuit:')) return <CircuitProps id={selected.slice(8)} />;
   if (selected && sol.net.pipes.has(selected)) return <PipeProps id={selected} />;
   if (selected && sol.net.components.has(selected)) return <CompProps id={selected} />;
@@ -240,8 +243,10 @@ function ProductRows({ product: p }: { product: ProductSnapshot }) {
 }
 
 function FreeProps({ id }: { id: string }) {
-  const { project, change, select, sol, lang, t, show, place } = useApp();
+  const { project, change, select, pick, sol, lang, t, show, place } = useApp();
   const x = project.design.free!.find((f) => f.id === id)!;
+  const groups = groupsOf(project.design, id);
+  const bundle = groups.find((g) => g.kind === 'bundle');
   const height = Math.round(x.box.max[2] - x.box.min[2]) / 1000;
   const support = supportOf(sol.design.room, x);
   const set = (patch: Parameters<typeof editFree>[2]) => change(editFree(project.design, id, patch));
@@ -254,8 +259,10 @@ function FreeProps({ id }: { id: string }) {
         <div className="note"><b>{t('Frei aufgestellt', 'Free-standing')}</b>{t('Nicht an Leitungen angeschlossen und nicht Teil der Berechnung.', 'Not connected to pipes and not part of the calculation.')}</div>
         <Row label={t('Abmessungen', 'Dimensions')}>{x.basis !== 'placeholder' ? `${x.box.max.map((v, i) => fmt(lang, v - x.box.min[i]!, 0)).join(' × ')} mm` : t('Platzhalter, keine Geometrie in den Daten', 'placeholder, no geometry in the data')}</Row>
         {x.basis === 'dimensions' && <p className="muted">{t('Gezeichnet als Hüllkörper aus Baulänge, Bautiefe und Bauhöhe. Die genaue Form gibt der Hersteller nur als Formel an.', 'Drawn as a box from length, depth and height. The manufacturer gives the exact shape only as formulas.')}</p>}
+        {groups.length > 0 && <Row label={t('Gruppe', 'Group')}>{groups.map((g, i) => <span key={g.id}>{i > 0 && ' › '}<button className="link" onClick={() => pick(membersOf(project.design, g.id))}>{g.name}</button></span>)}</Row>}
       </section>
-      <section>
+      <ArrangeForm />
+      {bundle ? <section><div className="note">{t(`Fester Teil des Bündels „${bundle.name}“. Zum Ändern das Bündel wählen und verschieben oder auflösen.`, `Fixed part of the bundle “${bundle.name}”. Select the bundle to move or dissolve it.`)}</div></section> : <section>
         <h3>{t('Lage, Mitte und Unterkante', 'Position, centre and underside')}</h3>
         <div className="grid3">{(['x', 'y', 'z'] as const).map((a) => <Num key={a} label={{ x: t('Länge x', 'Length x'), y: t('Tiefe y', 'Depth y'), z: t('Höhe z', 'Height z') }[a]} unit="m" min={-100} max={100} value={x[a]} onChange={(v) => set({ [a]: v! })} />)}</div>
         <Row label={t('Befestigung', 'Mounting')}>{support ? { floor: t('auf dem Boden', 'on the floor'), wall: t('an der Wand', 'on the wall'), ceiling: t('an der Decke', 'on the ceiling') }[support] : t('keine, hängt frei', 'none, hangs free')}</Row>
@@ -266,12 +273,12 @@ function FreeProps({ id }: { id: string }) {
           <button onClick={() => set(onWall(sol.design.room, x))}>{t('An die Wand', 'To the wall')}</button>
           <button onClick={() => set({ z: Math.round((sol.design.room.height - height) * 1000) / 1000 })}>{t('An die Decke', 'To the ceiling')}</button>
         </div>
-      </section>
+      </section>}
       <section>
         <h3>{t('Produkt', 'Product')}</h3>
         <ProductRows product={x.product} />
         <div className="addrow">{(x.product.shape?.coarse || x.product.shape?.fine) && <button onClick={() => show(x.product)}>{t('Produktansicht', 'Product view')}</button>}
-          <button className="danger" onClick={() => { change(removeFree(project.design, id)); select(null); }}>{t('Entfernen', 'Remove')}</button></div>
+          {!bundle && <button className="danger" onClick={() => { change(removeAll(project.design, [id])); select(null); }}>{t('Entfernen', 'Remove')}</button>}</div>
       </section>
       <ProductData product={x.product} />
     </div>

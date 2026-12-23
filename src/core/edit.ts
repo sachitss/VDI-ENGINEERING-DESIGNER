@@ -80,12 +80,6 @@ export function editFree(d: Design, id: string, patch: Partial<Pick<FreeProduct,
   return next;
 }
 
-export function removeFree(d: Design, id: string): Design {
-  const next = cloneDesign(d);
-  next.free = next.free!.filter((x) => x.id !== id);
-  return next;
-}
-
 /** Move within the same chain. Moving to another chain is refused because sizes and sides differ. */
 export function moveItem(d: Design, net: Network, comp: string, slot: Slot): Design | null {
   const c = net.components.get(comp);

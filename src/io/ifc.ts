@@ -172,13 +172,33 @@ export function exportIfc(s: Solution, project: { id: string; name: string; auth
     e(`IFCRELCONNECTSPORTS(${gid(`${p.id}|c1`)},${oh},$,$,${portIds.get(`${p.from.c}|${p.from.p}`)},${portIds.get(`${p.id}|in`)},$)`);
     e(`IFCRELCONNECTSPORTS(${gid(`${p.id}|c2`)},${oh},$,$,${portIds.get(`${p.id}|out`)},${portIds.get(`${p.to.c}|${p.to.p}`)},$)`);
   }
+  const ifcOf = new Map<string, string>();
   (design.free ?? []).forEach((x, i) => {
     const [cls, type] = FREE[x.product.part] ?? ['IFCBUILDINGELEMENTPROXY', '.NOTDEFINED.'];
     const el = e(`${cls}(${gid(x.id)},${oh},${str(fullName(x.product))},$,${str(`VDI 3805-${x.product.part}`)},${place(stP)},${shape([solid(geo.free[i]!.shape, 'n')])},${str(x.id)},${type})`);
-    elements.push(el);
+    ifcOf.set(x.id, el);
     pset(el, x.id, 'VED_Design', [['GeometryBasis', x.basis], ['Connected', 'no']]);
     catalogue(el, x.id, x.product);
   });
+  // Groups become IfcGroup, bundles an assembly. What belongs to an assembly must not hang on the storey as well.
+  const groups = design.groups ?? [];
+  const inner = (id: string): string[] => [...groups.filter((g) => g.parent === id).map(groupOf), ...(design.free ?? []).filter((x) => x.group === id).map((x) => ifcOf.get(x.id)!)];
+  const made = new Map<string, string>();
+  const inBundle = (id: string | undefined): boolean => { const g = groups.find((x) => x.id === id); return !!g && (g.kind === 'bundle' || inBundle(g.parent)); };
+  // Inside a bundle a subgroup is an assembly too, because only elements can be parts of one.
+  const groupOf = (g: (typeof groups)[number]): string => {
+    const old = made.get(g.id);
+    if (old) return old;
+    const parts = inner(g.id);
+    const assembly = inBundle(g.id);
+    const own = assembly ? e(`IFCELEMENTASSEMBLY(${gid(g.id)},${oh},${str(g.name)},$,$,${place(stP)},$,${str(g.id)},.NOTDEFINED.,.NOTDEFINED.)`) : e(`IFCGROUP(${gid(g.id)},${oh},${str(g.name)},$,$)`);
+    e(assembly ? `IFCRELAGGREGATES(${gid(`${g.id}|rel`)},${oh},$,$,${own},${list(parts)})` : `IFCRELASSIGNSTOGROUP(${gid(`${g.id}|rel`)},${oh},$,$,${list(parts)},$,${own})`);
+    made.set(g.id, own);
+    if (assembly && !inBundle(g.parent)) elements.push(own);
+    return own;
+  };
+  groups.forEach(groupOf);
+  for (const x of design.free ?? []) if (!inBundle(x.group)) elements.push(ifcOf.get(x.id)!);
   e(`IFCRELCONTAINEDINSPATIALSTRUCTURE(${gid('contain')},${oh},$,$,${list(elements)},${storey})`);
   for (const [k, ids] of systems) {
     const name = k ? design.circuits.find((c) => c.id === k)!.name : lang === 'de' ? 'Erzeugerkreis' : 'Generator circuit';

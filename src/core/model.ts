@@ -197,7 +197,15 @@ export interface FreeProduct {
   box: { min: P3; max: P3 };
   /** dimensions = length, depth and height stated by the manufacturer; the product is then drawn as a plain box. */
   basis: 'catalogue' | 'dimensions' | 'placeholder';
+  /** Innermost group. */
+  group?: string;
 }
+
+/**
+ * Free products that are selected and moved together. `parent` makes it a subgroup. A bundle is a
+ * fixed unit: its parts cannot be moved or removed one by one, and IFC gets it as one assembly.
+ */
+export interface Group { id: string; name: string; kind: 'group' | 'bundle'; parent?: string }
 
 export interface Design {
   plant: PlantInput;
@@ -207,6 +215,8 @@ export interface Design {
   overrides: Record<string, Override>;
   /** Absent in projects saved before version 0.3. */
   free?: FreeProduct[];
+  /** Absent in projects saved before version 0.4 and while there are none. */
+  groups?: Group[];
 }
 
 export interface Revision { no: number; at: string; note: string; approved: boolean; design: Design }

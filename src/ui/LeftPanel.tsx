@@ -1,3 +1,4 @@
+import { GroupsTab } from './Arrange';
 import { chosen } from '../products/choice';
 import { ChoiceFields } from './ChoiceFields';
 import { useMemo, useState } from 'react';
@@ -16,16 +17,16 @@ const Icon = ({ kind }: { kind: Kind }) => (
   <svg viewBox="-24 -26 48 48" width="34" height="34" aria-hidden>{symbol(kind).map((p, i) => p.t === 'poly' ? (p.close ? <polygon key={i} points={p.pts.join(' ')} className="sym-fill" /> : <polyline key={i} points={p.pts.join(' ')} className="sym-line" />) : p.t === 'circle' ? <circle key={i} cx={p.c[0]} cy={p.c[1]} r={p.r} className="sym-fill" /> : <text key={i} x={p.at[0]} y={p.at[1]} fontSize={p.size} textAnchor="middle" dominantBaseline="central" className="sym-text">{p.text}</text>)}</svg>
 );
 
-export type LeftTab = 'system' | 'parts' | 'products';
+export type LeftTab = 'system' | 'parts' | 'products' | 'groups';
 
 export function LeftPanel({ onOpen, tab, setTab }: { onOpen: () => void; tab: LeftTab; setTab: (t: LeftTab) => void }) {
   const { t } = useApp();
   return (
     <aside className="left">
       <nav className="tabs" role="tablist">
-        {([['system', t('Anlage', 'System')], ['parts', t('Bauteile', 'Components')], ['products', t('Produkte', 'Products')]] as const).map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>)}
+        {([['system', t('Anlage', 'System')], ['parts', t('Bauteile', 'Components')], ['products', t('Produkte', 'Products')], ['groups', t('Gruppen', 'Groups')]] as const).map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>)}
       </nav>
-      <div className="scroll">{tab === 'system' ? <SystemTab /> : tab === 'parts' ? <PartsTab /> : <ProductsTab onOpen={onOpen} />}</div>
+      <div className="scroll">{tab === 'system' ? <SystemTab /> : tab === 'parts' ? <PartsTab /> : tab === 'groups' ? <GroupsTab /> : <ProductsTab onOpen={onOpen} />}</div>
     </aside>
   );
 }

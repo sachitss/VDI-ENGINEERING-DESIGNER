@@ -2,7 +2,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import MDBReader from 'mdb-reader';
 import { describe, expect, it } from 'vitest';
 import { Vector3 } from 'three';
-import { addFree, cloneDesign, editFree, insertItem, removeFree, slotForPipe } from '../src/core/edit';
+import { addFree, cloneDesign, editFree, insertItem, slotForPipe } from '../src/core/edit';
+import { removeAll } from '../src/core/arrange';
 import { solve } from '../src/core/engine';
 import type { ProductSnapshot, Solid } from '../src/core/model';
 import { onWall, supportOf } from '../src/core/geometry';
@@ -286,7 +287,7 @@ describe('inserting products', () => {
     const outside = (x: typeof d) => solve(x).issues.some((i) => i.code === 'outsideRoom' && i.target === id);
     expect(outside(d)).toBe(true);
     expect(outside(editFree(d, id, { turns: 1 }))).toBe(false);
-    expect(removeFree(d, id).free).toEqual([]);
+    expect(removeAll(d, [id]).free).toEqual([]);
     expect(cloneDesign(d).free![0]!.product.shape).toBe(d.free![0]!.product.shape);
   });
 });
