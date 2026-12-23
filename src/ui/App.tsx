@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import logo from '../assets/powered-by.png';
-import { POWERED_BY, VERSION } from '../brand';
+import { VERSION } from '../brand';
 import { solve } from '../core/engine';
 import { removeFree, removeItem } from '../core/edit';
 import type { Design, Kind, ProductSnapshot, Project } from '../core/model';
@@ -20,6 +19,7 @@ import { Ctx, VIS, type Camera, type Placing, type Vis } from './context';
 import { InsertDialog } from './InsertDialog';
 import { LeftPanel, type LeftTab } from './LeftPanel';
 import { ProductView } from './ProductView';
+import { Powered, LOGOS } from './Powered';
 import { Properties } from './Properties';
 import { Ribbon, type Command, type RibbonTab } from './Ribbon';
 import { SchematicView } from './Schematic';
@@ -123,7 +123,7 @@ export function App() {
     setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
   };
   const exporters: [string, string, () => void][] = [
-    [t('Bericht (HTML, druckbar als PDF)', 'Report (HTML, printable as PDF)'), 'report', () => download('_report.html', reportHtml(sol, project, lang, schematicSvg(sol, layoutSchematic(sol), lang), logo), 'text/html')],
+    [t('Bericht (HTML, druckbar als PDF)', 'Report (HTML, printable as PDF)'), 'report', () => download('_report.html', reportHtml(sol, project, lang, schematicSvg(sol, layoutSchematic(sol), lang), LOGOS), 'text/html')],
     ['IFC4', 'ifc', () => download('.ifc', exportIfc(sol, project, lang), 'application/x-step')],
     [t('Schema DXF', 'Schematic DXF'), 'dxf', () => download('.dxf', schematicDxf(sol, layoutSchematic(sol), lang), 'image/vnd.dxf')],
     [t('Schema SVG', 'Schematic SVG'), 'svg', () => download('.svg', schematicSvg(sol, layoutSchematic(sol), lang), 'image/svg+xml')],
@@ -157,7 +157,8 @@ export function App() {
     setArmed(p?.mode === 'pipe' ? p.kind : null);
     if (p) { setVis({ measure: false }); show(null); }
     if (p?.mode === 'pipe') setView('schematic');
-    if (p?.mode === 'room') setView((v) => (v === 'persp' || v === 'iso' ? v : 'plan'));
+    // A place on the wall needs a view of the wall, all others are easiest to pick from above.
+    if (p?.mode === 'room') setView((v) => (v === 'persp' || v === 'iso' ? v : p.mount === 'wall' ? 'persp' : 'plan'));
   };
   /** Opens the product browser for a part; asks for the database first if none is open. -1 = any part. */
   const browse = (part: number) => { if (products) setInsert(part < 0 ? insert ?? products.products[0]!.part : part); else { wanted.current = part; file.current!.click(); } };
@@ -263,14 +264,14 @@ export function App() {
           </nav>
           {view === 'schematic' ? <SchematicView key={project.id} fit={fit} /> : <View3D preset={view} fit={fit} focus={focus} />}
         </main>
-        {panels.right && <Properties />}
-        {panels.bottom && <BottomPanel />}
+        {panels.right && <Properties>{!panels.bottom && <Powered />}</Properties>}
+        {panels.bottom && <div className="foot"><BottomPanel /><Powered /></div>}
         {insert !== null && products && <InsertDialog part={insert} setPart={setInsert} onClose={closeInsert} />}
         {shown && <ProductView product={shown} onClose={closeProduct} />}
         {help && <div className="modal" onMouseDown={(e) => { if (e.target === e.currentTarget) setHelp(null); }}><div className="dialog small" role="dialog" aria-modal aria-label={help === 'keys' ? t('Tastenkürzel', 'Shortcuts') : t('Über', 'About')}>
           <header><h2>{help === 'keys' ? t('Tastenkürzel', 'Shortcuts') : 'VDI Engineering Designer'}</h2><button autoFocus onClick={() => setHelp(null)}>{t('Schließen', 'Close')}</button></header>
           <div className="scroll"><section>{help === 'keys' ? <dl>{shortcuts.map((x) => [<dt key={`${x.label}k`}>{x.key}</dt>, <dd key={x.label}>{x.label}</dd>])}<dt>{t('Strg+F1', 'Ctrl+F1')}</dt><dd>{t('Menüband ein- oder ausklappen', 'Show or hide the ribbon')}</dd></dl>
-            : <><p>{t(`Version ${VERSION}. Produktdaten kommen aus der Access-Datenbank des VDI DMS Kit. Ergebnisse sind nicht zertifiziert und vor der Ausführung fachlich zu prüfen.`, `Version ${VERSION}. Product data come from the Access database of the VDI DMS Kit. Results are not certified and need professional review before construction.`)}</p><div className="powered"><img src={logo} alt="Ing.-Büro Sachit Shrestha, Team Nepal Solutions" /><span>Powered by<br /><b>{POWERED_BY}</b></span></div></>}</section></div>
+            : <><p>{t(`Version ${VERSION}. Produktdaten kommen aus der Access-Datenbank des VDI DMS Kit. Ergebnisse sind nicht zertifiziert und vor der Ausführung fachlich zu prüfen.`, `Version ${VERSION}. Product data come from the Access database of the VDI DMS Kit. Results are not certified and need professional review before construction.`)}</p><Powered /></>}</section></div>
         </div></div>}
         {toast && <div className={`toast${toast.bad ? ' bad' : ''}`} role="status"><pre>{toast.text}</pre><button onClick={() => setToast(null)}>OK</button></div>}
         <input ref={file} type="file" hidden accept=".accdb,.mdb" onChange={(e) => { const f = e.target.files?.[0]; if (f) void openDatabase(f); e.target.value = ''; }} />

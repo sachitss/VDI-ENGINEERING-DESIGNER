@@ -1,9 +1,9 @@
 import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { assignProduct, INSERTABLE } from '../core/edit';
-import { fullName, type Kind } from '../core/model';
+import { fullName, type Kind, type Mount } from '../core/model';
 import { fmt, KIND } from '../i18n';
 import { snapshotOf } from '../products/kit';
-import { partName } from '../products/registry';
+import { partName, usualMount } from '../products/registry';
 import type { DbProduct } from '../products/types';
 import { useApp } from './context';
 import { DetailSwitch } from './DetailSwitch';
@@ -28,6 +28,8 @@ export function InsertDialog({ part, setPart, onClose }: { part: number; setPart
   const [picked, setPicked] = useState<DbProduct | null>(null);
   const [as, setAs] = useState('');
   const [wish, setWish] = useState('');
+  const [hold, setHold] = useState<Mount | null>(null);
+  const mount = hold ?? usualMount(part);
   const q = useDeferredValue(text);
   const parts = useMemo(() => [...new Set(db!.products.map((p) => p.part))].sort((a, b) => a - b), [db]);
   const all = useMemo(() => db!.products.filter((p) => p.part === part), [db, part]);
@@ -44,6 +46,7 @@ export function InsertDialog({ part, setPart, onClose }: { part: number; setPart
   const product = useMemo(() => variant && snapshotOf(variant, db!, length), [variant, db, length]);
   const space = useMemo(() => product && placementBox(product), [product]);
   const drawn = [product?.shape?.coarse, product?.shape?.fine].some((l) => l?.solids.length) && space?.basis !== 'dimensions';
+  useEffect(() => { setHold(null); }, [part]);
   useEffect(() => { setAs(''); }, [variant?.series, part]);
   useEffect(() => { const h = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); }; addEventListener('keydown', h); return () => removeEventListener('keydown', h); }, [onClose]);
 
@@ -57,7 +60,10 @@ export function InsertDialog({ part, setPart, onClose }: { part: number; setPart
   const insert = () => {
     if (!product || !space) return;
     if (use === 'generator') { change(assignProduct(project.design, 'gen', product)); select('gen'); }
-    else if (use === 'room') place({ mode: 'room', product, ...space, turns: 0, z: 0 });
+    else if (use === 'room') {
+      const top = Math.max(0, project.design.room.height - (space.box.max[2] - space.box.min[2]) / 1000);
+      place({ mode: 'room', product, ...space, turns: 0, mount, z: mount === 'floor' ? 0 : mount === 'ceiling' ? top : Math.min(top, part === 6 ? 0.1 : 1.2) });
+    }
     else place({ mode: 'pipe', kind: use as Kind, product });
     onClose();
   };
@@ -90,6 +96,7 @@ export function InsertDialog({ part, setPart, onClose }: { part: number; setPart
               {variant.lengths.length > 0 && <Pick label={t('Baulänge', 'Length')} value={String(length)} options={variant.lengths.map((x) => [String(x), `${x} mm`] as const)} onChange={setWish} />}
               <Row label={t('Quelle', 'Source')}>{variant.source.file}, {variant.source.dataDate}</Row>
               <Pick label={t('Einbauen als', 'Insert as')} value={use} options={uses} onChange={setAs} />
+              {use === 'room' && <Pick label={t('Befestigung', 'Mounting')} value={mount} options={[['floor', t('Auf dem Boden', 'On the floor')], ['wall', t('An der Wand', 'On the wall')], ['ceiling', t('An der Decke', 'On the ceiling')]]} onChange={(v) => setHold(v as Mount)} />}
               {use === 'room' && <p className="muted">{t('Steht in 3D, Aufstellplan, Stückliste, IFC und Kollisionsprüfung, aber nicht in der Berechnung.', 'Appears in 3D, plan, bill of materials, IFC and clash check, but not in the calculation.')}</p>}
               <button className="primary" onClick={insert}>{t('Einfügen', 'Insert')}</button>
             </section>}

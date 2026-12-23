@@ -1,6 +1,6 @@
 import type { Clash } from './clash';
 import { isMixed, type FlowResult } from './flows';
-import type { Geometry } from './geometry';
+import { supportOf, type Geometry } from './geometry';
 import type { Hydraulics } from './hydraulics';
 import type { Design, Network } from './model';
 import type { Sizes } from './sizing';
@@ -99,6 +99,7 @@ export function evaluate(design: Design, net: Network, flows: FlowResult, sizes:
     const { status, qa } = x.product.source;
     if (/^(Gesperrt|Veraltet)$/i.test(status)) add('warning', 'data', 'productStatus', x.id, { status });
     if (qa === 'RED') add('warning', 'data', 'productQa', x.id);
+    if (!supportOf(room, x)) add('warning', 'geometry', 'unsupported', x.id);
   }
   if (design.free?.length) add('info', 'data', 'freeProducts', design.free[0]!.id, { n: design.free.length });
   const placeholders = [...geo.bodies, ...geo.free].filter((b) => !b.detail && b.basis === 'placeholder').length;

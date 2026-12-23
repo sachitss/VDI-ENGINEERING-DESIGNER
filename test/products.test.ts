@@ -5,6 +5,7 @@ import { Vector3 } from 'three';
 import { addFree, cloneDesign, editFree, insertItem, removeFree, slotForPipe } from '../src/core/edit';
 import { solve } from '../src/core/engine';
 import type { ProductSnapshot, Solid } from '../src/core/model';
+import { onWall, supportOf } from '../src/core/geometry';
 import { fullName } from '../src/core/model';
 import { exportIfc } from '../src/io/ifc';
 import { tables as reportTables } from '../src/io/report';
@@ -265,6 +266,17 @@ describe('inserting products', () => {
     expect(placementBox(p)).toEqual({ basis: 'dimensions', box: { min: [-500, -100, 0], max: [500, 0, 600] } });
     expect(placementBox({ ...p, props: {} }).basis).toBe('placeholder');
     expect(fullName(p)).toBe('s, Teil, 600 × 100 × 1000 mm');
+  });
+  it('sets products on the nearest wall with their back to it and reports those that hang free', () => {
+    const room = { length: 6, width: 4, height: 3, beams: [] };
+    const x = (px: number, py: number, z: number) => ({ ...item(23, px, py), id: 'f', z });
+    expect(onWall(room, x(3, 0.4, 1))).toEqual({ x: 3, y: 0.05, z: 1, turns: 0 });
+    expect(onWall(room, x(5.8, 2, 1))).toEqual({ x: 5.95, y: 2, z: 1, turns: 1 });
+    expect(onWall(room, x(3, 3.9, 1))).toEqual({ x: 3, y: 3.95, z: 1, turns: 2 });
+    expect(onWall(room, x(0.1, 0.2, 5))).toEqual({ x: 0.05, y: 0.5, z: 2.4, turns: 3 });
+    expect([x(3, 2, 0), x(3, 2, 2.4), x(3, 2, 1), { ...x(3, 2, 1), ...onWall(room, x(3, 2.5, 1)) }].map((f) => supportOf(room, f))).toEqual(['floor', 'ceiling', null, 'wall']);
+    const d = addFree(newProject('x', 'de').design, { ...item(23, 6, 3), z: 1 });
+    expect(solve(d).issues.some((k) => k.code === 'unsupported' && k.target === d.free![0]!.id)).toBe(true);
   });
   it('turns the footprint and reports products outside the room', () => {
     const d = addFree(newProject('x', 'de').design, item(6, 0.3, 3.5));

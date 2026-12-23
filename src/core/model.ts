@@ -169,6 +169,9 @@ export interface Override {
   product?: ProductSnapshot;
 }
 
+/** Surface a free-standing product is fixed to or stands on. */
+export type Mount = 'floor' | 'wall' | 'ceiling';
+
 /**
  * A product set up anywhere in the room, e.g. a radiator or an air outlet. It is drawn, listed and
  * checked for clashes, but it is not connected to a pipe and takes no part in any calculation.

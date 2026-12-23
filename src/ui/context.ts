@@ -1,6 +1,6 @@
 import { createContext, useContext } from 'react';
 import type { Solution } from '../core/engine';
-import type { Design, FreeProduct, Kind, Project } from '../core/model';
+import type { Design, FreeProduct, Kind, Mount, Project } from '../core/model';
 import type { Lang } from '../i18n';
 import type { ProductSnapshot } from '../core/model';
 import type { ProductDb } from '../products/types';
@@ -28,7 +28,7 @@ export const VIS: Vis = { detail: 'coarse', shade: 'edges', transparent: false, 
 /** A product waiting for its place: on a pipe of the schematic, or free in the room. */
 export type Placing =
   | { mode: 'pipe'; kind: Kind; product: ProductSnapshot }
-  | ({ mode: 'room'; /** Existing item that is moved. */ move?: string } & Pick<FreeProduct, 'product' | 'box' | 'basis' | 'turns' | 'z'>);
+  | ({ mode: 'room'; /** Existing item that is moved. */ move?: string; /** Surface the pointer snaps to; without it the height z is kept. */ mount: Mount | null } & Pick<FreeProduct, 'product' | 'box' | 'basis' | 'turns' | 'z'>);
 
 export interface AppState {
   lang: Lang;

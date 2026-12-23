@@ -1,4 +1,4 @@
-import type { Component, Design, FreeProduct, Network, Pipe } from './model';
+import type { Component, Design, FreeProduct, Network, Pipe, Mount } from './model';
 import { indexPipes } from './network';
 import { faceToFace, flangeOd } from './pipes';
 import type { Sizes } from './sizing';
@@ -61,6 +61,33 @@ export function freeBox(p: Omit<FreeProduct, 'id' | 'product'>): Extract<Shape, 
   const [l, w, h] = [0, 1, 2].map((k) => mm(p.box.max[k]! - p.box.min[k]!)) as Vec3;
   const [dx, dy] = p.turns % 2 ? [w / 2, l / 2] : [l / 2, w / 2];
   return { type: 'box', min: [p.x - dx, p.y - dy, p.z], max: [p.x + dx, p.y + dy, p.z + h] };
+}
+
+type Room = Design['room'];
+type Spot = Pick<FreeProduct, 'x' | 'y' | 'z' | 'turns'>;
+const TOUCH = 0.005;
+const round = (v: number) => Math.round(v * 1000) / 1000;
+
+/** What holds a free-standing product: it touches the floor, a wall or the ceiling, or nothing at all. */
+export function supportOf(room: Room, x: FreeProduct): Mount | null {
+  const { min, max } = freeBox(x);
+  if (Math.abs(min[2]) <= TOUCH) return 'floor';
+  if (Math.abs(max[2] - room.height) <= TOUCH) return 'ceiling';
+  return [min[0], min[1], max[0] - room.length, max[1] - room.width].some((d) => Math.abs(d) <= TOUCH) ? 'wall' : null;
+}
+
+/** Position with the back of the product on the wall next to (x, y), kept between the side walls and below the ceiling. */
+export function onWall(room: Room, x: Omit<FreeProduct, 'id' | 'product'>): Spot {
+  const [l, w, h] = [0, 1, 2].map((k) => mm(x.box.max[k]! - x.box.min[k]!)) as Vec3;
+  const within = (v: number, size: number) => round(Math.max(l / 2, Math.min(size - l / 2, v)));
+  const z = round(Math.max(0, Math.min(room.height - h, x.z)));
+  const walls: [number, Spot][] = [
+    [x.y, { x: within(x.x, room.length), y: w / 2, z, turns: 0 }],
+    [room.length - x.x, { x: room.length - w / 2, y: within(x.y, room.width), z, turns: 1 }],
+    [room.width - x.y, { x: within(x.x, room.length), y: room.width - w / 2, z, turns: 2 }],
+    [x.x, { x: w / 2, y: within(x.y, room.width), z, turns: 3 }],
+  ];
+  return walls.reduce((a, b) => (b[0] < a[0] ? b : a))[1];
 }
 
 /** Geometry engine: places the plant-room equipment and routes every plant-room pipe orthogonally. */

@@ -43,4 +43,4 @@ Geometry limits: blocks whose size comes from a manufacturer formula and some tr
 
 Do not commit kit databases, VDI 3805 catalogues or guideline texts here; `.gitignore` excludes them.
 
-Powered by BIMDAS | Ing.-Büro Sachit Shrestha. The logo in `src/assets` belongs to its owner and is not covered by any licence of this code.
+Powered by BIMDAS | Ing.-Büro Sachit Shrestha. The logos in `src/assets` belong to their owner and are not covered by any licence of this code.

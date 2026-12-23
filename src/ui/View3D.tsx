@@ -5,8 +5,8 @@ import { beams } from '../core/clash';
 import type { Solution } from '../core/engine';
 import type { Shape, Vec3 } from '../core/geometry';
 import { addFree, editFree } from '../core/edit';
-import { freeBox } from '../core/geometry';
-import { fullName, type ShapeLevel } from '../core/model';
+import { freeBox, onWall } from '../core/geometry';
+import { fullName, type FreeProduct, type ShapeLevel } from '../core/model';
 import { nameOf } from '../i18n';
 import { useApp, type Camera, type Placing, type Vis } from './context';
 import { DetailSwitch } from './DetailSwitch';
@@ -153,6 +153,9 @@ function buildScene(sol: Solution, vis: Vis): THREE.Group {
     box([-0.2, -0.2, -0.15], [room.length + 0.2, room.width, 0], undefined, mat(0xb9c3c6));
     box([-0.2, -0.2, 0], [room.length + 0.2, 0, room.height]);
     box([-0.2, 0, 0], [0, room.width, room.height]);
+    // The ceiling is only outlined so that it does not cover the plant.
+    const [a, b, c, d] = [[0, 0], [room.length, 0], [room.length, room.width], [0, room.width]].map(([x, y]) => V([x!, y!, room.height])) as [THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3];
+    g.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints([a, b, b, c, c, d, d, a]), new THREE.LineBasicMaterial({ color: 0x8fa1a8 })));
     for (const b of beams(sol.design)) if (b.shape.type === 'box') box(b.shape.min, b.shape.max, b.comp, mat(0x9aa6aa, { transparent: true, opacity: 0.75 }));
   }
   for (const c of sol.clashes) {
@@ -239,16 +242,27 @@ export function View3D({ preset, fit, focus }: { preset: Camera; fit: number; fo
     let down = [0, 0];
     const ray = new THREE.Raycaster();
     renderer.domElement.addEventListener('pointerdown', (e) => { down = [e.clientX, e.clientY]; });
-    /** Point under the pointer on the level where the product will stand; kept inside the walls. Null outside the room. */
-    const spotAt = (e: MouseEvent, p: Extract<Placing, { mode: 'room' }>): { x: number; y: number } | null => {
+    /** Place under the pointer: on the wall it points at, or on the level where the product will stand. Null outside the room. */
+    const spotAt = (e: MouseEvent, p: Extract<Placing, { mode: 'room' }>): Pick<FreeProduct, 'x' | 'y' | 'z' | 'turns'> | null => {
       const r = renderer.domElement.getBoundingClientRect();
       ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2), camera);
+      if (p.mount === 'wall') {
+        // The surface behind the pointer is where the ray leaves the room.
+        const { room } = live.current.sol.design;
+        const { origin: o, direction: d } = ray.ray;
+        const inside = new THREE.Box3(new THREE.Vector3(), new THREE.Vector3(room.length, room.height, room.width));
+        if (!ray.ray.intersectsBox(inside)) return null;
+        const far = Math.min(...([[o.x, d.x, room.length], [o.y, d.y, room.height], [o.z, d.z, room.width]] as const).map(([a, b, size]) => (b ? Math.max(-a / b, (size - a) / b) : Infinity)));
+        const h = ray.ray.at(far, new THREE.Vector3());
+        const level = h.y < 0.001 || h.y > room.height - 0.001;
+        return onWall(room, { ...p, x: h.x, y: h.z, z: level ? p.z : h.y - (p.box.max[2] - p.box.min[2]) / 2000 });
+      }
       const h = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -p.z), new THREE.Vector3());
       const { length, width } = live.current.sol.design.room;
       if (!h || h.x < -0.5 || h.z < -0.5 || h.x > length + 0.5 || h.z > width + 0.5) return null;
       const { max } = freeBox({ ...p, x: 0, y: 0 });
       const inside = (v: number, half: number, size: number) => Math.round(Math.max(half, Math.min(size - half, v)) * 1000) / 1000;
-      return { x: inside(h.x, max[0], length), y: inside(h.z, max[1], width) };
+      return { x: inside(h.x, max[0], length), y: inside(h.z, max[1], width), z: p.z, turns: p.turns };
     };
     let ghost: THREE.Mesh | null = null;
     const dropGhost = () => { if (ghost) { scene.remove(ghost); ghost.geometry.dispose(); (ghost.material as THREE.Material).dispose(); ghost = null; render(); } };
@@ -273,8 +287,8 @@ export function View3D({ preset, fit, focus }: { preset: Camera; fit: number; fo
       if (p) {
         const at = spotAt(e, p);
         if (!at) return;
-        const { mode: _, move, ...item } = p;
-        live.current.change(move ? editFree(live.current.sol.design, move, { ...at, turns: p.turns }) : addFree(live.current.sol.design, { ...item, ...at }));
+        const { mode: _, mount: _m, move, ...item } = p;
+        live.current.change(move ? editFree(live.current.sol.design, move, at) : addFree(live.current.sol.design, { ...item, ...at }));
         if (move) live.current.place(null);
         return;
       }
@@ -359,7 +373,7 @@ export function View3D({ preset, fit, focus }: { preset: Camera; fit: number; fo
         <button onClick={() => api.current?.view(preset)}>{t('Einpassen', 'Fit')}</button>
       </div>
       {vis.detail !== 'envelope' && <p className="canvas-note">{note}</p>}
-      {spot ? <div className="hint" role="status">{t(`${fullName(spot.product)}: Platz im Raum anklicken. R dreht, Esc beendet.`, `${fullName(spot.product)}: click a place in the room. R turns it, Esc ends.`)}</div> : vis.measure ? <div className="hint" role="status">{measured}</div> : selected && <div className="hint">{nameOf(sol, selected, lang)}</div>}
+      {spot ? <div className="hint" role="status">{`${fullName(spot.product)}: `}{spot.mount === 'wall' ? t('Platz an der Wand anklicken. Esc beendet.', 'click a place on the wall. Esc ends.') : spot.mount === 'ceiling' ? t('Platz unter der Decke anklicken. R dreht, Esc beendet.', 'click a place below the ceiling. R turns it, Esc ends.') : t('Platz im Raum anklicken. R dreht, Esc beendet.', 'click a place in the room. R turns it, Esc ends.')}</div> : vis.measure ? <div className="hint" role="status">{measured}</div> : selected && <div className="hint">{nameOf(sol, selected, lang)}</div>}
     </div>
   );
 }
