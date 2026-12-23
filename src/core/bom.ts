@@ -7,6 +7,8 @@ import { PIPE_STANDARD } from './pipes';
 export interface BomRow {
   group: 'equipment' | 'control' | 'pipe' | 'fitting' | 'insulation';
   kind: Kind | 'free' | 'device' | 'loop' | 'cabinet' | 'pipe' | 'elbow' | 'tee' | 'reducer' | 'insulation';
+  /** What a consumer is, so that the list says "Radiator" and not "Consumer". */
+  use?: 'radiator' | 'dhw';
   /** Kind of a field device. */
   device?: DeviceKind;
   /** VDI 3805 part of a free-standing product; it has no component kind. */
@@ -20,7 +22,7 @@ export interface BomRow {
 export function billOfMaterials(s: Solution): BomRow[] {
   const rows = new Map<string, BomRow>();
   const add = (r: BomRow) => {
-    const key = [r.kind, r.device, r.part, r.dn, r.dn2, r.spec, r.manufacturer, r.articleNo].join('|');
+    const key = [r.kind, r.use, r.device, r.part, r.dn, r.dn2, r.spec, r.manufacturer, r.articleNo].join('|');
     const e = rows.get(key);
     if (e) e.qty += r.qty; else rows.set(key, { ...r });
   };
@@ -35,14 +37,16 @@ export function billOfMaterials(s: Solution): BomRow[] {
     const type = u && design.circuits.find((x) => x.id === c.circuit)!.type;
     // The floor heating itself is listed as pipe.
     if (u?.place && type === 'floor') continue;
-    const spec = pr ? pr.name
+    // Lengths of one range share a name, so the size belongs in the order text.
+    const size = type === 'radiator' && pr ? [pr.props.height?.value, pr.props.width?.value, pr.props.length?.value] : [];
+    const spec = pr ? `${pr.name}${size.length && size.every((x) => x) ? `, ${size.map((x) => Math.round(x!)).join(' × ')} mm` : ''}`
       : u?.place ? `${type === 'dhw' ? '⌀ ' : ''}${(type === 'dhw' ? [u.place.size[0], u.place.size[2]] : [u.place.size[2], u.place.size[1], u.place.size[0]]).join(' × ')} mm`
       : pump ? `${pump.volume.toFixed(2)} m³/h, ${pump.dp.quality === 'missing' ? '> ' : ''}${pump.headM.toFixed(1)} m`
         : r?.kvs?.value ? `kv ${r.kvs.value.toFixed(2)} m³/h`
           : c.kind === 'consumer' || c.kind === 'generator' ? c.label : '';
     const dn = c.kind === 'headerS' || c.kind === 'headerR' ? sizes.header.dn : pr?.props.dn?.value ?? r?.dn ?? null;
     add({
-      group: 'equipment', kind: c.kind, dn, spec, manufacturer: pr?.manufacturer ?? '', articleNo: pr?.articleNo ?? '',
+      group: 'equipment', kind: c.kind, ...((type === 'radiator' || type === 'dhw') && { use: type }), dn, spec, manufacturer: pr?.manufacturer ?? '', articleNo: pr?.articleNo ?? '',
       source: pr ? `${pr.source.file}, ${pr.source.dataDate}, ID ${pr.source.productId}` : '', qty: 1, unit: 'pcs',
     });
   }

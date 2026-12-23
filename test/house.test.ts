@@ -175,4 +175,16 @@ describe('house exports', () => {
     }
     expect(billOfMaterials(sol).filter((r) => r.kind === 'loop').length).toBeGreaterThan(0);
   });
+
+  it('names radiators and the tank in the bill of materials and keeps their lengths apart', () => {
+    const d = sampleHouse();
+    const c = d.circuits.find((x) => x.type === 'radiator')!;
+    const [a, b] = c.consumers;
+    const product = (length: number) => ({ key: 'x', part: 6, name: 'Panel', manufacturer: 'M', articleNo: '', gtin: '', props: { height: { value: 600 }, width: { value: 100 }, length: { value: length } }, source: { database: '', productId: 1, variant: '', file: 'f', dataDate: '' } }) as never;
+    d.overrides[`${c.id}.${a!.id}`] = { product: product(1000) };
+    d.overrides[`${c.id}.${b!.id}`] = { product: product(1600) };
+    const rows = billOfMaterials(solve(d)).filter((r) => r.kind === 'consumer');
+    expect(rows.filter((r) => r.use === 'radiator' && r.manufacturer === 'M').map((r) => r.spec).sort()).toEqual(['Panel, 600 × 100 × 1000 mm', 'Panel, 600 × 100 × 1600 mm']);
+    expect(rows.filter((r) => r.use === 'dhw')).toHaveLength(1);
+  });
 });

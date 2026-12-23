@@ -180,7 +180,7 @@ export function FloorPlan({ fit }: { fit: number }) {
       </svg>
       <StoreyBar />
       <div className="canvas-tools"><span className="layers">{([['pipes', t('Leitungen', 'Pipes')], ['loops', t('Heizrohr im Boden', 'Floor pipe')], ['devices', t('Feldgeräte', 'Devices')], ['items', t('Geräte', 'Appliances')], ['dims', t('Maße', 'Sizes')]] as const).map(([k, l]) => <button key={k} aria-pressed={show[k]} onClick={() => setPlan({ ...show, [k]: !show[k] })}>{l}</button>)}</span><button onClick={() => setView(null)}>{t('Einpassen', 'Fit')}</button></div>
-      {note ? <div className="hint bad" role="alert">{note}</div> : what ? <div className="hint" role="status">{what}</div> : selected ? <div className="hint">{name(selected)}</div> : null}
+      {note ? <div className="hint bad" role="alert">{note}</div> : what ? <div className="hint" role="status">{what}</div> : selected && name(selected) !== selected ? <div className="hint">{name(selected)}</div> : null}
     </div>
   );
 }

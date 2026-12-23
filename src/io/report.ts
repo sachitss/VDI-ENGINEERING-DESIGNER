@@ -48,7 +48,7 @@ export function tables(s: Solution, lang: Lang): { pumps: Table; consumers: Tabl
     bom: {
       title: t('Stückliste', 'Bill of materials'), numeric: [1, 3],
       head: [t('Position', 'Item'), 'DN', t('Ausführung', 'Specification'), t('Menge', 'Quantity'), t('Einheit', 'Unit'), t('Hersteller', 'Manufacturer'), t('Artikelnummer', 'Article number'), t('Datenquelle', 'Data source')],
-      rows: billOfMaterials(s).map((r) => [r.kind === 'device' ? DEVICE[r.device!][lang === 'de' ? 0 : 1] : r.kind === 'loop' ? t('Heizrohr im Boden', 'Floor heating pipe') : r.kind === 'cabinet' ? t('Heizkreisverteiler im Schrank', 'Manifold in cabinet') : r.kind === 'free' ? partName(r.part!, lang) : KIND[r.kind][lang === 'de' ? 0 : 1], r.dn2 ? `${r.dn}/${r.dn2}` : r.dn ? String(r.dn) : '', r.spec, f(r.qty, r.unit === 'm' ? 1 : 0), r.unit === 'm' ? 'm' : t('St.', 'pcs'), r.manufacturer, r.articleNo, r.source]),
+      rows: billOfMaterials(s).map((r) => [r.kind === 'device' ? DEVICE[r.device!][lang === 'de' ? 0 : 1] : r.kind === 'loop' ? t('Heizrohr im Boden', 'Floor heating pipe') : r.kind === 'cabinet' ? t('Heizkreisverteiler im Schrank', 'Manifold in cabinet') : r.kind === 'free' ? partName(r.part!, lang) : r.use === 'radiator' ? t('Heizkörper', 'Radiator') : r.use === 'dhw' ? t('Warmwasserspeicher', 'Hot water tank') : KIND[r.kind][lang === 'de' ? 0 : 1], r.dn2 ? `${r.dn}/${r.dn2}` : r.dn ? String(r.dn) : '', r.spec, f(r.qty, r.unit === 'm' ? 1 : 0), r.unit === 'm' ? 'm' : t('St.', 'pcs'), r.manufacturer, r.articleNo, r.source]),
     },
     controls: {
       title: t('Regelung', 'Controls'), numeric: [],

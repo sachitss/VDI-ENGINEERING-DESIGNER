@@ -209,7 +209,7 @@ export function addHeater(d: Design, storey: string, kind: PlaceKind, x: number,
     const spot = kind === 'radiator' ? onRoomWall(b, r, x, y, size, GAP) : kind === 'dhw' ? inRoom(b, r, x, y, size) : { x: round(r.x + r.l / 2), y: round(r.y + r.w / 2), turns: 0 as const };
     const n = c.consumers.filter((u) => u.place?.room === r.id).length;
     const u: ConsumerInput = {
-      id: uid('u'), name: kind === 'dhw' ? (lang === 'de' ? 'Speicher' : 'Hot water tank') : `${r.name}${n ? ` ${n + 1}` : ''}`, loadKw: kind === 'dhw' ? 9 : 0.5, dpKpa: null, mainLength: 0, branchLength: 0, balancing: kind !== 'dhw',
+      id: uid('u'), name: kind === 'dhw' ? (lang === 'de' ? 'Speicher' : 'Hot water tank') : `${r.name}${n ? ` (${n + 1})` : ''}`, loadKw: kind === 'dhw' ? 9 : 0.5, dpKpa: null, mainLength: 0, branchLength: 0, balancing: kind !== 'dhw',
       place: { storey, room: r.id, ...spot, size, ...(kind === 'floor' && { spacing: o.spacing ?? (r.use === 'bath' ? 100 : 150) }) },
     };
     c.consumers.push(u);
