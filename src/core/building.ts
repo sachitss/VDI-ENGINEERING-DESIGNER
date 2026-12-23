@@ -1,3 +1,4 @@
+import { DOOR_HEAD, WINDOW } from './openings';
 import { cloneDesign } from './edit';
 import type { Building, CircuitInput, ConsumerInput, Design, HouseRoom, Item, ItemKind, Opening, Placement, RoomUse, Storey } from './model';
 import { circuitTemplate, uid } from './template';
@@ -233,7 +234,7 @@ export function editHeater(d: Design, id: string, patch: Partial<Placement>): De
   });
 }
 
-/** Moves a heater, an appliance, the manifold, the shaft or the outdoor unit to a point of the plan. */
+/** Moves a door, a window, a heater, an appliance, the manifold, the shaft or the outdoor unit to a point of the plan. */
 export function moveTo(d: Design, storey: string, id: string, x: number, y: number): Design | null {
   return edit(d, (b, next) => {
     const s = storeyOf(b, storey);
@@ -246,6 +247,8 @@ export function moveTo(d: Design, storey: string, id: string, x: number, y: numb
       c.manifold = { storey, ...onRoomWall(b, r, x, y, [manifoldLength(c), 0, 0]) };
       return true;
     }
+    const opening = s.openings.find((q) => q.id === id);
+    if (opening) { const at = besideWall(b, s, opening.kind, x, y, opening.width); if (!at) return false; Object.assign(opening, at); return true; }
     if (!r) return false;
     const item = b.items.find((q) => q.id === id);
     if (item) { Object.assign(item, { storey }, onRoomWall(b, r, x, y, item.size, 0.02)); return true; }
@@ -294,22 +297,28 @@ export function addItem(d: Design, storey: string, kind: ItemKind, name: string,
 }
 export const editItem = (d: Design, id: string, patch: Partial<Item>) => edit(d, (b) => { const i = b.items.find((x) => x.id === id); if (!i) return false; Object.assign(i, patch); return true; });
 
+/** Place of an opening in the nearest wall that is long enough. Windows go into outer walls only. */
+function besideWall(b: Building, s: Storey, kind: Opening['kind'], x: number, y: number, width: number): Pick<Opening, 'dir' | 'x' | 'y'> | null {
+  let best: { d: number; o: Pick<Opening, 'dir' | 'x' | 'y'> } | null = null;
+  for (const w of wallsOf(b, s)) {
+    if (kind === 'window' && !w.outer) continue;
+    const [u, v] = w.dir ? [y, x] : [x, y];
+    if (w.to - w.from < width || u < w.from - 0.3 || u > w.to + 0.3) continue;
+    const mid = snap(Math.max(w.from + width / 2 + 0.05, Math.min(w.to - width / 2 - 0.05, u)));
+    const dist = Math.abs(v - w.at);
+    if (dist < 0.8 && (!best || dist < best.d)) best = { d: dist, o: { dir: w.dir, x: w.dir ? w.at : mid, y: w.dir ? mid : w.at } };
+  }
+  return best && best.o;
+}
+
 /** Door or window in the wall next to the point. */
 export function addOpening(d: Design, storey: string, kind: Opening['kind'], x: number, y: number, width = kind === 'door' ? 0.9 : 1.2): { design: Design; id: string } | null {
   const id = uid('op');
   const design = edit(d, (b) => {
     const s = storeyOf(b, storey);
-    let best: { d: number; o: Opening } | null = null;
-    for (const w of wallsOf(b, s)) {
-      if (kind === 'window' && !w.outer) continue;
-      const [u, v] = w.dir ? [y, x] : [x, y];
-      if (w.to - w.from < width || u < w.from - 0.3 || u > w.to + 0.3) continue;
-      const mid = snap(Math.max(w.from + width / 2 + 0.05, Math.min(w.to - width / 2 - 0.05, u)));
-      const dist = Math.abs(v - w.at);
-      if (dist < 0.8 && (!best || dist < best.d)) best = { d: dist, o: { id, kind, dir: w.dir, width, x: w.dir ? w.at : mid, y: w.dir ? mid : w.at } };
-    }
+    const best = besideWall(b, s, kind, x, y, width);
     if (!best) return false;
-    s.openings.push(best.o);
+    s.openings.push({ id, kind, width, ...best });
     return true;
   });
   return design && { design, id };
@@ -383,7 +392,7 @@ export function wallPieces(b: Building, s: Storey): { min: [number, number, numb
     for (const o of own) {
       const m = o.dir ? o.y : o.x;
       const [f, t] = [m - o.width / 2, m + o.width / 2];
-      const [sill, head] = o.kind === 'door' ? [0, 2.05] : [0.9, 2.1];
+      const [sill, head] = o.kind === 'door' ? [0, DOOR_HEAD] : WINDOW;
       put(at, f, 0, s.height);
       put(f, t, 0, sill); put(f, t, Math.min(head, s.height), s.height);
       if (o.kind === 'window') put(f, t, sill, Math.min(head, s.height), true);

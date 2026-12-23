@@ -68,7 +68,7 @@ export function removeDimensions(design: Design, ids?: string[]): Design {
 
 /**
  * Places each unit at a fixed distance from the one before it. The first one is the reference and stays.
- * `dir` = side on which the row grows. Units that cannot move (plant components) are the reference only.
+ * `dir` = side on which the row grows.
  */
 export function layAt(design: Design, geo: Geometry, units: string[][], axis: Axis, dir: 1 | -1, distance: number, mode: DimMode): Design {
   let next = design;

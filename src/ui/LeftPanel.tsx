@@ -3,14 +3,14 @@ import { chosen } from '../products/choice';
 import { ChoiceFields } from './ChoiceFields';
 import { useMemo, useState } from 'react';
 import { assignProduct, INSERTABLE } from '../core/edit';
-import type { Kind } from '../core/model';
+import type { Kind, RoomOpening } from '../core/model';
 import { symbol } from '../core/schematic';
 import { circuitTemplate, uid } from '../core/template';
 import { CONSUMER, fmt, KIND } from '../i18n';
 import { snapshotOf } from '../products/kit';
 import type { DbProduct } from '../products/types';
 import { useApp } from './context';
-import { Num, Pick } from './fields';
+import { Check, Num, Pick } from './fields';
 import { HouseTab } from './House';
 import { Fold } from './ProductData';
 import { dragKind } from './Schematic';
@@ -87,6 +87,20 @@ function SystemTab() {
           </div>
         ))}
         <button onClick={() => change({ ...d, room: { ...d.room, beams: [...d.room.beams, { id: uid('b'), x: Math.round(sol.geo.extent.x * 7) / 10, width: 0.3, drop: 0.4 }] } })}>+ {t('Unterzug', 'Beam')}</button>
+        {!d.building && <>{(d.room.openings ?? []).map((o) => {
+          const set = (p: Partial<RoomOpening>) => change({ ...d, room: { ...d.room, openings: d.room.openings!.map((x) => (x.id === o.id ? { ...x, ...p } : x)) } });
+          const name = o.kind === 'door' ? t('Tür', 'Door') : t('Fenster', 'Window');
+          return <div className="beam" key={o.id}>
+            <Pick label={name} value={o.wall} options={[['back', t('Rückwand', 'Back wall')], ['right', t('Rechte Wand', 'Right wall')], ['front', t('Vorderwand', 'Front wall')], ['left', t('Linke Wand', 'Left wall')]]} onChange={(wall) => set({ wall, at: Math.min(o.at, wall === 'back' || wall === 'front' ? d.room.length : d.room.width) })} />
+            <div className="grid3">
+              <Num label={t('Mitte', 'Centre')} unit="m" value={o.at} max={100} onChange={(v) => set({ at: v! })} /><Num label={t('Breite', 'Width')} unit="m" value={o.width} min={0.3} max={20} onChange={(v) => set({ width: v! })} /><Num label={t('Höhe', 'Height')} unit="m" value={o.height} min={0.3} max={20} onChange={(v) => set({ height: v! })} />
+              {o.kind === 'window' && <Num label={t('Brüstung', 'Sill')} unit="m" value={o.sill} max={20} onChange={(v) => set({ sill: v! })} />}
+            </div>
+            {o.kind === 'door' && <Check label={t('Öffnet nach außen', 'Opens outwards')} checked={!!o.outward} onChange={(v) => set({ outward: v || undefined })} />}
+            <button className="link" onClick={() => change({ ...d, room: { ...d.room, openings: d.room.openings!.filter((x) => x.id !== o.id) } })}>{t(`${name} entfernen`, `Remove ${name.toLowerCase()}`)}</button>
+          </div>;
+        })}
+        {(['door', 'window'] as const).map((kind) => <button key={kind} onClick={() => change({ ...d, room: { ...d.room, openings: [...(d.room.openings ?? []), { id: uid('o'), kind, wall: kind === 'door' ? 'right' : 'back', at: Math.round((kind === 'door' ? d.room.width : d.room.length) * 5) / 10, width: kind === 'door' ? 0.9 : 1.2, height: kind === 'door' ? 2.05 : 1, sill: kind === 'door' ? 0 : 1.2 }] } })}>+ {kind === 'door' ? t('Tür', 'Door') : t('Fenster', 'Window')}</button>)}</>}
       </Fold>
     </>
   );

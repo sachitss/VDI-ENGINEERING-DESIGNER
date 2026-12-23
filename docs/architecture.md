@@ -64,6 +64,8 @@ Components have named ports (`in`, `out`, `a`, `b`, `mid`); a pipe joins exactly
 | Pump head | least favourable loop; shown as ">" while a loss is missing |
 | Balancing | excess pressure per consumer and required kv, direct or reverse return |
 | Valve authority | valve loss against the loss of the variable-flow section |
+| Own positions | `Design.places`: centre and quarter turns of a component that the engineer moved. The layout runs first, `src/core/place.ts` then sets these components down and lays their pipes. The network and the flows do not change |
+| Doors and windows | `src/core/openings.ts`: opening and free area on both sides, for a building and for a plain room |
 | Clashes | distance of insulated cylinders and boxes, hard clash or clearance |
 
 Each number carries its origin: input, catalogue, calculated, estimate or missing.

@@ -1,3 +1,4 @@
+import { opensTo } from '../core/openings';
 import { ALONG, area, FACE, frameOf, wallPieces } from '../core/building';
 import type { Solution } from '../core/engine';
 import { heaterSize, LOOP, unitSize } from '../core/house';
@@ -48,7 +49,7 @@ export function planOf(s: Solution, storey: number, lang: Lang, o: { loops?: boo
     if (x.kind === 'window') { box('GLASS', x.dir ? x.x - 0.06 : x.x - h, x.dir ? x.y - h : x.y - 0.06, x.dir ? x.x + 0.06 : x.x + h, x.dir ? x.y + h : x.y + 0.06, x.id); continue; }
     const hinge: P2 = x.dir ? [x.x, x.y - h] : [x.x - h, x.y];
     const shut: P2 = x.dir ? [x.x, x.y + h] : [x.x + h, x.y];
-    const far = x.dir ? (x.x > b.length - 0.5 ? -1 : 1) : (x.y > b.width - 0.5 ? -1 : 1);
+    const far = opensTo(b, x);
     const open: P2 = x.dir ? [x.x + far * x.width, x.y - h] : [x.x - h, x.y + far * x.width];
     out.push({ layer: 'DOOR', t: 'poly', pts: [hinge, open], id: x.id }, { layer: 'DOOR', t: 'arc', c: hinge, r: x.width, from: open, to: shut, id: x.id });
   }

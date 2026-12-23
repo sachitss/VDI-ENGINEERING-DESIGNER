@@ -1,8 +1,9 @@
 import { freeBox, type Geometry, type Vec3 } from './geometry';
-import type { Clear, Design, Network, ProductShape, RoomKind } from './model';
+import { gaps } from './openings';
+import { clashRules, type Clear, type Design, type Network, type ProductShape, type RoomKind } from './model';
 
 /** Space that must stay clear around an object: from the manufacturer (VDI 3805 records 970.11 to 970.14) or entered by the engineer. */
-export interface Space { owner: string; kind: RoomKind | 'own'; min: Vec3; max: Vec3 }
+export interface Space { owner: string; kind: RoomKind | 'own' | 'door' | 'window'; min: Vec3; max: Vec3 }
 
 const mm = (v: number) => v / 1000;
 const SIDES = ['left', 'right', 'back', 'front', 'bottom', 'top'] as const;
@@ -45,9 +46,12 @@ export function spaces(design: Design, net: Network, geo: Geometry): Space[] {
     const list = geo.bodies.filter((b) => b.comp === c.id && !b.detail).map((b) => b.shape);
     if (!list.length) continue;
     const [min, max] = [Math.min, Math.max].map((f, i) => [0, 1, 2].map((k) => f(...list.map((s) => (s.type === 'box' ? (i ? s.max : s.min)[k]! : f(s.a[k]!, s.b[k]!) + (s.a[k] === s.b[k] ? (i ? s.r : -s.r) : 0)))))) as [Vec3, Vec3];
+    const turns = geo.spots.get(c.id)?.turns ?? 0;
     // Only the generator stands upright in the room as the manufacturer describes it; in-line parts turn with their pipe.
-    if (c.kind === 'generator' && shape?.box) rooms(c.id, shape, shape.box, [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, min[2]], 0);
-    if (any(o?.clear)) add(c.id, 'own', around(min, max, o.clear, 0));
+    if (c.kind === 'generator' && shape?.box) rooms(c.id, shape, shape.box, [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, min[2]], turns);
+    if (any(o?.clear)) add(c.id, 'own', around(min, max, o.clear, turns));
   }
+  // The space in front of doors and windows.
+  if (clashRules(design.rules).openings) for (const g of gaps(design)) for (const z of g.zones) out.push({ owner: g.id, kind: g.kind, ...z });
   return out;
 }

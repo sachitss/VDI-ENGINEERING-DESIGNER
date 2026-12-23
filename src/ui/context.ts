@@ -62,7 +62,7 @@ export type DrawTool = 'room' | 'door' | 'window' | 'radiator' | 'floor' | 'dhw'
 export interface Drawing { use: RoomUse; name: string; /** Name used while the field is empty. */ fallback: string; /** Radiator, mm. */ length: number; height: number; /** 0 = usual spacing of the room. */ spacing: number; door: number; window: number }
 export interface PlanShow { loops: boolean; pipes: boolean; devices: boolean; dims: boolean; items: boolean }
 export type Form = 'move' | 'array' | 'mirror' | 'distance' | null;
-export interface Snap { objects: boolean; walls: boolean; grid: boolean; /** m */ step: number }
+export interface Snap { objects: boolean; walls: boolean; grid: boolean; /** m */ step: number; /** Dragging moves objects; without it, it turns the view. */ drag: boolean }
 
 /** One step of zooming, k > 1 shows more. `at` is the place on the screen that stays where it is, otherwise the middle. */
 export interface ZoomStep { n: number; k: number; at?: { x: number; y: number } }
@@ -82,7 +82,7 @@ export interface AppState {
   /** Everything that is selected, the reference first. `selected` is set only while it is a single object. */
   picked: string[];
   pick: (ids: string[]) => void;
-  /** Selected free products, completed by the bundles they belong to. Only these can be moved. */
+  /** Selected free products and plant components, completed by the bundles they belong to. */
   movable: string[];
   tool: Tool;
   setTool: (t: Tool) => void;

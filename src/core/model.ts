@@ -119,6 +119,10 @@ export interface ClashRules {
   soft: boolean;
   /** Bodies in the clear space of another object. */
   space: boolean;
+  /** Doors and windows: nothing may cross them or stand in front of them. */
+  openings: boolean;
+  /** Clear depth in front of a door and of a window in mm. On the side to which a door opens, at least its width counts. */
+  doorMm: number; windowMm: number;
   /** Minimum clear distance of the test in mm. Null = the one the plant is laid out with, `Rules.clearanceMm`. */
   distanceMm: number | null;
   /** Overlap in mm that is still accepted as contact. */
@@ -130,14 +134,19 @@ export interface ClashRules {
   /** Exceptions: pairs that are not tested, or have their own minimum distance in mm. */
   pairs: Partial<Record<ClashPair, { off?: boolean; mm?: number }>>;
 }
-export const CLASH: ClashRules = { hard: true, soft: true, space: true, distanceMm: null, toleranceMm: 0, insulation: 'soft', skipBundles: false, pairs: {} };
+export const CLASH: ClashRules = { hard: true, soft: true, space: true, distanceMm: null, toleranceMm: 0, insulation: 'soft', skipBundles: false, pairs: {}, openings: true, doorMm: 600, windowMm: 300 };
 export const clashRules = (r: Rules): ClashRules => ({ ...CLASH, ...r.clash });
 
 export interface RoomInput {
   length: number; width: number; height: number;
   /** Beams crossing the room in y direction: position x, width and drop below ceiling, all m. */
   beams: { id: string; x: number; width: number; drop: number }[];
+  /** Doors and windows of a plain room; a building has its own on each storey. */
+  openings?: RoomOpening[];
 }
+export type WallSide = 'back' | 'right' | 'front' | 'left';
+/** `at` = middle along the wall from the back left corner, `sill` = height of the lower edge of a window, all m. */
+export interface RoomOpening { id: string; kind: 'door' | 'window'; wall: WallSide; at: number; width: number; height: number; sill: number; /** Door that opens out of the room. */ outward?: boolean }
 
 export type PropKey =
   | 'dn' | 'kvs' | 'kvsMin' | 'zeta' | 'pn' | 'tMax' | 'tMin' | 'length' | 'width' | 'height' | 'reach' | 'weight'
@@ -232,6 +241,16 @@ export function fullName(p: ProductSnapshot): string {
   return p.part === 6 && length && width && height ? `${name}, ${height.value} × ${width.value} × ${length.value} mm` : name;
 }
 
+/**
+ * Own position of a plant component, set by the engineer. Without one the layout places the component.
+ * `at` = centre in the room, m; for the generator, the separator and an indoor unit the height is their underside.
+ */
+export interface Place {
+  at: [number, number, number];
+  /** Quarter turns seen from above, and before that around the own horizontal axis, e.g. from a level into an upright pipe. */
+  turns?: 0 | 1 | 2 | 3; tilt?: 0 | 1 | 2 | 3;
+}
+
 export interface Override {
   dn?: number; kvs?: number; zeta?: number; dpKpa?: number; label?: string;
   reversed?: boolean;
@@ -268,7 +287,7 @@ export interface FreeProduct {
  */
 export interface Group {
   id: string; name: string; kind: 'group' | 'bundle'; parent?: string;
-  /** Plant components of a group. They are selected with it, but stay where the pipe routing puts them. A bundle has none. */
+  /** Plant components of a group. They are selected and moved with it. A bundle has none. */
   parts?: string[];
 }
 
@@ -279,7 +298,7 @@ export interface HouseRoom {
   /** Heat demand per floor area in W/m², entered by the engineer. Not a heat load calculation. */
   demand: number;
 }
-export interface Opening { id: string; kind: 'door' | 'window'; /** Middle, on a wall axis. */ x: number; y: number; /** Wall runs in x or in y direction. */ dir: 0 | 1; width: number }
+export interface Opening { id: string; kind: 'door' | 'window'; /** Middle, on a wall axis. */ x: number; y: number; /** Wall runs in x or in y direction. */ dir: 0 | 1; width: number; /** Door in an inner wall that opens towards lower x or y. */ flip?: boolean }
 export interface Storey {
   id: string; name: string;
   /** Clear height, m. */
@@ -314,6 +333,8 @@ export interface Design {
   rules: Rules;
   room: RoomInput;
   overrides: Record<string, Override>;
+  /** Own positions of plant components, by id. */
+  places?: Record<string, Place>;
   /** Absent in projects saved before version 0.3. */
   free?: FreeProduct[];
   /** Absent in projects saved before version 0.4 and while there are none. */

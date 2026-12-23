@@ -3,6 +3,7 @@ import { indexPipes } from './network';
 import { faceToFace, flangeOd } from './pipes';
 import type { Sizes } from './sizing';
 import { frameOf, plantRoom } from './building';
+import { connect, hullOf, rotate, settle, type End, type Spot as Seat } from './place';
 import { buildHouse, isRouted, unitSize, SECOND, type HouseResult } from './house';
 
 /** Metres. x along the manifold, y from the back wall into the room, z up. */
@@ -32,6 +33,8 @@ export interface Geometry {
   /** Highest installed point; compared with the room height. */
   top: number;
   extent: { x: number; y: number };
+  /** Position of every plant component that can be moved. */
+  spots: Map<string, Seat>;
   /** Pipes and floor heating loops outside the plant room. */
   house?: HouseResult;
 }
@@ -236,11 +239,9 @@ export function buildGeometry(design: Design, net: Network, sizes: Sizes): Geome
   bodies.push({ comp: 'hr', shape: { type: 'cyl', a: [headX, yRet, zRet], b: [headX + headLen, yRet, zRet], r: hR }, basis: 'standard' });
   ports.set('hs|in', [headX, ySup, zSup]);
   ports.set('hr|out', [headX, yRet, zRet]);
-  routes.set('sep.sOut>hs.in', clean([ports.get('sep|sOut')!, [headX - 0.22, ySup, zHigh], [headX - 0.22, ySup, zSup], ports.get('hs|in')!]));
-  routes.set('hr.out>sep.sIn', clean([ports.get('hr|out')!, [headX - 0.42, yRet, zRet], [headX - 0.42, yRet, zLow], [headX - 0.42, ySup, zLow], ports.get('sep|sIn')!]));
-
   // --- Branches ---
   const tops: number[] = [];
+  const bypass: [string, Vec3[]][] = [];
   const exits: { cid: string; xs: number; xr: number; s: Vec3; r: Vec3 }[] = [];
   circuits.forEach((c, i) => {
     const xs = headX + 0.12 + pitch * (i + 0.25) - 0.05;
@@ -270,11 +271,43 @@ export function buildGeometry(design: Design, net: Network, sizes: Sizes): Geome
       const t = ports.get(`${teeId}|mid`)!;
       ports.set(`${teeId}|byp`, t);
       ports.set(`${c.id}.s.${valve.id}|b`, v);
-      routes.set(`${teeId}.byp>${c.id}.s.${valve.id}.b`, clean([t, [xr, ySup, t[2]], [xr, ySup, v[2]], v]));
+      bypass.push([`${teeId}.byp>${c.id}.s.${valve.id}.b`, clean([t, [xr, ySup, t[2]], [xr, ySup, v[2]], v])]);
     }
     tops.push(topS[2], z + gapLen);
     exits.push({ cid: c.id, xs, xr, s: topS, r: [xr, yRet, z + gapLen] });
   });
+
+  // ---- Own positions: from here on every port is where the engineer wants it ----
+  const stay = new Set(circuits.flatMap((c) => c.consumers.map((u) => `${c.id}.${u.id}`)));
+  const { spots, dirs } = settle(design, net, bodies, ports, (id) => stay.has(id) || (split && id === 'gen'));
+  const own = (port: string) => !!spots.get(port.slice(0, port.lastIndexOf('|')))?.own;
+  const placed = [...spots.values()].some((x) => x.own);
+  /** Pipes with a moved end. They are laid last, around everything that is there by then. */
+  const later: { id: string; a: End; b: End }[] = [];
+  const end = (port: string): End => ({ at: ports.get(port)!, dir: dirs.get(port)! });
+  const lay = (id: string, a: string, b: string, way: () => Vec3[]) => { if (own(a) || own(b)) later.push({ id, a: end(a), b: end(b) }); else routes.set(id, way()); };
+  const radius = (id: string) => mm(sizes.pipes.get(id)?.size.od ?? 28) / 2;
+  const solids = () => bodies.filter((b) => !b.detail && !stay.has(b.comp)).map((b) => ({ box: hullOf(b.shape) }));
+
+  lay('sep.sOut>hs.in', 'sep|sOut', 'hs|in', () => clean([ports.get('sep|sOut')!, [headX - 0.22, ySup, zHigh], [headX - 0.22, ySup, zSup], ports.get('hs|in')!]));
+  lay('hr.out>sep.sIn', 'hr|out', 'sep|sIn', () => clean([ports.get('hr|out')!, [headX - 0.42, yRet, zRet], [headX - 0.42, yRet, zLow], [headX - 0.42, ySup, zLow], ports.get('sep|sIn')!]));
+  for (const [id, way] of bypass) { const [a, b] = id.split('>').map((x) => { const at = x.lastIndexOf('.'); return `${x.slice(0, at)}|${x.slice(at + 1)}`; }) as [string, string]; lay(id, a, b, () => way); }
+  /** Rises from a moved part to the pipe level below the ceiling, at the nearest free place of the grid. */
+  const riser = (port: string): Vec3[] => {
+    const p = end(port);
+    const taken = ends.filter((e) => e.port !== port && e.way.length).map((e) => e.way[e.way.length - 1]!);
+    const [gx, gy] = [grid(p.at[0] + p.dir[0] * 0.15, false), grid(p.at[1] + p.dir[1] * 0.15, false)];
+    let to: [number, number] = [gx, gy];
+    search: for (let n = 0; n < 12; n++) for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) {
+      if (Math.max(Math.abs(i), Math.abs(j)) !== n) continue;
+      const q: [number, number] = [round(gx + i * 0.1), round(gy + j * 0.1)];
+      if (q[0] < 0.05 || q[1] < 0.05 || q[0] > room.length - 0.05 || q[1] > room.width - 0.05 || taken.some((t) => Math.hypot(t[0] - q[0], t[1] - q[1]) < 0.19)) continue;
+      to = q; break search;
+    }
+    const pipe = [...net.pipes.values()].find((x) => `${x.from.c}|${x.from.p}` === port || `${x.to.c}|${x.to.p}` === port);
+    return clean([...connect(p, { at: [to[0], to[1], ceiling[0]], dir: [0, 0, -1] }, pipe ? radius(pipe.id) : 0.014, solids(), room)]);
+  };
+  for (const e of ends) if (own(e.port)) e.way = riser(e.port);
 
   // All branches leave through the back wall on two levels.
   const maxBranchOd = Math.max(...[...net.pipes.values()].filter((p) => p.circuit).map((p) => mm(sizes.pipes.get(p.id)!.size.od)), 0.03);
@@ -287,13 +320,17 @@ export function buildGeometry(design: Design, net: Network, sizes: Sizes): Geome
     const ps = outOf.get(last);
     const pr = into.get(first);
     if (house && isRouted(design, c)) {
-      ends.push({ port: last, way: [ports.get(last)!, [e.xs, ySup, ceiling[0]]] }, { port: first, way: [ports.get(first)!, [e.xr, yRet, ceiling[0]]] });
+      ends.push({ port: last, way: own(last) ? [] : [ports.get(last)!, [e.xs, ySup, ceiling[0]]] }, { port: first, way: own(first) ? [] : [ports.get(first)!, [e.xr, yRet, ceiling[0]]] });
       continue;
     }
-    if (ps) routes.set(ps.id, clean([ports.get(last)!, [e.xs, ySup, zExit], [e.xs, 0, zExit]]));
-    if (pr) routes.set(pr.id, clean([[e.xr, 0, zExit], [e.xr, yRet, zExit], ports.get(first)!]));
+    // A moved branch leaves through the wall right behind it.
+    const wall = (port: string): End => ({ at: [Math.max(0.05, ports.get(port)![0]), 0, zExit], dir: [0, 1, 0] });
+    if (ps) { if (own(last)) later.push({ id: ps.id, a: end(last), b: wall(last) }); else routes.set(ps.id, clean([ports.get(last)!, [e.xs, ySup, zExit], [e.xs, 0, zExit]])); }
+    if (pr) { if (own(first)) later.push({ id: pr.id, a: wall(first), b: end(first) }); else routes.set(pr.id, clean([[e.xr, 0, zExit], [e.xr, yRet, zExit], ports.get(first)!])); }
   }
 
+  // Moved ends choose their riser after all others have theirs.
+  for (const e of ends) if (!e.way.length) e.way = riser(e.port);
   const built = house ? buildHouse({ design, net, sizes, ports, bodies, routes, ends, ceiling }) : undefined;
 
   // Remaining plant-room pipes are straight connections between placed ports.
@@ -302,7 +339,15 @@ export function buildGeometry(design: Design, net: Network, sizes: Sizes): Geome
     const a = ports.get(`${p.from.c}|${p.from.p}`);
     const b = ports.get(`${p.to.c}|${p.to.p}`);
     // Without a shaft or a manifold a pipe in the building has no way yet.
-    if (a && b && !(split && (p.from.c === 'gen' || p.to.c === 'gen')) && !(p.length !== null && p.circuit)) routes.set(p.id, clean([a, b]));
+    if (a && b && !(split && (p.from.c === 'gen' || p.to.c === 'gen')) && !(p.length !== null && p.circuit) && !later.some((x) => x.id === p.id)) lay(p.id, `${p.from.c}|${p.from.p}`, `${p.to.c}|${p.to.p}`, () => clean([a, b]));
+  }
+  if (later.length) {
+    const around = solids();
+    const inPlant = (q: Vec3) => q[0] > -0.5 && q[1] > -0.5 && q[2] > -0.5 && q[0] < room.length + 0.5 && q[1] < room.width + 0.5 && q[2] < room.height + 0.5;
+    const block = (id: string, r: Vec3[]) => { for (let i = 1; i < r.length; i++) if (inPlant(r[i]!) || inPlant(r[i - 1]!)) around.push({ box: hullOf({ type: 'cyl', a: r[i - 1]!, b: r[i]!, r: radius(id) + ins }) }); };
+    for (const [id, r] of routes) block(id, r);
+    // Short connections first: they have the least choice.
+    for (const x of later.sort((p, q) => dist(p.a.at, p.b.at) - dist(q.a.at, q.b.at))) { const r = connect(x.a, x.b, radius(x.id) + ins, around, room); routes.set(x.id, r); block(x.id, r); }
   }
 
   const measured: Geometry['measured'] = new Map();
@@ -311,11 +356,13 @@ export function buildGeometry(design: Design, net: Network, sizes: Sizes): Geome
     for (let i = 1; i < r.length; i++) length += dist(r[i - 1]!, r[i]!);
     measured.set(id, { length, elbows: Math.max(0, r.length - 2) });
   }
-  addDetails(net, ports, bodies);
+  addDetails(net, ports, bodies, spots);
+  const moved = [...spots.values()].filter((x) => x.own).map((x) => x.box.max);
+  const reach = (k: 0 | 1 | 2) => Math.max(...[...spots.values()].map((x) => x.box.max[k]));
   return {
-    bodies, free: (design.free ?? []).map((x) => ({ comp: x.id, shape: freeBox(x), basis: x.basis === 'placeholder' ? 'placeholder' : 'catalogue' })), ports, routes, measured,
-    top: built ? Math.max(...tops) + 0.05 : zExit + maxBranchOd / 2 + ins,
-    extent: { x: headX + headLen, y: Math.max(yRet + maxFlange, split ? yRet : rowY + genSize[1] / 2) },
+    bodies, free: (design.free ?? []).map((x) => ({ comp: x.id, shape: freeBox(x), basis: x.basis === 'placeholder' ? 'placeholder' : 'catalogue' })), ports, routes, measured, spots,
+    top: Math.max(built ? Math.max(...tops) + 0.05 : zExit + maxBranchOd / 2 + ins, ...moved.map((x) => x[2]), ...later.flatMap((x) => routes.get(x.id)!.map((q) => q[2] + radius(x.id) + ins))),
+    extent: placed ? { x: reach(0), y: reach(1) } : { x: headX + headLen, y: Math.max(yRet + maxFlange, split ? yRet : rowY + genSize[1] / 2) },
     ...(built && { house: built }),
   };
 }
@@ -336,14 +383,16 @@ export function clean(pts: Vec3[]): Vec3[] {
 }
 
 /** Recognisable but non-binding shapes: motors, handles, vessels. */
-function addDetails(net: Network, ports: Map<string, Vec3>, bodies: Body[]) {
+function addDetails(net: Network, ports: Map<string, Vec3>, bodies: Body[], spots: Map<string, Seat>) {
   for (const c of net.components.values()) {
     const m = ports.get(`${c.id}|mid`);
     const body = bodies.find((b) => b.comp === c.id && !b.detail);
     if (!m || !body || body.shape.type !== 'cyl' || bodies.some((b) => b.comp === c.id && b.shape.type === 'box')) continue;
     const r = body.shape.r;
+    // Handles and motors turn with their part, seen from above; what stands or hangs stays upright.
+    const off = (dy: number, z: number): Vec3 => { const q = rotate([0, dy, 0], spots.get(c.id)?.turns ?? 0); return [m[0] + q[0], m[1] + q[1], z]; };
     const add = (dy: number, dz: number, rad: number) => bodies.push({
-      comp: c.id, basis: 'placeholder', detail: true, shape: { type: 'cyl', a: m, b: [m[0], m[1] + dy, m[2] + dz], r: rad },
+      comp: c.id, basis: 'placeholder', detail: true, shape: { type: 'cyl', a: m, b: off(dy, m[2] + dz), r: rad },
     });
     if (c.kind === 'pump') add(r + 0.12, 0, r * 0.7);
     if (c.kind === 'mix3') add(r + 0.1, 0, r * 0.45);
@@ -354,7 +403,7 @@ function addDetails(net: Network, ports: Map<string, Vec3>, bodies: Body[]) {
     if (c.kind === 'strainer') add(r + 0.05, -0.05, r * 0.4);
     if (c.kind === 'expansion') {
       add(0.45, 0, 0.012);
-      bodies.push({ comp: c.id, basis: 'placeholder', detail: true, shape: { type: 'cyl', a: [m[0], m[1] + 0.6, 0.12], b: [m[0], m[1] + 0.6, 0.72], r: 0.2 } });
+      bodies.push({ comp: c.id, basis: 'placeholder', detail: true, shape: { type: 'cyl', a: off(0.6, 0.12), b: off(0.6, 0.72), r: 0.2 } });
     }
   }
 }

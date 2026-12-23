@@ -7,15 +7,15 @@ import { NO_CLEAR, spaces, type Space } from '../core/space';
 import { fmt, nameOf, type Lang } from '../i18n';
 import { useApp, type DimOptions } from './context';
 import { Check, Num, Pick, Row } from './fields';
-import { Frame } from './Arrange';
+import { Frame, preview } from './Arrange';
 import { Fold } from './ProductData';
 
 /** Distances offered for placing objects, mm. */
 export const PRESETS = [0, 50, 100, 150, 200, 300, 500, 600, 800, 1000];
 /** Colours of the clear spaces in 3D and in the legend. */
-export const SPACE_COLOUR: Record<Space['kind'], string> = { product: '#3f7fd0', service: '#2e9d57', delivery: '#d98a1f', assembly: '#9a56c4', own: '#c24b7a' };
+export const SPACE_COLOUR: Record<Space['kind'], string> = { product: '#3f7fd0', service: '#2e9d57', delivery: '#d98a1f', assembly: '#9a56c4', own: '#c24b7a', door: '#c8a21a', window: '#35a7b5' };
 type T = (de: string, en: string) => string;
-export const spaceName = (k: Space['kind'], t: T) => ({ product: t('Produktraum [970.11]', 'Product space [970.11]'), service: t('Bedienraum [970.12]', 'Service space [970.12]'), delivery: t('Einbringraum [970.13]', 'Delivery space [970.13]'), assembly: t('Montageraum [970.14]', 'Assembly space [970.14]'), own: t('Eigener Freiraum', 'Own clear space') })[k];
+export const spaceName = (k: Space['kind'], t: T) => ({ product: t('Produktraum [970.11]', 'Product space [970.11]'), service: t('Bedienraum [970.12]', 'Service space [970.12]'), delivery: t('Einbringraum [970.13]', 'Delivery space [970.13]'), assembly: t('Montageraum [970.14]', 'Assembly space [970.14]'), own: t('Eigener Freiraum', 'Own clear space'), door: t('Freier Bereich an Türen', 'Free area at doors'), window: t('Freier Bereich an Fenstern', 'Free area at windows') })[k];
 
 const FACTOR = { mm: 1000, cm: 100, m: 1 };
 /** Text of a dimension. `v` in m. */
@@ -78,11 +78,16 @@ export function ClashTab() {
         <Check label={t('Harte Kollisionen: Körper überschneiden sich', 'Hard clashes: bodies overlap')} checked={r.hard} onChange={(hard) => set({ hard })} />
         <Check label={t('Weiche Kollisionen: Mindestabstand unterschritten', 'Soft clashes: closer than the minimum distance')} checked={r.soft} onChange={(soft) => set({ soft })} />
         <Check label={t('Freiräume: Körper im Bedien-, Montage- oder eigenen Freiraum', 'Clear spaces: bodies in a service, assembly or own clear space')} checked={r.space} onChange={(space) => set({ space })} />
+        <Check label={t('Türen und Fenster: Körper in der Öffnung oder im freien Bereich davor', 'Doors and windows: bodies in the opening or in the free area in front of it')} checked={r.openings} onChange={(openings) => set({ openings })} />
         <Check label={t('Teile desselben Bündels nicht gegeneinander prüfen', 'Do not test parts of the same bundle against each other')} checked={r.skipBundles} onChange={(skipBundles) => set({ skipBundles })} />
         <div className="grid2">
           <Num label={t('Toleranz hart', 'Hard tolerance')} unit="mm" value={r.toleranceMm} max={100} onChange={(v) => set({ toleranceMm: v! })} />
           <Num label={t('Mindestabstand weich', 'Soft minimum distance')} unit="mm" nullable placeholder={String(d.rules.clearanceMm)} value={r.distanceMm} max={1000} onChange={(distanceMm) => set({ distanceMm })} />
         </div>
+        {r.openings && <><div className="grid2">
+          <Num label={t('Frei vor Türen', 'Free at doors')} unit="mm" value={r.doorMm} max={3000} onChange={(v) => set({ doorMm: v! })} />
+          <Num label={t('Frei vor Fenstern', 'Free at windows')} unit="mm" value={r.windowMm} max={3000} onChange={(v) => set({ windowMm: v! })} />
+        </div><p className="muted">{t('Auf der Seite, zu der eine Tür öffnet, zählt mindestens ihre Breite. Die Voreinstellungen sind Planungswerte, keine Normwerte.', 'On the side to which a door opens, at least its width counts. The defaults are planning values, not values of a standard.')}</p></>}
         <p className="muted">{t(`Leer: ${d.rules.clearanceMm} mm wie in der Auslegung. Diese Werte ändern nur die Prüfung, nicht die Rohrführung.`, `Empty: ${d.rules.clearanceMm} mm as in the sizing rules. These values change only the test, not the pipe routing.`)}</p>
         <Pick label={t(`Dämmung (${d.rules.insulationMm} mm)`, `Insulation (${d.rules.insulationMm} mm)`)} value={r.insulation} options={[['soft', t('zählt beim Mindestabstand', 'counts for the minimum distance')], ['both', t('zählt auch als harter Körper', 'also counts as a hard body')], ['none', t('nicht berücksichtigen', 'ignore')]]} onChange={(insulation) => set({ insulation })} />
         <table className="pairs"><thead><tr><th>{t('Prüfpaar', 'Pair')}</th><th>{t('Prüfen', 'Test')}</th><th>{t('Eigener Abstand', 'Own distance')}</th></tr></thead><tbody>{PAIRS.map((p) => {
@@ -156,7 +161,7 @@ export function DistanceForm() {
   const result = useMemo(() => {
     const walls = [['room:left', 'room:right'], ['room:back', 'room:front'], ['room:floor', 'room:ceiling']] as const;
     const row = first ? [units[0]!.ids, ...rest] : [[walls[axis][dir > 0 ? 0 : 1]], ...units.filter((u) => movable.includes(u.ids[0]!)).map((u) => u.ids)];
-    return { design: layAt(d, sol.geo, row, axis, dir, mm / 1000, first ? mode : 'clear'), ids: movable, added: [] };
+    return preview(d, sol.geo, movable, (x) => layAt(x, sol.geo, row, axis, dir, mm / 1000, first ? mode : 'clear'), true);
   }, [d, sol, units, movable, first, axis, dir, mm, mode]);
   const ways: [string, string][] = first
     ? [['0+', t('nach rechts', 'to the right')], ['0-', t('nach links', 'to the left')], ['1+', t('nach vorne', 'to the front')], ['1-', t('nach hinten', 'to the back')], ['2+', t('nach oben', 'upwards')], ['2-', t('nach unten', 'downwards')]]

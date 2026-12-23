@@ -23,7 +23,7 @@ const ICON: Record<string, [line: string, a?: string]> = {
   backup: ['M12 3l8 3v6c0 5-3.500 7.500-8 9-4.500-1.500-8-4-8-9V6z', 'M8.500 12l2.500 2.500 4.500-5'],
   pointer: ['M6 3l12 10-6 1 3 6-2.500 1-3-6-3.500 4z'], window: ['M4 4h3M10 4h4M17 4h3M4 20h3M10 20h4M17 20h3M4 4v3M4 10v4M4 17v3M20 4v3M20 10v4M20 17v3', 'M9 9h6v6H9z'], all: ['M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z'], same: ['M4 4h6v6H4zM14 14h6v6h-6z', 'M14 7h6M4 17h6M14 4.500h6M4 14.500h6'],
   magnet: ['M5 4v8a7 7 0 0014 0V4h-4v8a3 3 0 01-6 0V4z', 'M5 8h4M15 8h4'], wall: ['M4 4v16M4 20h16', 'M8 8h8v8H8z'],
-  points: ['M4 18h.1M20 6h.1M6 17L18 7', 'M13 6.500L18.500 6.500 17.500 12M4 16a2 2 0 100 4 2 2 0 000-4'], move: ['M12 3v18M3 12h18', 'M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3'], turn: ['M8 9h11v11H8z', 'M4 14a9 9 0 019-9M10 2l3 3-3 3'],
+  points: ['M4 18h.1M20 6h.1M6 17L18 7', 'M13 6.500L18.500 6.500 17.500 12M4 16a2 2 0 100 4 2 2 0 000-4'], move: ['M12 3v18M3 12h18', 'M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3'], tilt: ['M4 15h16v5H4z', 'M8 11a7 7 0 0110-6M18 2v4h-4'], auto: ['M5 5h6v6H5zM13 13h6v6h-6z', 'M14 8h5M16.500 5.500L14 8l2.500 2.500'], turn: ['M8 9h11v11H8z', 'M4 14a9 9 0 019-9M10 2l3 3-3 3'],
   array: ['M3 9h5v6H3z', 'M10 9h5v6h-5zM17 9h5v6h-5z'], mirror: ['M9 6v12H3z', 'M15 6v12h6zM12 3v3M12 8v3M12 13v3M12 18v3'],
   aleft: ['M7 5h12v5H7zM7 14h7v5H7z', 'M4 3v18'], amidx: ['M5 5h14v5H5zM8 14h8v5H8z', 'M12 2v20'], aright: ['M5 5h12v5H5zM10 14h7v5h-7z', 'M20 3v18'],
   aback: ['M5 7h5v12H5zM14 7h5v7h-5z', 'M3 4h18'], amidy: ['M5 5h5v14H5zM14 8h5v8h-5z', 'M2 12h20'], afront: ['M5 5h5v12H5zM14 10h5v7h-5z', 'M3 20h18'],

@@ -1,10 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { addHeater, addItem, addManifold, addOpening, addOutdoor, addRoom, editBuilding, editRoom, inRoom, ITEM_SIZE, manifoldLength, moveTo, onRoomWall, roomAt, TANK, wallsOf } from '../core/building';
+import { addHeater, addItem, addManifold, addOpening, addOutdoor, addRoom, editBuilding, editRoom, frameOf, inRoom, ITEM_SIZE, manifoldLength, moveTo, onRoomWall, roomAt, TANK, wallsOf } from '../core/building';
+import { arranged, moveBy, toggle } from '../core/arrange';
+import type { Vec3 } from '../core/geometry';
 import type { Design, HouseRoom } from '../core/model';
 import { fmt, nameOf } from '../i18n';
 import { SystemLegend } from './Library';
 import { deviceTitle, planOf, shapeSvg, type P2, type Shape2 } from '../io/plan';
 import { useApp } from './context';
+import { gaps } from '../core/openings';
+import { SPACE_COLOUR } from './Measure';
 import { useZoomSteps } from './zoom';
 import { ITEM_NAME } from './House';
 
@@ -13,7 +17,7 @@ const CATCH = 12;
 
 /** Interactive floor plan: rooms are drawn, everything else is placed, picked and moved on it. */
 export function FloorPlan({ fit }: { fit: number }) {
-  const { sol, lang, t, change, selected, select, storey, draw, setDraw, drawing, plan: show, setPlan, vis, menuAt, zoomStep } = useApp();
+  const { sol, lang, t, change, selected, select, picked, pick, movable: movables, snap, storey, draw, setDraw, drawing, plan: show, setPlan, vis, menuAt, zoomStep } = useApp();
   const { design } = sol;
   const b = design.building!;
   const at = Math.min(storey, b.storeys.length - 1);
@@ -76,6 +80,9 @@ export function FloorPlan({ fit }: { fit: number }) {
     else if (draw !== 'room') { const r = addItem(design, st.id, draw, ITEM_NAME[draw][lang === 'de' ? 0 : 1], x, y); done(r, refuse.none); }
   };
 
+  const frame = frameOf(b);
+  /** Free areas in front of doors and windows on this storey. */
+  const areas = useMemo(() => (vis.spaces ? gaps(design).filter((g) => st.openings.some((o) => o.id === g.id)) : []), [vis.spaces, design, st]);
   /** Outline of what a click would place, or of what is being moved. */
   const ghost = ((): Shape2 | null => {
     if (!mouse) return null;
@@ -85,7 +92,15 @@ export function FloorPlan({ fit }: { fit: number }) {
     const wall = (size: readonly number[]) => { if (!r) return null; const p = onRoomWall(b, r, x, y, size, 0.03); return box(p.x, p.y, size[0]! / 1000, size[1]! / 1000, p.turns); };
     const free = (size: readonly number[]) => { if (!r) return null; const p = inRoom(b, r, x, y, size); return box(p.x, p.y, size[0]! / 1000, size[1]! / 1000); };
     const moving = act.current?.mode === 'move' && act.current.moved ? act.current.id : undefined;
+    const inWall = (door: boolean, width: number) => {
+      const w = wallsOf(b, st).filter((q) => door || q.outer).map((q) => ({ q, d: Math.abs((q.dir ? x : y) - q.at), u: q.dir ? y : x })).filter((q) => q.d < 0.8 && q.u > q.q.from - 0.3 && q.u < q.q.to + 0.3).sort((p, q) => p.d - q.d)[0];
+      return w ? box(w.q.dir ? w.q.at : w.u, w.q.dir ? w.u : w.q.at, width, 0.2, w.q.dir) : null;
+    };
     if (moving) {
+      const o = st.openings.find((q) => q.id === moving);
+      if (o) return inWall(o.kind === 'door', o.width);
+      const spot = sol.geo.spots.get(moving);
+      if (spot) { const [m, n] = [spot.box.min, spot.box.max]; const [dx, dy] = [x - act.current!.from[0] + frame.ox, y - act.current!.from[1] + frame.oy]; return box((m[0] + n[0]) / 2 + dx, (m[1] + n[1]) / 2 + dy, n[0] - m[0], n[1] - m[1]); }
       if (moving === 'shaft' || moving === 'outdoor' || moving === 'gen') return box(x, y, 0.5, 0.5);
       const item = b.items.find((q) => q.id === moving);
       if (item) return wall(item.size);
@@ -102,10 +117,7 @@ export function FloorPlan({ fit }: { fit: number }) {
     if (draw === 'manifold') return wall([900, 130]);
     if (draw === 'shaft') return box(x + 0.4, y, 0.9, 0.3);
     if (draw === 'outdoor') return box(x, y, 1.3, 0.55);
-    if (draw === 'door' || draw === 'window') {
-      const w = wallsOf(b, st).filter((q) => draw === 'door' || q.outer).map((q) => ({ q, d: Math.abs((q.dir ? x : y) - q.at), u: q.dir ? y : x })).filter((q) => q.d < 0.8 && q.u > q.q.from - 0.3 && q.u < q.q.to + 0.3).sort((p, q) => p.d - q.d)[0];
-      return w ? box(w.q.dir ? w.q.at : w.u, w.q.dir ? w.u : w.q.at, drawing[draw], 0.2, w.q.dir) : null;
-    }
+    if (draw === 'door' || draw === 'window') return inWall(draw === 'door', drawing[draw]);
     return wall(ITEM_SIZE[draw]);
   })();
 
@@ -118,7 +130,7 @@ export function FloorPlan({ fit }: { fit: number }) {
     if (side === 2) return { x: r.x, y: r.y, l: r.l, w: q[1] - r.y };
     return { x: q[0], y: r.y, l: r.x + r.l - q[0], w: r.w };
   };
-  const movable = (id: string) => id === 'shaft' || id === 'outdoor' || (id === 'gen' && !!b.outdoor) || id.startsWith('manifold:') || b.items.some((i) => i.id === id) || design.circuits.some((c) => c.type !== 'floor' && c.consumers.some((u) => `${c.id}.${u.id}` === id));
+  const movable = (id: string) => id === 'shaft' || id === 'outdoor' || (id === 'gen' && !!b.outdoor) || id.startsWith('manifold:') || b.items.some((i) => i.id === id) || st.openings.some((o) => o.id === id) || sol.geo.spots.has(id) || design.circuits.some((c) => c.type !== 'floor' && c.consumers.some((u) => `${c.id}.${u.id}` === id));
 
   const down = (e: React.PointerEvent) => {
     if (e.button === 1) { act.current = { mode: 'pan', from: toPlan(e), px: [e.clientX, e.clientY], moved: false }; e.currentTarget.setPointerCapture(e.pointerId); return; }
@@ -129,7 +141,7 @@ export function FloorPlan({ fit }: { fit: number }) {
     const side = el?.dataset.edge;
     act.current = side !== undefined ? { mode: 'edge', side: Number(side) as 0 | 1 | 2 | 3, from: p, px: [e.clientX, e.clientY], moved: false }
       : draw === 'room' ? { mode: 'room', from: held(p), px: [e.clientX, e.clientY], moved: false }
-        : !draw && id && id === selected && movable(id) ? { mode: 'move', id, from: p, px: [e.clientX, e.clientY], moved: false }
+        : !draw && !e.ctrlKey && !e.metaKey && id && (id === selected || snap.drag) && movable(id) ? { mode: 'move', id, from: p, px: [e.clientX, e.clientY], moved: false }
           : { mode: 'pan', from: p, px: [e.clientX, e.clientY], ...(id && { id }), moved: false };
     e.currentTarget.setPointerCapture(e.pointerId);
   };
@@ -155,13 +167,20 @@ export function FloorPlan({ fit }: { fit: number }) {
       setNote(r ? '' : refuse.room);
       if (r) { change(r.design); select(r.id); }
     } else if (a.mode === 'edge' && a.moved && room && rect) { const d = editRoom(design, room.id, rect); setNote(d ? '' : refuse.room); if (d) change(d); }
-    else if (a.mode === 'move' && a.moved) { const d = moveTo(design, st.id, a.id!, p[0], p[1]); setNote(d ? '' : refuse.none); if (d) change(d); }
-    else if (!a.moved) { if (draw && draw !== 'room') place(p); else if (!draw) select(a.id ?? null); }
+    else if (a.mode === 'move' && a.moved) {
+      // A component of the technical room moves by the same way as the pointer, everything else goes to the wall or place next to it.
+      const by: Vec3 = [Math.round((p[0] - a.from[0]) * 100) / 100, Math.round((p[1] - a.from[1]) * 100) / 100, 0];
+      const ids = picked.includes(a.id!) ? movables.filter((x) => sol.geo.spots.has(x)) : [a.id!];
+      const d = sol.geo.spots.has(a.id!) ? arranged(design, sol.geo, ids, (x) => moveBy(x, ids, by)) : moveTo(design, st.id, a.id!, p[0], p[1]);
+      setNote(d ? '' : refuse.none);
+      if (d) { change(d); if (!picked.includes(a.id!)) select(a.id!); }
+    }
+    else if (!a.moved) { if (draw && draw !== 'room') place(p); else if (!draw) { if ((e.ctrlKey || e.metaKey) && a.id) pick(toggle(design, a.id, picked)); else if (!a.id || a.id !== selected) select(a.id ?? null); } }
     setRect(null);
   };
 
   const name = (id: string) => (id.startsWith('device:') ? deviceTitle(sol, id, lang) : nameOf(sol, id, lang));
-  const chosen = (x: Shape2) => !!selected && x.id === selected && x.t !== 'text';
+  const chosen = (x: Shape2) => !!x.id && picked.includes(x.id) && x.t !== 'text';
   const bad = useMemo(() => new Set(sol.clashes.flatMap((c) => [c.a, c.b])), [sol]);
   const u = unit();
   const what = draw && (draw === 'room' ? t(`${drawing.name.trim() || drawing.fallback}: Raum aufziehen. Kanten rasten an Wänden ein. Esc beendet.`, `${drawing.name.trim() || drawing.fallback}: drag the room. Edges snap to walls. Esc ends.`)
@@ -179,6 +198,9 @@ export function FloorPlan({ fit }: { fit: number }) {
         {plan.shapes.map((x, i) => (
           <g key={i} data-id={x.id} data-layer={x.layer} className={`${chosen(x) ? 'sel' : ''}${x.id && bad.has(x.id) && x.layer !== 'ROOM' ? ' clash' : ''}`} dangerouslySetInnerHTML={{ __html: shapeSvg(x) + (x.id && x.t !== 'text' ? `<title>${name(x.id).replace(/[&<]/g, ' ')}</title>` : '') }} />
         ))}
+        {/* The lines of a door are thin: this surface takes the click. */}
+        {!draw && st.openings.map((o) => <g key={o.id} data-id={o.id} className="grip"><rect x={o.x - (o.dir ? 0.2 : o.width / 2)} y={o.y - (o.dir ? o.width / 2 : 0.2)} width={o.dir ? 0.4 : o.width} height={o.dir ? o.width : 0.4}><title>{name(o.id)}</title></rect></g>)}
+        {areas.flatMap((g) => g.zones.map((z, i) => <rect key={`${g.id}${i}`} x={z.min[0] + frame.ox} y={z.min[1] + frame.oy} width={z.max[0] - z.min[0]} height={z.max[1] - z.min[1]} fill={SPACE_COLOUR[g.kind]} fillOpacity={0.18} stroke={SPACE_COLOUR[g.kind]} strokeWidth={1.2 * u} pointerEvents="none" />))}
         {(rect ?? null) && <><rect x={rect!.x} y={rect!.y} width={Math.max(0, rect!.l)} height={Math.max(0, rect!.w)} className="draft" /><text x={rect!.x + rect!.l / 2} y={rect!.y + rect!.w / 2} fontSize={16 * u} textAnchor="middle" className="draft-text">{fmt(lang, rect!.l, 1)} × {fmt(lang, rect!.w, 1)} m</text></>}
         {ghost && ghost.t === 'poly' && <polygon points={ghost.pts.join(' ')} className="draft" />}
         {!draw && edges.map(([p, side]) => <circle key={side} cx={p[0]} cy={p[1]} r={6 * u} data-edge={side} className="edge" style={{ cursor: side % 2 ? 'ew-resize' : 'ns-resize' }}><title>{t('Wand ziehen', 'Drag the wall')}</title></circle>)}

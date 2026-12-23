@@ -42,13 +42,19 @@ export function nameOf(s: Solution, id: string, lang: Lang): string {
   const circuit = (cid: string | null) => (cid === null ? (lang === 'de' ? 'Erzeugerkreis' : 'Generator circuit') : s.design.circuits.find((c) => c.id === cid)?.name ?? '');
   if (id.startsWith('circuit:')) return circuit(id.slice(8));
   const b = s.design.building;
+  if (id.startsWith('opening:')) { const o = s.design.room.openings?.find((x) => x.id === id.slice(8)); return o?.kind === 'window' ? (lang === 'de' ? 'Fenster' : 'Window') : (lang === 'de' ? 'Tür' : 'Door'); }
   if (id === 'shaft') return lang === 'de' ? 'Steigeschacht' : 'Riser shaft';
   if (id.startsWith('manifold:')) return `${lang === 'de' ? 'Heizkreisverteiler' : 'Manifold'}, ${circuit(id.slice(9))}`;
   if (id.startsWith('device:')) { const v = s.devices.find((x) => x.id === id); if (v) return `${v.tag} ${L(DEVICE[v.kind])}`; }
   const inside = b && (b.items.find((x) => x.id === id) ?? b.storeys.flatMap((x) => x.rooms).find((x) => x.id === id) ?? b.storeys.find((x) => x.id === id));
   if (inside) return inside.name;
   const open = b?.storeys.flatMap((x) => x.openings).find((x) => x.id === id);
-  if (open) return open.kind === 'door' ? (lang === 'de' ? 'Tür' : 'Door') : (lang === 'de' ? 'Fenster' : 'Window');
+  if (open) {
+    const st = b!.storeys.find((x) => x.openings.includes(open))!;
+    // The room next to it tells which one is meant.
+    const beside = st.rooms.find((r) => open.x > r.x - 0.1 && open.x < r.x + r.l + 0.1 && open.y > r.y - 0.1 && open.y < r.y + r.w + 0.1);
+    return `${open.kind === 'door' ? (lang === 'de' ? 'Tür' : 'Door') : (lang === 'de' ? 'Fenster' : 'Window')}, ${beside?.name ?? st.name}`;
+  }
   const p = s.net.pipes.get(id);
   if (p) {
     const role = p.role === 'bypass' ? (lang === 'de' ? 'Beimischleitung' : 'Bypass') : p.side === 's' ? (lang === 'de' ? 'Vorlauf' : 'Supply') : (lang === 'de' ? 'Rücklauf' : 'Return');
@@ -70,8 +76,8 @@ export function nameOf(s: Solution, id: string, lang: Lang): string {
 type Msg = (a: Record<string, string | number>) => { title: Pair; fix: Pair };
 const n = (x: string | number | undefined) => String(x ?? '');
 /** Clear spaces: VDI 3805 records 970.11 to 970.14 and the distances entered in the project. */
-export const SPACE: Record<'product' | 'service' | 'delivery' | 'assembly' | 'own', Pair> = {
-  product: ['Produktraum', 'product space'], service: ['Bedienraum', 'service space'], delivery: ['Einbringraum', 'delivery space'], assembly: ['Montageraum', 'assembly space'], own: ['eigenen Freiraum', 'own clear space'],
+export const SPACE: Record<'product' | 'service' | 'delivery' | 'assembly' | 'own' | 'door' | 'window', Pair> = {
+  product: ['Produktraum', 'product space'], service: ['Bedienraum', 'service space'], delivery: ['Einbringraum', 'delivery space'], assembly: ['Montageraum', 'assembly space'], own: ['eigenen Freiraum', 'own clear space'], door: ['freien Bereich', 'free area'], window: ['freien Bereich', 'free area'],
 };
 
 export const ISSUES: Record<string, Msg> = {
@@ -130,6 +136,7 @@ export const ISSUES: Record<string, Msg> = {
   tooLong: (a) => ({ title: [`Installation braucht ${n(a.need)} m Länge, Raum hat ${n(a.have)} m`, `Installation needs ${n(a.need)} m of length, room has ${n(a.have)} m`], fix: ['Raum vergrößern oder Heizkreise aufteilen.', 'Enlarge the room or split the circuits.'] }),
   noAccess: (a) => ({ title: [`Mit 0,8 m Bediengang sind ${n(a.need)} m Raumtiefe nötig, vorhanden ${n(a.have)} m`, `A 0.8 m service aisle needs ${n(a.need)} m of room depth, available ${n(a.have)} m`], fix: ['Raumtiefe oder Aufstellung ändern.', 'Change the room depth or the layout.'] }),
   unsupported: () => ({ title: ['Produkt hängt frei im Raum', 'Product hangs free in the room'], fix: ['Es berührt weder Boden noch Wand noch Decke. Unter „Lage“ an eine Fläche setzen.', 'It touches no floor, wall or ceiling. Put it on a surface under “Position”.'] }),
+  partOutside: () => ({ title: ['Verschobenes Bauteil ragt aus dem Raum', 'Moved component reaches outside the room'], fix: ['Zurückschieben oder „Automatische Lage“ wählen.', 'Move it back or choose “Automatic position”.'] }),
   outsideRoom: () => ({ title: ['Produkt ragt aus dem Raum', 'Product reaches outside the room'], fix: ['Lage, Höhe oder Raummaße ändern.', 'Change its position or height, or the room size.'] }),
   insulationCut: (a) => ({ title: [`Dämmung oder Berührung ${n(a.mm)} mm: ${n(a.an)} und ${n(a.bn)}`, `Insulation or contact ${n(a.mm)} mm: ${n(a.an)} and ${n(a.bn)}`], fix: ['Die Körper überschneiden sich nicht oder nur innerhalb der Toleranz, die Dämmung passt aber nicht dazwischen.', 'The bodies do not overlap, or only within the tolerance, but the insulation does not fit between them.'] }),
   space: (a) => ({ title: [`${n(a.an)} ragt ${n(a.mm)} mm in den ${SPACE[a.space as keyof typeof SPACE][0]} von ${n(a.bn)}`, `${n(a.an)} reaches ${n(a.mm)} mm into the ${SPACE[a.space as keyof typeof SPACE][1]} of ${n(a.bn)}`], fix: ['Bauteil verschieben oder Freiraum prüfen.', 'Move the component or review the clear space.'] }),

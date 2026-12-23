@@ -182,6 +182,8 @@ function OpeningProps({ id }: { id: string }) {
   const set = (p: Partial<Opening>) => change(editBuilding(d, { storeys: d.building!.storeys.map((s) => ({ ...s, openings: s.openings.map((x) => (x.id === id ? { ...x, ...p } : x)) })) }));
   return <div className="scroll"><section><Head id={id} />
     <Num label={t('Breite', 'Width')} unit="m" value={o.width} min={0.4} max={6} onChange={(v) => set({ width: v! })} />
+    {o.kind === 'door' && (o.dir ? o.x > 0.5 && o.x < d.building!.length - 0.5 : o.y > 0.5 && o.y < d.building!.width - 0.5) && <Check label={t('Öffnet zur anderen Seite', 'Opens to the other side')} checked={!!o.flip} onChange={(v) => set({ flip: v || undefined })} />}
+    <p className="muted">{t('Die Kollisionsprüfung hält die Öffnung und den Bereich davor frei. Tiefe unten im Register Kollisionen.', 'The clash test keeps the opening and the area in front of it free. Its depth is set in the tab Clashes below.')}</p>
     <Remove id={id} label={t('Löschen', 'Delete')} /></section></div>;
 }
 

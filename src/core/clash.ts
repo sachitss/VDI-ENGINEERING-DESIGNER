@@ -1,5 +1,7 @@
 import type { Body, Geometry, Shape, Vec3 } from './geometry';
 import { groupsOf } from './arrange';
+import { gaps } from './openings';
+import { frameOf } from './building';
 import { clashRules, type ClashGroup, type ClashPair, type Design, type Network } from './model';
 import { spaces, type Space } from './space';
 import type { Sizes } from './sizing';
@@ -101,6 +103,17 @@ export function findClashes(design: Design, net: Network, geo: Geometry, sizes: 
     solids.push({ owner: b.comp, group: 'comp', near: touching.get(b.comp) ?? new Set([b.comp]), insulated: 0, shape: b.shape });
   }
   for (const b of geo.free) solids.push({ owner: b.comp, group: 'free', near: new Set(), insulated: 0, shape: b.shape });
+  // Appliances of a building are bodies as well; their size is entered.
+  if (design.building) {
+    const f = frameOf(design.building);
+    for (const i of design.building.items) {
+      const st = design.building.storeys.findIndex((s) => s.id === i.storey);
+      if (st < 0) continue;
+      const [a, c] = i.turns % 2 ? [i.size[1] / 2000, i.size[0] / 2000] : [i.size[0] / 2000, i.size[1] / 2000];
+      const [x, y, z] = [i.x - f.ox, i.y - f.oy, f.levels[st]!];
+      solids.push({ owner: i.id, group: 'free', near: new Set(), insulated: 0, shape: { type: 'box', min: [x - a, y - c, z], max: [x + a, y + c, z + i.size[2] / 1000] } });
+    }
+  }
   for (const b of beams(design)) solids.push({ owner: b.comp, group: 'beam', near: new Set(), insulated: 0, shape: b.shape, structure: true });
 
   const bundle = new Map<string, string>();
@@ -131,9 +144,19 @@ export function findClashes(design: Design, net: Network, geo: Geometry, sizes: 
       if (!prev || (kind === prev.kind ? free < prev.distance : hard)) best.set(key, { a: a.owner, b: b.owner, kind, distance: free, at });
     }
   }
-  if (rules.space) for (const s of spaces(design, net, geo)) {
+  // A pipe or a component inside a door or window opening is a hard clash.
+  if (rules.openings) for (const g of gaps(design)) for (const b of solids) {
+    const { d, at } = distance(b.shape, { type: 'box', ...g.hole });
+    if (d >= -Math.max(tolerance, 0.001)) continue;
+    const key = `${b.owner}>>${g.id}>>hole`;
+    const prev = best.get(key);
+    if (!prev || d < prev.distance) best.set(key, { a: b.owner, b: g.id, kind: 'hard', distance: d, at });
+  }
+  if (rules.space || rules.openings) for (const s of spaces(design, net, geo)) {
     // The product space is the body itself, which the test above covers.
     if (s.kind === 'product') continue;
+    const gap = s.kind === 'door' || s.kind === 'window';
+    if (!(gap ? rules.openings : rules.space)) continue;
     const box: Shape = { type: 'box', min: s.min, max: s.max };
     for (const b of solids) {
       if (b.owner === s.owner || b.near.has(s.owner) || together(b.owner, s.owner)) continue;
@@ -143,6 +166,7 @@ export function findClashes(design: Design, net: Network, geo: Geometry, sizes: 
       const prev = best.get(key);
       if (!prev || d < prev.distance) best.set(key, { a: b.owner, b: s.owner, kind: 'space', distance: d, at, space: s.kind });
     }
+    if (gap) continue;
     // Walls, floor and ceiling limit a clear space as well.
     const { room } = design;
     const size: Vec3 = [room.length, room.width, room.height];

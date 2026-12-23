@@ -1,5 +1,5 @@
 import { groupsOf, membersOf, removeAll } from '../core/arrange';
-import { ArrangeForm, SelectionProps } from './Arrange';
+import { ArrangeForm, PlaceRows, SelectionProps } from './Arrange';
 import { editFree, removeItem, setOverride } from '../core/edit';
 import { onWall, supportOf, type Vec3 } from '../core/geometry';
 import { Swatch } from './Library';
@@ -176,6 +176,7 @@ function CompProps({ id }: { id: string }) {
         {c.kind === 'separator' && project.design.plant.decoupling === 'separator' && <Row label={t('Erforderlicher Durchmesser', 'Required diameter')}>{fmt(lang, sol.sizes.separatorD * 1000, 0)} mm <Badge q="estimate" /></Row>}
       </section>
       {consumer && <HeaterFold id={id} />}
+      {sol.geo.spots.has(id) && <ArrangeForm />}
       <Operation id={id} />
       {canResist && <Fold id="ownvalues" title={t('Eigene Werte', 'Own values')} open>
         <div className="grid2">
@@ -232,6 +233,7 @@ function Operation({ id }: { id: string }) {
         <Row label={t('Herkunft der Maße', 'Source of the size')}>{{ catalogue: t('aus Katalog', 'from catalogue'), standard: t('nach Norm', 'per standard'), placeholder: t('Platzhalter', 'placeholder') }[bodies[0]!.basis]}</Row>
         <Row label={t('Mitte x / y', 'Centre x / y')}>{fmt(lang, (min[0]! + max[0]!) / 2, 2)} / {fmt(lang, (min[1]! + max[1]!) / 2, 2)} m</Row>
         <Row label={t('Unterkante / Oberkante', 'Underside / top')}>{fmt(lang, min[2]!, 2)} / {fmt(lang, max[2]!, 2)} m</Row>
+        <PlaceRows id={id} />
       </Fold>}
     </>
   );

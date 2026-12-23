@@ -1,9 +1,10 @@
 import { cloneDesign } from './edit';
 import { freeBox, type Geometry, type Vec3 } from './geometry';
 import type { Clear, Design, FreeProduct, Group } from './model';
+import { hullOf, rotate } from './place';
 import { uid } from './template';
 
-/** Moving, aligning, repeating, mirroring and grouping of free-standing products. Everything else follows from the calculation and is never moved here. */
+/** Moving, aligning, repeating, mirroring and grouping of free-standing products; `arranged` does the same with plant components. */
 export type Axis = 0 | 1 | 2;
 export interface Box { min: Vec3; max: Vec3 }
 const AXES: Axis[] = [0, 1, 2];
@@ -22,17 +23,18 @@ const boxOf = (d: Design, ids: string[]): Box => union(d.free!.filter((x) => ids
 export function boxes(d: Design, geo: Geometry): Map<string, Box> {
   const out = new Map<string, Box>();
   for (const b of geo.bodies) {
-    const s = b.shape;
-    const r = s.type === 'cyl' ? s.r : 0;
-    // Across its axis a cylinder reaches its radius, along the axis only its ends.
-    const box: Box = s.type === 'box' ? { min: s.min, max: s.max } : {
-      min: AXES.map((k) => Math.min(s.a[k], s.b[k]) - (s.a[k] === s.b[k] ? r : 0)) as Vec3,
-      max: AXES.map((k) => Math.max(s.a[k], s.b[k]) + (s.a[k] === s.b[k] ? r : 0)) as Vec3,
-    };
+    const box: Box = hullOf(b.shape);
     const old = out.get(b.comp);
     out.set(b.comp, old ? union([old, box]) : box);
   }
   for (const x of d.free ?? []) out.set(x.id, freeBox(x));
+  return out;
+}
+
+/** The same with the plain bodies of plant components, for snapping and lining up pipe axes. */
+export function axisBoxes(d: Design, geo: Geometry): Map<string, Box> {
+  const out = boxes(d, geo);
+  for (const [id, s] of geo.spots) out.set(id, s.box);
   return out;
 }
 
@@ -110,8 +112,10 @@ export function commonParent(d: Design, units: { ids: string[]; group?: Group }[
   return around[0]?.filter((g) => around.every((l) => l.some((x) => x.id === g.id))).at(-1)?.id;
 }
 
-/** Takes components out of their groups that the plant no longer has. */
+/** Takes components out of their groups and own positions that the plant no longer has. */
 export function withoutLost(d: Design, exists: (id: string) => boolean): Design {
+  const gone = Object.keys(d.places ?? {}).filter((x) => !exists(x));
+  if (gone.length) d = automatic(d, gone);
   if (!d.groups?.some((g) => g.parts?.some((x) => !exists(x)))) return d;
   const next = { ...d, groups: d.groups.map((g) => (g.parts ? { ...g, parts: g.parts.filter(exists) } : g)) };
   prune(next);
@@ -329,4 +333,72 @@ export function snapBox(b: Box, axes: Axis[], others: Box[], room: Design['room'
 export function intoRoom(b: Box, room: Design['room']): Vec3 {
   const size: Vec3 = [room.length, room.width, room.height];
   return AXES.map((k) => (b.min[k] < 0 ? -b.min[k] : b.max[k] > size[k] ? Math.max(-b.min[k], size[k] - b.max[k]) : 0)) as Vec3;
+}
+
+// ---- Plant components ----
+
+/** Free products and the plant components of the plant room can be moved. Pipes follow. */
+export const isMovable = (d: Design, geo: Geometry, id: string): boolean => geo.spots.has(id) || !!d.free?.some((x) => x.id === id);
+
+/**
+ * Runs an operation for free products on plant components as well: the components stand in for products while it runs,
+ * and their new place is kept in the project afterwards. A component counts with its plain body, so that it turns around its pipe
+ * and pipe axes line up; `whole` = with the drive or handle on it.
+ */
+export function arranged(d: Design, geo: Geometry, ids: string[], op: (d: Design) => Design, whole = false): Design {
+  const parts = ids.filter((id) => geo.spots.has(id));
+  if (!parts.length) return op(d);
+  const all = whole ? boxes(d, geo) : null;
+  const stand = parts.map((id): FreeProduct => {
+    const s = geo.spots.get(id)!;
+    const { min, max } = all?.get(id) ?? s.box;
+    const [l, w] = [(max[0] - min[0]) * 1000, (max[1] - min[1]) * 1000];
+    return { id, product: {} as FreeProduct['product'], basis: 'placeholder', x: (min[0] + max[0]) / 2, y: (min[1] + max[1]) / 2, z: min[2], turns: s.turns ?? 0, box: { min: [0, 0, 0], max: [...(s.turns! % 2 ? [w, l] : [l, w]), (max[2] - min[2]) * 1000] as Vec3 } };
+  });
+  const next = op({ ...d, free: [...(d.free ?? []), ...stand] });
+  if (next === d) return d;
+  const out: Design = { ...next, free: next.free!.filter((x) => !parts.includes(x.id)), places: { ...next.places } };
+  if (!out.free!.length && !d.free) delete out.free;
+  for (const old of stand) {
+    const now = next.free!.find((x) => x.id === old.id)!;
+    const s = geo.spots.get(old.id)!;
+    const by = turnedBy(now.turns, -old.turns);
+    // Less than a rounding step is no movement; it would take a part out of line with its pipe.
+    const [dx, dy, dz] = [now.x - old.x, now.y - old.y, now.z - old.z].map((v) => (Math.abs(v) < 0.0006 ? 0 : v)) as Vec3;
+    if (!by && !dx && !dy && !dz) continue;
+    const [ox, oy] = rotate([s.at[0] - old.x, s.at[1] - old.y, 0], by);
+    const turns = turnedBy(s.turns ?? 0, by);
+    out.places![old.id] = { at: [old.x + ox + dx, old.y + oy + dy, s.at[2] + dz].map((v) => Math.round(v * 1e5) / 1e5) as Vec3, ...(turns && { turns }), ...(s.tilt && { tilt: s.tilt }) };
+  }
+  if (!Object.keys(out.places!).length) delete out.places;
+  return out;
+}
+
+/** Parts on a pipe: they can also be tilted, e.g. from a level into an upright pipe. */
+export const canTilt = (d: Design, geo: Geometry, id: string): boolean => geo.spots.has(id) && !['gen', 'sep', 'hs', 'hr'].includes(id) && !d.plant.supply.some((x) => x.kind === 'indoor' && id === `plant.s.${x.id}`);
+
+export function tilt(d: Design, geo: Geometry, ids: string[]): Design {
+  const next = cloneDesign(d);
+  for (const id of ids.filter((x) => canTilt(d, geo, x))) {
+    const s = geo.spots.get(id)!;
+    const n = turnedBy(s.tilt ?? 0, 1);
+    (next.places ??= {})[id] = { at: s.at, ...(s.turns && { turns: s.turns }), ...(n && { tilt: n }) };
+  }
+  return next;
+}
+
+/** Puts a component at a place given by numbers. */
+export function putAt(d: Design, geo: Geometry, id: string, at: Partial<Record<Axis, number>>): Design {
+  const next = cloneDesign(d);
+  const s = geo.spots.get(id)!;
+  (next.places ??= {})[id] = { at: s.at.map((v, k) => at[k as Axis] ?? v) as Vec3, ...(s.turns && { turns: s.turns }), ...(s.tilt && { tilt: s.tilt }) };
+  return next;
+}
+
+/** Gives components back to the automatic layout. */
+export function automatic(d: Design, ids: string[]): Design {
+  const next = cloneDesign(d);
+  for (const id of ids) delete next.places?.[id];
+  if (next.places && !Object.keys(next.places).length) delete next.places;
+  return next;
 }

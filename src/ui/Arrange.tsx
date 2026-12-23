@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import { boxes, circleArray, copies, dissolve, editGroup, gridArray, groupsOf, MAX_COPIES, membersOf, mirror, mirrored, moveBy, removeAll, toggle, turn, union, unitsOf, type Box } from '../core/arrange';
+import { arranged, automatic, boxes, canTilt, circleArray, copies, dissolve, editGroup, gridArray, groupsOf, MAX_COPIES, membersOf, mirror, mirrored, moveBy, putAt, removeAll, tilt, toggle, turn, union, unitsOf, type Box } from '../core/arrange';
 import { freeBox, type Vec3 } from '../core/geometry';
 import { fullName, type Group } from '../core/model';
+import type { Solution } from '../core/engine';
 import { fmt, nameOf } from '../i18n';
 import { useApp } from './context';
 import { BetweenRows, ClearFold, DistanceForm } from './Measure';
@@ -14,11 +15,11 @@ export function ArrangeForm() {
   return form === 'move' ? <MoveForm /> : form === 'array' ? <ArrayForm /> : form === 'mirror' ? <MirrorForm /> : form === 'distance' ? <DistanceForm /> : null;
 }
 
-type Result = { design: Parameters<typeof moveBy>[0]; ids: string[]; added: string[] } | null;
+type Result = { design: Parameters<typeof moveBy>[0]; ids: string[]; added: string[]; placed: Box[] } | null;
 
 export function Frame({ title, result, children }: { title: string; result: Result; children: React.ReactNode }) {
   const { change, pick, movable, setForm, setGhosts, project, t } = useApp();
-  const placed = useMemo(() => (result ? result.design.free!.filter((x) => result.ids.includes(x.id)).map(freeBox) : []), [result]);
+  const placed = useMemo(() => result?.placed ?? [], [result]);
   const { room } = project.design;
   const outside = placed.filter((b) => [room.length, room.width, room.height].some((size, k) => b.min[k]! < -1e-4 || b.max[k]! > size + 1e-4)).length;
   useEffect(() => { setGhosts(placed); return () => setGhosts([]); }, [placed, setGhosts]);
@@ -26,7 +27,7 @@ export function Frame({ title, result, children }: { title: string; result: Resu
     <section className="arrange">
       <h3>{title}</h3>
       {children}
-      {outside > 0 && <div className="note warning">{t(`${outside} Produkte liegen dann außerhalb des Raums.`, `${outside} products would be outside the room.`)}</div>}
+      {outside > 0 && <div className="note warning">{t(`${outside} Objekte liegen dann außerhalb des Raums.`, `${outside} objects would be outside the room.`)}</div>}
       <div className="addrow">
         <button className="primary" disabled={!result} onClick={() => { change(result!.design); pick([...movable, ...result!.added]); setForm(null); }}>{t('Anwenden', 'Apply')}</button>
         <button onClick={() => setForm(null)}>{t('Abbrechen', 'Cancel')}</button>
@@ -35,29 +36,41 @@ export function Frame({ title, result, children }: { title: string; result: Resu
   );
 }
 
-const useBox = (): Box => { const { project, movable } = useApp(); return useMemo(() => union(project.design.free!.filter((x) => movable.includes(x.id)).map(freeBox)), [project.design, movable]); };
+const freeOf = (d: NonNullable<Result>['design'], ids: string[]) => (d.free ?? []).filter((x) => ids.includes(x.id)).map(freeBox);
+/** Result of an operation on free products and plant components, with the boxes for the preview. */
+export function preview(d: NonNullable<Result>['design'], geo: Solution['geo'], ids: string[], op: (d: NonNullable<Result>['design']) => NonNullable<Result>['design'], whole = false): Result {
+  let placed: Box[] = [];
+  const design = arranged(d, geo, ids, (x) => { const next = op(x); placed = freeOf(next, ids); return next; }, whole);
+  return { design, ids, added: [], placed };
+}
+
+/** Free products of the selection. Only these can be copied; a component of the plant is inserted into its pipe instead. */
+const useFree = () => { const { project, movable } = useApp(); return useMemo(() => movable.filter((id) => project.design.free?.some((x) => x.id === id)), [project.design, movable]); };
+const useBox = (): Box => { const { project } = useApp(); const movable = useFree(); return useMemo(() => union(project.design.free!.filter((x) => movable.includes(x.id)).map(freeBox)), [project.design, movable]); };
 const r3 = (v: number) => Math.round(v * 1000) / 1000;
 
 function MoveForm() {
-  const { project, movable, t } = useApp();
+  const { project, sol, movable: all, t } = useApp();
   const [by, setBy] = useState<Vec3>([0, 0, 0]);
   const [copy, setCopy] = useState(false);
+  const movable = useFree();
   const result = useMemo<Result>(() => {
     if (!by.some(Boolean)) return null;
-    if (!copy) return { design: moveBy(project.design, movable, by), ids: movable, added: [] };
+    if (!copy) return preview(project.design, sol.geo, all, (x) => moveBy(x, all, by));
     const { design, added } = copies(project.design, movable, gridArray([2, 1, 1], [0, 0, 0]).map(() => (x) => ({ x: r3(x.x + by[0]), y: r3(x.y + by[1]), z: r3(x.z + by[2]) })));
-    return { design, ids: added, added };
-  }, [project.design, movable, by, copy]);
+    return { design, ids: added, added, placed: freeOf(design, added) };
+  }, [project.design, sol, movable, all, by, copy]);
   return (
     <Frame title={t('Um einen Wert verschieben', 'Move by a distance')} result={result}>
       <div className="grid3">{(['Δx', 'Δy', 'Δz'] as const).map((l, k) => <Num key={l} label={l} unit="m" min={-100} max={100} value={by[k]} onChange={(v) => setBy(by.map((o, i) => (i === k ? v! : o)) as Vec3)} />)}</div>
-      <Check label={t('Kopie verschieben, Original bleibt', 'Move a copy, keep the original')} checked={copy} onChange={setCopy} />
+      {movable.length === all.length && <Check label={t('Kopie verschieben, Original bleibt', 'Move a copy, keep the original')} checked={copy} onChange={setCopy} />}
     </Frame>
   );
 }
 
 function ArrayForm() {
-  const { project, movable, t } = useApp();
+  const { project, t } = useApp();
+  const movable = useFree();
   const box = useBox();
   const { room } = project.design;
   const [type, setType] = useState<'grid' | 'circle'>('grid');
@@ -73,7 +86,7 @@ function ArrayForm() {
   const result = useMemo<Result>(() => {
     if (total < 1 || over) return null;
     const { design, added } = copies(project.design, movable, type === 'grid' ? gridArray(count, step) : circleArray(project.design, movable, n, centre, angle));
-    return { design, ids: added, added };
+    return { design, ids: added, added, placed: freeOf(design, added) };
   }, [project.design, movable, type, count, step, n, angle, centre, total, over]);
   const set3 = (v: Vec3, k: number, x: number) => v.map((o, i) => (i === k ? x : o)) as Vec3;
   return (
@@ -99,7 +112,8 @@ function ArrayForm() {
 }
 
 function MirrorForm() {
-  const { project, movable, t } = useApp();
+  const { project, t } = useApp();
+  const movable = useFree();
   const box = useBox();
   const { room } = project.design;
   const [axis, setAxis] = useState<'x' | 'y'>('x');
@@ -108,9 +122,9 @@ function MirrorForm() {
   const k = axis === 'x' ? 0 : 1;
   const size = k ? room.width : room.length;
   const result = useMemo<Result>(() => {
-    if (!copy) return { design: mirror(project.design, movable, k, plane), ids: movable, added: [] };
+    if (!copy) { const design = mirror(project.design, movable, k, plane); return { design, ids: movable, added: [], placed: freeOf(design, movable) }; }
     const { design, added } = copies(project.design, movable, [mirrored(k, plane)]);
-    return { design, ids: added, added };
+    return { design, ids: added, added, placed: freeOf(design, added) };
   }, [project.design, movable, k, plane, copy]);
   return (
     <Frame title={t('Spiegeln (Symmetrie)', 'Mirror (symmetry)')} result={result}>
@@ -139,6 +153,7 @@ export function SelectionProps() {
   const group = units.length === 1 ? units[0]!.group : undefined;
   const list = picked.map((id) => all.get(id)).filter((b): b is Box => !!b);
   const b = list.length ? union(list) : null;
+  const free = useFree();
   const fixed = picked.length - picked.filter((x) => movable.includes(x)).length;
   return (
     <div className="scroll">
@@ -150,16 +165,17 @@ export function SelectionProps() {
         </>}
         {b && <Row label={t('Hüllmaß', 'Envelope')}>{b.max.map((v, k) => fmt(lang, (v - b.min[k]!) * 1000, 0)).join(' × ')} mm</Row>}
         {b && <Row label={t('Von', 'From')}>{b.min.map((v) => fmt(lang, v, 2)).join(' / ')} m</Row>}
-        {fixed > 0 && <div className="note">{t(`${fixed} Bauteile der Anlage dienen nur als Bezug. Ihre Lage folgt aus der Rohrführung und wird hier nicht verändert.`, `${fixed} plant components serve only as a reference. Their position follows from the pipe routing and is not changed here.`)}</div>}
+        {fixed > 0 && <div className="note">{t(`${fixed} Objekte lassen sich hier nicht verschieben: Rohre folgen den Bauteilen, Heizkörper und Geräte eines Hauses stehen im Grundriss.`, `${fixed} objects cannot be moved here: pipes follow the components, heaters and appliances of a house are placed in the floor plan.`)}</div>}
       </section>
       <ArrangeForm />
       <BetweenRows />
       {(movable.length > 0 || group) && <section>
         <div className="addrow">
-          {movable.length > 0 && <button onClick={() => change(turn(d, movable))}>{t('90° drehen', 'Turn 90°')}</button>}
-          {group && !fixed && <button onClick={() => change(editGroup(d, group.id, { kind: group.kind === 'bundle' ? 'group' : 'bundle' }))}>{group.kind === 'bundle' ? t('In Gruppe umwandeln', 'Change to group') : t('In Bündel umwandeln', 'Change to bundle')}</button>}
+          {movable.length > 0 && <button onClick={() => change(arranged(d, sol.geo, movable, (x) => turn(x, movable)))}>{t('90° drehen', 'Turn 90°')}</button>}
+          {movable.some((x) => d.places?.[x]) && <button onClick={() => change(automatic(d, movable))}>{t('Automatische Lage', 'Automatic position')}</button>}
+          {group && !fixed && free.length === movable.length && <button onClick={() => change(editGroup(d, group.id, { kind: group.kind === 'bundle' ? 'group' : 'bundle' }))}>{group.kind === 'bundle' ? t('In Gruppe umwandeln', 'Change to group') : t('In Bündel umwandeln', 'Change to bundle')}</button>}
           {group && <button onClick={() => change(dissolve(d, group.id))}>{t('Auflösen', 'Dissolve')}</button>}
-          {movable.length > 0 && <button className="danger" onClick={() => { change(removeAll(d, movable)); pick([]); }}>{t('Entfernen', 'Remove')}</button>}
+          {free.length > 0 && <button className="danger" onClick={() => { change(removeAll(d, free)); pick([]); }}>{t('Entfernen', 'Remove')}</button>}
         </div>
       </section>}
       <ClearFold ids={picked.filter((x) => all.has(x))} />
@@ -169,6 +185,23 @@ export function SelectionProps() {
       </Fold>
     </div>
   );
+}
+
+/** Own position of one plant component. */
+export function PlaceRows({ id }: { id: string }) {
+  const { project: { design: d }, sol, change, setForm, t } = useApp();
+  const s = sol.geo.spots.get(id);
+  if (!s) return null;
+  return <>
+    <div className="grid3">{([t('Mitte x', 'Centre x'), t('Mitte y', 'Centre y'), t('Höhe z', 'Height z')]).map((l, k) => <Num key={l} label={l} unit="m" min={-100} max={100} value={r3(s.at[k]!)} onChange={(v) => change(putAt(d, sol.geo, id, { [k]: v! }))} />)}</div>
+    <p className="muted">{s.own ? t('Von Hand gesetzt. Die Rohre folgen, Länge und Bögen gehen in die Berechnung ein.', 'Set by hand. The pipes follow; their length and elbows enter the calculation.') : t('Automatisch gesetzt. In der 3D-Ansicht ziehen oder hier Werte eingeben.', 'Placed automatically. Drag it in the 3D view or enter values here.')}</p>
+    <div className="addrow">
+      <button onClick={() => setForm('move')}>{t('Um Wert', 'By distance')}</button>
+      <button onClick={() => change(arranged(d, sol.geo, [id], (x) => turn(x, [id])))}>{t('90° drehen', 'Turn 90°')}</button>
+      {canTilt(d, sol.geo, id) && <button onClick={() => change(tilt(d, sol.geo, [id]))}>{t('90° kippen', 'Tilt 90°')}</button>}
+      {s.own && <button onClick={() => change(automatic(d, [id]))}>{t('Automatische Lage', 'Automatic position')}</button>}
+    </div>
+  </>;
 }
 
 /** All free products of the room with their groups. */

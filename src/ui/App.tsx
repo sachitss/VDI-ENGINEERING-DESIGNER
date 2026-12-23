@@ -3,7 +3,8 @@ import { ChoiceFields } from './ChoiceFields';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { APP_NAME, VERSION } from '../brand';
 import { solve } from '../core/engine';
-import { align, boxes, clickSelects, commonParent, distribute, freeName, dissolve, makeGroup, moveBy, removeAll, turn, unitsOf, withBundles, withoutLost, type Axis, type Box, type Side } from '../core/arrange';
+import { buildNetwork } from '../core/network';
+import { align, arranged, automatic, axisBoxes, canTilt, isMovable, tilt, clickSelects, commonParent, distribute, freeName, dissolve, makeGroup, moveBy, removeAll, turn, unitsOf, withBundles, withoutLost, type Axis, type Box, type Side } from '../core/arrange';
 import { changeKind, INSERTABLE, kindLocked, removeItem, setOverride } from '../core/edit';
 import { objectOf } from '../core/objects';
 import { addDimension, removeDimensions } from '../core/measure';
@@ -119,10 +120,12 @@ export function App() {
   // Undo can remove objects that are still selected.
   const picked = useMemo(() => (picks.length > 1 ? picks.filter((id) => sol.net.components.has(id) || sol.net.pipes.has(id) || project.design.free?.some((x) => x.id === id)) : picks), [picks, sol, project.design]);
   const selected = picked.length === 1 ? picked[0]! : null;
-  const movable = useMemo(() => withBundles(project.design, picked.filter((id) => project.design.free?.some((x) => x.id === id))), [picked, project.design]);
+  const movable = useMemo(() => withBundles(project.design, picked.filter((id) => isMovable(project.design, sol.geo, id))), [picked, project.design, sol]);
+  /** Free products of the selection: they can also be copied, mirrored and removed together. */
+  const loners = useMemo(() => movable.filter((id) => project.design.free?.some((x) => x.id === id)), [movable, project.design]);
   const [tool, setToolState] = useState<Tool>(null);
   const [form, setFormState] = useState<Form>(null);
-  const [snap, setSnap] = useState<Snap>({ objects: true, walls: true, grid: false, step: 0.1 });
+  const [snap, setSnap] = useState<Snap>({ objects: true, walls: true, grid: false, step: 0.1, drag: true });
   const [storey, setStorey] = useState(0);
   const [draw, setDrawState] = useState<DrawTool | null>(null);
   const [drawing, setDrawingState] = useState<Omit<Drawing, 'fallback'>>({ use: 'living', name: '', length: 1000, height: 600, spacing: 0, door: 0.9, window: 1.2 });
@@ -193,7 +196,7 @@ export function App() {
   const change = useCallback((next: Design | null) => {
     if (!next) return;
     let d = next;
-    if (d.groups?.some((g) => g.parts)) { const { components } = solve(d).net; d = withoutLost(d, (id) => components.has(id)); }
+    if (d.places || d.groups?.some((g) => g.parts)) { const { components } = buildNetwork(d); d = withoutLost(d, (id) => components.has(id)); }
     setUndo((u) => [...u.slice(-99), project.design]);
     setRedo([]);
     setProjectState({ ...project, design: d });
@@ -330,7 +333,7 @@ export function App() {
   const exporter = (id: string, big?: boolean): Command => { const [label, , run] = exporters.find((x) => x[1] === id)!; return { icon: 'export', label, run, big }; };
   const product = selected ? project.design.overrides[selected]?.product : undefined;
   const inHouse = house && picked.length ? picked.reduce<Design | null>((d, id) => (d ? removeHouse(d, id) : null), project.design) : null;
-  const removable = movable.length > 0 || !!inHouse || (!!selected && !!sol.net.components.get(selected)?.chainItem);
+  const removable = loners.length > 0 || !!inHouse || (!!selected && !!sol.net.components.get(selected)?.chainItem);
   /** Tools of the 3D view: only one is active, and it needs a view of the room. */
   const setTool = (x: Tool) => { setToolState(x); if (x) { setPlacing(null); setArmed(null); setVis({ measure: false }); setDrawState(null); if (x !== 'window') to3d(); } };
   const setDraw = (x: DrawTool | null) => { setDrawState(x); if (x) { setToolState(null); setPlacing(null); setArmed(null); setView('floor'); } };
@@ -372,7 +375,7 @@ export function App() {
     save: { icon: 'save', label: t('Projektdatei speichern', 'Save project file'), key: t('Strg+S', 'Ctrl+S'), run: exporters.find((x) => x[1] === 'project')![2] },
     undo: { icon: 'undo', label: t('Rückgängig', 'Undo'), key: t('Strg+Z', 'Ctrl+Z'), off: !undo.length && t('Nichts rückgängig zu machen', 'Nothing to undo'), run: () => step(undo, setUndo, setRedo) },
     redo: { icon: 'redo', label: t('Wiederholen', 'Redo'), key: t('Strg+Y', 'Ctrl+Y'), off: !redo.length && t('Nichts zu wiederholen', 'Nothing to redo'), run: () => step(redo, setRedo, setUndo) },
-    del: { icon: 'del', label: t('Löschen', 'Delete'), key: t('Entf', 'Del'), off: !removable && t('Zuerst ein Bauteil auf einer Leitung oder ein freies Produkt wählen', 'Select a component on a pipe or a free-standing product first'), run: () => { const d = movable.length ? removeAll(project.design, movable) : inHouse ?? (selected && removeItem(project.design, sol.net, selected)); if (d) { change(d); select(null); } } },
+    del: { icon: 'del', label: t('Löschen', 'Delete'), key: t('Entf', 'Del'), off: !removable && t('Zuerst ein Bauteil auf einer Leitung oder ein freies Produkt wählen', 'Select a component on a pipe or a free-standing product first'), run: () => { const d = loners.length ? removeAll(project.design, loners) : inHouse ?? (selected && removeItem(project.design, sol.net, selected)); if (d) { change(d); select(null); } } },
     floor: { icon: 'floor', label: t('Grundriss', 'Floor plan'), big: true, on: view === 'floor', off: !house && t('Zuerst ein neues Haus anlegen', 'Start a new house first'), run: () => setView('floor') },
     schema: { icon: 'schema', label: t('Schema', 'Schematic'), big: true, on: view === 'schematic', run: () => setView('schematic') },
     fit: { icon: 'fit', label: t('Alles zeigen', 'Fit all'), key: 'F', big: true, run: () => setFit((n) => n + 1) },
@@ -401,18 +404,22 @@ export function App() {
   const library = { icon: 'library', label: t('Farb- und Systembibliothek', 'Colour and system library'), big: true, on: panels.bottom && bottomTab === 'library', run: () => { setBottomTab('library'); setPanels((p) => ({ ...p, bottom: true })); } };
   const colourGroup = { label: t('Systemfarben', 'System colours'), items: [library, { icon: 'legend', label: t('Legende', 'Legend'), on: vis.legend, run: () => setVis({ legend: !vis.legend }) }, flag('byMaterial', 'material', t('Nach Material', 'By material'))] };
   const levels = { label: 'VDI 3805', items: [c.symbol, c.coarse, c.fine] };
-  // ---- Modify: works on free products; plant components can only be the reference ----
+  // ---- Modify: works on free products and plant components; pipes follow ----
   const design = project.design;
   const units = useMemo(() => unitsOf(design, picked), [design, picked]);
-  const none = !movable.length && t('Zuerst freie Produkte im Raum wählen', 'Select free products in the room first');
+  const none = !movable.length && t('Zuerst ein Bauteil oder freies Produkt wählen', 'Select a component or free product first');
+  const noCopy = !loners.length && t('Nur frei aufgestellte Produkte. Bauteile der Anlage werden in ihre Leitung eingesetzt.', 'Free-standing products only. Plant components are inserted into their pipe.');
+  const onBoth = (ids: string[], op: (d: Design) => Design) => change(arranged(design, sol.geo, ids, op));
+  const tiltable = movable.filter((id) => canTilt(design, sol.geo, id));
+  const own = movable.filter((id) => design.places?.[id]);
   const followers = units.slice(1).filter((u) => movable.includes(u.ids[0]!)).map((u) => u.ids);
   /** Objects that can be grouped: free products and plant components, no pipes. */
   const groupable = withBundles(design, picked.filter((id) => sol.net.components.has(id) || design.free?.some((x) => x.id === id)));
   const parts = unitsOf(design, groupable);
   const lone = !followers.length && t('Zwei oder mehr Objekte wählen. Das erste ist der Bezug.', 'Select two or more objects. The first is the reference.');
   const loose = units.filter((u) => movable.includes(u.ids[0]!)).map((u) => u.ids);
-  const line = (k: Axis, side: Side, icon: string, label: string): Command => ({ icon, label, off: lone, hint: `${label}: ${t('am zuerst gewählten Objekt ausrichten', 'align with the object selected first')}`, run: () => { const all = boxes(design, sol.geo); const ref = units[0]!.ids.map((x) => all.get(x)).filter((b): b is Box => !!b); if (ref.length) change(align(design, followers, { min: [0, 1, 2].map((i) => Math.min(...ref.map((b) => b.min[i]!))) as Box['min'], max: [0, 1, 2].map((i) => Math.max(...ref.map((b) => b.max[i]!))) as Box['max'] }, k, side)); } });
-  const spread = (k: Axis, icon: string, label: string): Command => ({ icon, label, off: loose.length < 3 && t('Drei oder mehr freie Produkte wählen', 'Select three or more free products'), hint: `${label}: ${t('gleiche lichte Abstände', 'equal clear distances')}`, run: () => change(distribute(design, loose, k)) });
+  const line = (k: Axis, side: Side, icon: string, label: string): Command => ({ icon, label, off: lone, hint: `${label}: ${t('am zuerst gewählten Objekt ausrichten', 'align with the object selected first')}`, run: () => { const all = axisBoxes(design, sol.geo); const ref = units[0]!.ids.map((x) => all.get(x)).filter((b): b is Box => !!b); if (ref.length) onBoth(followers.flat(), (d) => align(d, followers, { min: [0, 1, 2].map((i) => Math.min(...ref.map((b) => b.min[i]!))) as Box['min'], max: [0, 1, 2].map((i) => Math.max(...ref.map((b) => b.max[i]!))) as Box['max'] }, k, side)); } });
+  const spread = (k: Axis, icon: string, label: string): Command => ({ icon, label, off: loose.length < 3 && t('Drei oder mehr Objekte wählen', 'Select three or more objects'), hint: `${label}: ${t('gleiche lichte Abstände', 'equal clear distances')}`, run: () => onBoth(loose.flat(), (d) => distribute(d, loose, k)) });
   const join = (kind: 'group' | 'bundle', word: string) => { const d = makeGroup(design, groupable, kind, freeName(design, word)); if (d) { change(d); pick(groupable); } };
   const apart = parts.length < 2 && t('Zwei oder mehr Objekte oder Gruppen wählen', 'Select two or more objects or groups');
   const around = parts.length ? commonParent(design, parts) : undefined;
@@ -426,7 +433,7 @@ export function App() {
   };
   const look = (ids: string[]) => { pick(ids.filter((id) => sol.net.components.has(id) || sol.net.pipes.has(id) || design.free?.some((x) => x.id === id))); to3d(); setTimeout(() => setFocus((n) => n + 1), 80); };
   const clash = clashRules(design.rules);
-  const test = (k: 'hard' | 'soft' | 'space', icon: string, label: string, hint: string): Command => ({ icon, label, hint, on: clash[k], run: () => change({ ...design, rules: { ...design.rules, clash: { ...design.rules.clash, [k]: !clash[k] } } }) });
+  const test = (k: 'hard' | 'soft' | 'space' | 'openings', icon: string, label: string, hint: string): Command => ({ icon, label, hint, on: clash[k], run: () => change({ ...design, rules: { ...design.rules, clash: { ...design.rules.clash, [k]: !clash[k] } } }) });
   const everything = () => [...(design.free ?? []).map((x) => x.id), ...[...sol.net.components.values()].filter((x) => sol.geo.bodies.some((b) => b.comp === x.id)).map((x) => x.id)];
   const spaced: Command = { icon: 'gap', label: t('Fester Abstand', 'Fixed distance'), on: form === 'distance', off: none, hint: t('Auswahl in vorgegebenem Abstand zum ersten Objekt oder zur Wand anordnen', 'Place the selection at a given distance from the first object or a wall'), run: () => setForm(form === 'distance' ? null : 'distance') };
   const twin = (selected && design.free?.find((x) => x.id === selected)?.product) || undefined;
@@ -456,34 +463,46 @@ export function App() {
     { label: t('Geräte', 'Appliances'), items: (['washer', 'dryer', 'sink', 'freezer', 'shelf'] as const).map((k) => draws(k, k, ITEM_NAME[k][lang === 'de' ? 0 : 1], t('Neben eine Wand klicken', 'Click next to a wall'), false, anyRoom)) },
     { label: t('Armaturen und Regelung', 'Valves and controls'), items: [{ icon: 'complete', label: t('Fehlendes ergänzen', 'Add what is missing'), big: true, off: (!design.circuits.length && t('Zuerst Heizflächen setzen', 'Set heaters first')), hint: t('Ergänzt übliche Armaturen, Sicherheitsteile, Antriebe, Fühler und Regler. Vorhandenes bleibt.', 'Adds the usual valves, safety parts, actuators, sensors and controllers. Nothing existing changes.'), run: complete }] },
   ] };
+  // ---- Selecting and moving: on the start tab, on the tab Modify and in the right-click menu ----
+  const selectAll: Command = { icon: 'all', label: t('Alles auswählen', 'Select all'), key: t('Strg+A', 'Ctrl+A'), hint: t('Alle Bauteile der Anlage und alle freien Produkte', 'All plant components and all free products'), run: () => pick(everything()) };
+  const deselect: Command = { icon: 'clear', label: t('Aufheben', 'Deselect'), off: !picked.length && t('Nichts gewählt', 'Nothing selected'), run: () => pick([]) };
+  const byWindow: Command = { icon: 'window', label: t('Fenster', 'Window'), on: tool === 'window', hint: t('Mehrere Objekte: Fenster nach rechts nimmt ganz Umschlossenes, nach links auch Berührtes', 'Several objects: a window to the right takes what is fully inside, to the left also what it touches'), run: () => setTool(tool === 'window' ? null : 'window') };
+  const lines = new Set(picked.map((id) => sol.net.components.get(id)).filter((x) => x).map((x) => x!.circuit));
+  const wholeCircuit: Command = { icon: 'group', label: t('Ganzer Kreis', 'Whole circuit'), off: !lines.size && t('Zuerst ein Bauteil des Kreises wählen', 'Select a component of the circuit first'), hint: t('Alle Bauteile im selben Heizkreis oder Erzeugerkreis', 'All components in the same heating or generator circuit'), run: () => pick([...picked, ...[...sol.net.components.values()].filter((x) => lines.has(x.circuit) && sol.geo.spots.has(x.id) && !x.kind.startsWith('header') && !picked.includes(x.id)).map((x) => x.id)]) };
+  const dragging: Command = { icon: 'move', label: t('Ziehen verschiebt', 'Drag moves'), big: true, on: snap.drag, hint: t('Objekt in 3D ziehen und ablegen. Mit Umschalt nur hoch und runter. Aus: Ziehen dreht die Ansicht.', 'Drag an object in 3D and drop it. With Shift only up and down. Off: dragging turns the view.'), run: () => setSnap({ ...snap, drag: !snap.drag }) };
+  const quarter: Command = { icon: 'turn', label: t('90° drehen', 'Turn 90°'), key: 'R', off: none, hint: t('Von oben gesehen, um die Mitte der Auswahl', 'Seen from above, around the centre of the selection'), run: () => onBoth(movable, (d) => turn(d, movable)) };
+  const tipping: Command = { icon: 'tilt', label: t('90° kippen', 'Tilt 90°'), key: 'K', off: !tiltable.length && t('Nur Bauteile auf einer Leitung', 'Components on a pipe only'), hint: t('Zwischen waagerechtem und senkrechtem Einbau', 'Between level and upright installation'), run: () => change(tilt(design, sol.geo, tiltable)) };
+  const back: Command = { icon: 'auto', label: t('Automatische Lage', 'Automatic position'), off: !own.length && t('In der Auswahl ist nichts von Hand gesetzt', 'Nothing in the selection was placed by hand'), run: () => change(automatic(design, own)) };
+  const byValue: Command = { icon: 'move', label: t('Um Wert verschieben …', 'Move by distance …'), off: none, run: () => setForm('move') };
   const steps = [0.01, 0.05, 0.1, 0.25, 0.5, 1];
   const modify: RibbonTab = { id: 'modify', label: t('Ändern', 'Modify'), groups: [
     { label: t('Auswahl', 'Selection'), items: [
-      { icon: 'pointer', label: t('Klicken', 'Click'), big: true, on: !tool && !placing && !vis.measure, hint: t('Anklicken wählt, Strg+Klick nimmt dazu, Ziehen verschiebt die Auswahl', 'Click selects, Ctrl+click adds, dragging moves the selection'), run: () => { place(null); setToolState(null); setVis({ measure: false }); } },
-      { icon: 'window', label: t('Fenster', 'Window'), on: tool === 'window', hint: t('Fenster aufziehen: nach rechts ganz Umschlossenes, nach links auch Berührtes', 'Drag a window: to the right for what is fully inside, to the left for what it touches'), run: () => setTool(tool === 'window' ? null : 'window') },
+      { icon: 'pointer', label: t('Klicken', 'Click'), big: true, on: !tool && !placing && !vis.measure, hint: t('Anklicken wählt, Strg+Klick nimmt dazu', 'Click selects, Ctrl+click adds'), run: () => { place(null); setToolState(null); setVis({ measure: false }); } },
+      byWindow,
       { icon: 'all', label: t('Alle freien', 'All free'), off: !design.free?.length && t('Noch keine freien Produkte im Raum', 'No free products in the room yet'), run: () => pick(design.free!.map((x) => x.id)) },
       { icon: 'same', label: t('Gleiche', 'Same product'), off: !twin && !kin && t('Zuerst ein Objekt wählen', 'Select one object first'), hint: t('Alle Objekte mit demselben Produkt oder derselben Bauteilart', 'All objects with the same product or component type'), run: () => { if (kin) { const type = (x: string | null | undefined) => design.circuits.find((c) => c.id === x)?.type; const own = type(sol.net.components.get(selected!)!.circuit); pick([selected!, ...[...sol.net.components.values()].filter((x) => x.kind === kin && x.id !== selected && (kin !== 'consumer' || type(x.circuit) === own)).map((x) => x.id)]); } if (twin) pick([selected!, ...design.free!.filter((x) => x.id !== selected && x.product.name === twin.name && x.product.articleNo === twin.articleNo && x.product.manufacturer === twin.manufacturer).map((x) => x.id)]); } },
-      { icon: 'all', label: t('Alles', 'Everything'), hint: t('Alle freien Produkte und Bauteile der Anlage', 'All free products and plant components'), run: () => pick(everything()) },
-      { icon: 'clear', label: t('Aufheben', 'Deselect'), off: !picked.length && t('Nichts gewählt', 'Nothing selected'), run: () => pick([]) }] },
+      selectAll, wholeCircuit,
+      deselect] },
+    { label: t('Ziehen und Ablegen', 'Drag and drop'), items: [dragging] },
     { label: t('Fang', 'Snap'), items: [catchTo('objects', 'magnet', t('Objekte', 'Objects')), catchTo('walls', 'wall', t('Wände', 'Walls')), catchTo('grid', 'grid', t('Raster', 'Grid'))], fields:
       <label className="snapstep">{t('Weite', 'Step')} <select aria-label={t('Rasterweite', 'Grid step')} value={snap.step} onChange={(e) => setSnap({ ...snap, grid: true, step: Number(e.target.value) })}>{steps.map((s) => <option key={s} value={s}>{s.toLocaleString(lang)} m</option>)}</select></label> },
     { label: t('Position', 'Position'), items: [
       { icon: 'points', label: t('Punkt auf Punkt', 'Point to point'), big: true, on: tool === 'points', off: none, hint: t('Zwei Punkte wählen: Ecken, Kantenmitten und Flächenmitten werden gefangen', 'Pick two points: corners, edge centres and face centres snap'), run: () => setTool(tool === 'points' ? null : 'points') },
       { icon: 'move', label: t('Um Wert', 'By distance'), on: form === 'move', off: none, run: () => setForm(form === 'move' ? null : 'move') },
-      { icon: 'turn', label: t('90° drehen', 'Turn 90°'), off: none, run: () => change(turn(design, movable)) }, spaced] },
+      quarter, tipping, spaced, back] },
     { label: t('Ausrichten am ersten Objekt', 'Align with the first object'), items: [
       line(0, 'min', 'aleft', t('Links', 'Left')), line(0, 'mid', 'amidx', t('Mitte längs', 'Centre x')), line(0, 'max', 'aright', t('Rechts', 'Right')),
       line(1, 'min', 'aback', t('Hinten', 'Back')), line(1, 'mid', 'amidy', t('Mitte quer', 'Centre y')), line(1, 'max', 'afront', t('Vorne', 'Front')),
       line(2, 'max', 'aback', t('Oben', 'Top')), line(2, 'mid', 'amidy', t('Mitte hoch', 'Centre z')), line(2, 'min', 'afront', t('Unten', 'Bottom')),
       spread(0, 'spreadx', t('Verteilen längs', 'Spread x')), spread(1, 'spready', t('Verteilen quer', 'Spread y')), spread(2, 'spreadz', t('Verteilen hoch', 'Spread z'))] },
     { label: t('Vervielfältigen', 'Repeat'), items: [
-      { icon: 'array', label: t('Array', 'Array'), on: form === 'array', off: none, hint: t('Reihen, Spalten, Ebenen oder Kreis', 'Rows, columns, layers or circle'), run: () => setForm(form === 'array' ? null : 'array') },
-      { icon: 'mirror', label: t('Symmetrie', 'Symmetry'), on: form === 'mirror', off: none, hint: t('An einer Ebene spiegeln', 'Mirror at a plane'), run: () => setForm(form === 'mirror' ? null : 'mirror') },
-      { icon: 'mirrorline', label: t('Spiegeln', 'Mirror'), on: tool === 'mirror', off: none, hint: t('Spiegellinie mit zwei Klicks zeichnen. Mit Strg beim zweiten Klick bleibt kein Original.', 'Draw the mirror line with two clicks. Hold Ctrl on the second click to move the original.'), run: () => setTool(tool === 'mirror' ? null : 'mirror') }] },
+      { icon: 'array', label: t('Array', 'Array'), on: form === 'array', off: noCopy, hint: t('Reihen, Spalten, Ebenen oder Kreis', 'Rows, columns, layers or circle'), run: () => setForm(form === 'array' ? null : 'array') },
+      { icon: 'mirror', label: t('Symmetrie', 'Symmetry'), on: form === 'mirror', off: noCopy, hint: t('An einer Ebene spiegeln', 'Mirror at a plane'), run: () => setForm(form === 'mirror' ? null : 'mirror') },
+      { icon: 'mirrorline', label: t('Spiegeln', 'Mirror'), on: tool === 'mirror', off: noCopy, hint: t('Spiegellinie mit zwei Klicks zeichnen. Mit Strg beim zweiten Klick bleibt kein Original.', 'Draw the mirror line with two clicks. Hold Ctrl on the second click to move the original.'), run: () => setTool(tool === 'mirror' ? null : 'mirror') }] },
     { label: t('Gruppen', 'Groups'), items: [
       { icon: 'group', label: t('Gruppe', 'Group'), off: apart || (!!around && t('Die Auswahl liegt schon in einer Gruppe: Untergruppe verwenden', 'The selection is inside a group: use Subgroup')), hint: t('Zusammen auswählen und verschieben', 'Select and move together'), run: () => join('group', t('Gruppe', 'Group')) },
       { icon: 'subgroup', label: t('Untergruppe', 'Subgroup'), off: apart || (!around && t('Zuerst Teile innerhalb einer Gruppe wählen', 'Select parts inside a group first')), run: () => join('group', t('Untergruppe', 'Subgroup')) },
-      { icon: 'bundle', label: t('Bündel', 'Bundle'), off: apart || (groupable.length > movable.length && t('Bauteile der Anlage folgen der Rohrführung: Gruppe verwenden', 'Plant components follow the pipe routing: use Group')), hint: t('Feste Einheit: die Teile lassen sich nicht einzeln verschieben', 'Fixed unit: its parts cannot be moved one by one'), run: () => join('bundle', t('Bündel', 'Bundle')) },
+      { icon: 'bundle', label: t('Bündel', 'Bundle'), off: apart || (groupable.some((x) => !loners.includes(x)) && t('Ein Bündel nimmt nur freie Produkte auf: Gruppe verwenden', 'A bundle holds free products only: use Group')), hint: t('Feste Einheit: die Teile lassen sich nicht einzeln verschieben', 'Fixed unit: its parts cannot be moved one by one'), run: () => join('bundle', t('Bündel', 'Bundle')) },
       { icon: 'ungroup', label: t('Auflösen', 'Dissolve'), off: !group && t('Zuerst eine Gruppe oder ein Bündel wählen', 'Select a group or bundle first'), run: () => group && change(dissolve(design, group.id)) },
       { icon: 'pleft', label: t('Liste', 'List'), hint: t('Alle Gruppen und freien Produkte links zeigen', 'Show all groups and free products on the left'), run: () => { setLeftTab('groups'); setPanels((p) => ({ ...p, left: true })); } }] },
   ] };
@@ -491,7 +510,8 @@ export function App() {
     { id: 'start', label: t('Start', 'Home'), groups: [
       { label: t('Datei', 'File'), items: [c.new, c.open, c.save,
         { icon: 'backup', label: t('Jetzt sichern', 'Back up now'), off: stored !== 'yes' && t('Hier kann nichts gespeichert werden', 'Nothing can be stored here'), run: () => { backUp('manual').then(() => setToast({ text: t('Sicherung angelegt.', 'Backup made.'), bad: false })).catch(() => setToast({ text: t('Die Sicherung hat nicht geklappt. Der Speicher ist voll oder gesperrt.', 'The backup failed. The storage is full or blocked.'), bad: true })); } },
-        { icon: 'data', label: t('Sicherungen, Projekte', 'Backups, projects'), run: () => setSaving(true) }] }, { label: t('Bearbeiten', 'Edit'), items: [c.undo, c.redo, c.del] }, levels,
+        { icon: 'data', label: t('Sicherungen, Projekte', 'Backups, projects'), run: () => setSaving(true) }] }, { label: t('Bearbeiten', 'Edit'), items: [c.undo, c.redo, c.del] },
+      { label: t('Auswahl und Lage', 'Selection and position'), items: [selectAll, byWindow, deselect, { ...dragging, big: false }, quarter, byValue] }, levels,
       { label: t('Ansicht', 'View'), items: [c.schema, ...(house ? [c.floor] : []), c.fit, ...cameras] }, { label: t('Darstellung', 'Display'), items: shades },
     ] },
     { id: 'insert', label: t('Einfügen', 'Insert'), groups: [
@@ -535,7 +555,7 @@ export function App() {
         { ...flag('spaces', 'space', t('Freiräume', 'Clear spaces')), hint: t('Bedien-, Montage-, Einbring- und Produkträume nach VDI 3805 und eigene Freiräume', 'Service, assembly, delivery and product spaces of VDI 3805, and own clear spaces') },
         { icon: 'pright', label: t('Freiraum eingeben', 'Enter clear space'), off: !groupable.length && t('Zuerst ein Objekt wählen', 'Select an object first'), run: () => { setPanels((p) => ({ ...p, right: true })); setVis({ spaces: true }); setTimeout(() => { const f = document.querySelector('.fold[data-id=clear]'); f?.querySelector<HTMLElement>('h3 button[aria-expanded=false]')?.click(); f?.scrollIntoView({ block: 'center' }); }, 60); } }] },
       { label: t('Kollisionsprüfung', 'Clash test'), fields: <ClashFields />, items: [
-        test('hard', 'hard', t('Hart', 'Hard'), t('Körper, die sich überschneiden', 'Bodies that overlap')), test('soft', 'soft', t('Weich', 'Soft'), t('Körper, die näher als der Mindestabstand sind', 'Bodies closer than the minimum distance')), test('space', 'space', t('Freiraum', 'Space'), t('Körper im Freiraum eines anderen Objekts', 'Bodies in the clear space of another object')),
+        test('openings', 'door', t('Türen und Fenster', 'Doors and windows'), t('Die Öffnung und der Bereich davor bleiben frei. Tiefe unten im Register Kollisionen, gezeichnet mit „Freiräume“.', 'The opening and the area in front of it stay free. Depth in the tab Clashes below, drawn with “Clear spaces”.')), test('hard', 'hard', t('Hart', 'Hard'), t('Körper, die sich überschneiden', 'Bodies that overlap')), test('soft', 'soft', t('Weich', 'Soft'), t('Körper, die näher als der Mindestabstand sind', 'Bodies closer than the minimum distance')), test('space', 'space', t('Freiraum', 'Space'), t('Körper im Freiraum eines anderen Objekts', 'Bodies in the clear space of another object')),
         { icon: 'params', label: t('Parameter, Ergebnis', 'Parameters, results'), big: true, on: panels.bottom && bottomTab === 'clashes', run: () => { setBottomTab('clashes'); setPanels((p) => ({ ...p, bottom: true })); } }] },
     ] },
     { id: 'view', label: t('Ansicht', 'View'), groups: [
@@ -577,7 +597,10 @@ export function App() {
       ...(hasProduct ? [{ icon: 'clear', label: t('Produktzuordnung entfernen', 'Remove assigned product'), run: () => change(picked.reduce((d, id) => (d.overrides[id]?.product ? setOverride(d, id, { product: undefined }) : d), design)) }] : []),
       ...((twin ?? product)?.shape ? [{ icon: 'product', label: t('Produktansicht', 'Product view'), run: () => show((twin ?? product)!) }] : []),
       { icon: 'pright', label: t('Eigenschaften', 'Properties'), run: () => setPanels((p) => ({ ...p, right: true })) },
-      { ...c.del, on: undefined }, null] satisfies MenuItem[] : []),
+      { ...c.del, on: undefined }, null,
+      ...(movable.length ? [{ icon: 'move', label: t('Verschieben und drehen', 'Move and rotate'), items: [byValue, { icon: 'points', label: t('Punkt auf Punkt', 'Point to point'), run: () => setTool('points') }, quarter, tipping, back] }] : [])] satisfies MenuItem[] : []),
+    { icon: 'all', label: t('Auswählen', 'Select'), items: [selectAll, byWindow, wholeCircuit, deselect] },
+    null,
     { icon: 'fine', label: t('Detailstufe', 'Level of detail'), items: [c.symbol, c.coarse, c.fine] },
     { icon: 'iso', label: t('Ansicht', 'View'), items: [cameras[cameras.length - 1]!, ...cameras.filter((x) => x !== c.zoom).slice(0, -1), c.schema, c.floor] },
     { icon: 'edges', label: t('Darstellung', 'Visual style'), items: shades },
@@ -599,6 +622,7 @@ export function App() {
     if (!mod && (k === '+' || k === '-')) { e.preventDefault(); run(k === '+' ? c.zoomIn : c.zoomOut); return; }
     if (menu) setMenu(null);
     if (!mod && k === 'r' && placing?.mode === 'room') { setPlacing({ ...placing, turns: ((placing.turns + 1) % 4) as 0 | 1 | 2 | 3 }); return; }
+    if (mod && k === 'a') { e.preventDefault(); (document.activeElement as HTMLElement | null)?.blur(); selectAll.run(); return; }
     if (mod) { if (k === 'z' || k === 'y') { e.preventDefault(); run(k === 'y' || e.shiftKey ? c.redo : c.undo); } return; }
     if (e.key === 'Delete') run(c.del);
     // Arrow keys move the selection by the grid step, with Shift by 1 cm.
@@ -609,10 +633,10 @@ export function App() {
       e.preventDefault();
       const by: Box['min'] = [0, 0, 0];
       by[nudge[0]] = nudge[1] * (nudge[0] === side && (view === 'back' || view === 'right') ? -1 : 1) * (e.shiftKey ? 0.01 : snap.step);
-      change(moveBy(design, movable, by));
+      onBoth(movable, (d) => moveBy(d, movable, by));
       return;
     }
-    const hit = [c.fit, c.zoom, c.measure, c.insert, replace, ...cameras].find((x) => x.key?.toLowerCase() === k);
+    const hit = [c.fit, c.zoom, c.measure, c.insert, replace, quarter, tipping, ...cameras].find((x) => x.key?.toLowerCase() === k);
     // The key must not reach the search field of a window that opens.
     if (hit) { e.preventDefault(); run(hit); }
   };
@@ -624,7 +648,7 @@ export function App() {
   const closeCatalogue = useCallback(() => setCatalogue(false), []);
   const closeMenu = useCallback(() => setMenu(null), []);
   const closeProduct = useCallback(() => show(null), []);
-  const shortcuts = [c.open, c.save, c.undo, c.redo, c.del, c.insert, { ...replace, label: t('Produkt tauschen oder zuordnen', 'Replace or assign product') }, c.coarse, c.fine, c.fit, c.zoomIn, c.zoomOut, ...cameras, c.measure].filter((x) => x.key);
+  const shortcuts = [c.open, c.save, c.undo, c.redo, c.del, selectAll, quarter, tipping, c.insert, { ...replace, label: t('Produkt tauschen oder zuordnen', 'Replace or assign product') }, c.coarse, c.fine, c.fit, c.zoomIn, c.zoomOut, ...cameras, c.measure].filter((x) => x.key);
 
   return (
     <Ctx.Provider value={{ lang, t, project, sol, selected, select, picked, pick, movable, tool, setTool, form, setForm, snap, ghosts, setGhosts, change, setProject: setProjectState, armed, arm: (k) => { arm(k); if (k) setView('schematic'); }, products, choice, choices, pickChoice, menuAt, zoomStep, reading: reading || (unpacking ? '…' : ''), vis, setVis, show, placing, place, dim, setDim, addDims, look, storey, setStorey, goPlan, draw, setDraw, drawing: { ...drawing, fallback }, setDrawing, plan: planShow, setPlan: setPlanShow }}>
@@ -656,7 +680,7 @@ export function App() {
         {shown && <ProductView product={shown} onClose={closeProduct} />}
         {help && <div className="modal" onMouseDown={(e) => { if (e.target === e.currentTarget) setHelp(null); }}><div className="dialog small" role="dialog" aria-modal aria-label={help === 'keys' ? t('Tastenkürzel', 'Shortcuts') : t('Über', 'About')}>
           <header><h2>{help === 'keys' ? t('Tastenkürzel', 'Shortcuts') : APP_NAME}</h2><button autoFocus onClick={() => setHelp(null)}>{t('Schließen', 'Close')}</button></header>
-          <div className="scroll"><section>{help === 'keys' ? <dl>{shortcuts.map((x) => [<dt key={`${x.label}k`}>{x.key}</dt>, <dd key={x.label}>{x.label}</dd>])}<dt>{t('Strg+Klick', 'Ctrl+click')}</dt><dd>{t('Zur Auswahl dazunehmen oder herausnehmen', 'Add to or take out of the selection')}</dd><dt>{t('Pfeiltasten, Bild auf/ab', 'Arrow keys, Page up/down')}</dt><dd>{t('Freie Produkte um die Rasterweite verschieben, mit Umschalt um 1 cm', 'Move free products by the grid step, with Shift by 1 cm')}</dd><dt>{t('Strg+F1', 'Ctrl+F1')}</dt><dd>{t('Menüband ein- oder ausklappen', 'Show or hide the ribbon')}</dd></dl>
+          <div className="scroll"><section>{help === 'keys' ? <dl>{shortcuts.map((x) => [<dt key={`${x.label}k`}>{x.key}</dt>, <dd key={x.label}>{x.label}</dd>])}<dt>{t('Strg+Klick', 'Ctrl+click')}</dt><dd>{t('Zur Auswahl dazunehmen oder herausnehmen', 'Add to or take out of the selection')}</dd><dt>{t('Pfeiltasten, Bild auf/ab', 'Arrow keys, Page up/down')}</dt><dd>{t('Auswahl um die Rasterweite verschieben, mit Umschalt um 1 cm', 'Move the selection by the grid step, with Shift by 1 cm')}</dd><dt>{t('Ziehen in 3D', 'Drag in 3D')}</dt><dd>{t('Objekt verschieben, mit Umschalt nur hoch und runter', 'Move an object, with Shift only up and down')}</dd><dt>{t('Strg+F1', 'Ctrl+F1')}</dt><dd>{t('Menüband ein- oder ausklappen', 'Show or hide the ribbon')}</dd></dl>
             : <><p>{t(`Version ${VERSION}. Produktdaten kommen aus der Access-Datenbank des VDI DMS Kit. Ergebnisse sind nicht zertifiziert und vor der Ausführung fachlich zu prüfen.`, `Version ${VERSION}. Product data come from the Access database of the VDI DMS Kit. Results are not certified and need professional review before construction.`)}</p><Powered /></>}</section></div>
         </div></div>}
         {toast && <div className={`toast${toast.bad ? ' bad' : ''}`} role="status"><pre>{toast.text}</pre><button onClick={() => setToast(null)}>OK</button></div>}

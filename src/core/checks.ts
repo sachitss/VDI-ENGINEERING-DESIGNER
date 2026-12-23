@@ -95,7 +95,10 @@ export function evaluate(design: Design, net: Network, flows: FlowResult, sizes:
   }
   if (geo.top > room.height) add('error', 'geometry', 'tooHigh', 'hs', { need: f(geo.top, 2), have: room.height });
   if (geo.extent.x + 0.1 > room.length) add('error', 'geometry', 'tooLong', 'hs', { need: f(geo.extent.x + 0.1, 2), have: room.length });
-  if (geo.extent.y + (design.building ? 0.7 : 0.8) > room.width) add('warning', 'geometry', 'noAccess', 'hr', { need: f(geo.extent.y + 0.8, 2), have: room.width });
+  // With own positions only the headers need the space in front of them.
+  const front = design.places ? geo.spots.get('hr')!.box.max[1] : geo.extent.y;
+  if (front + (design.building ? 0.7 : 0.8) > room.width) add('warning', 'geometry', 'noAccess', 'hr', { need: f(front + 0.8, 2), have: room.width });
+  for (const [id, x] of geo.spots) if (x.own && (x.box.min.some((v) => v < -0.005) || x.box.max[0] > room.length + 0.005 || x.box.max[1] > room.width + 0.005 || x.box.max[2] > room.height + 0.005)) add('warning', 'geometry', 'partOutside', id);
   for (const b of geo.free) if (b.shape.type === 'box') {
     const { min, max } = b.shape;
     const e = 1e-4;
