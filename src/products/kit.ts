@@ -132,8 +132,9 @@ export function readKit(db: AccessDb, file: string): ProductDb {
     const all = recs.get(p.Produkt_ID as number) ?? [];
     const own = variants.get(p.Produkt_ID as number) ?? [];
     const texts = [str(p.Produktbezeichnung), str(p.Typ), str(p.Produktfamilie)] as const;
-    const kinds = kindsOf(part, ...texts);
     const base = `${str(p.Produktnummer)} ${texts[0]}`.trim();
+    // The kit cuts the manufacturer's text at the first comma, so the type name can sit in the product number.
+    const seriesKinds = kindsOf(part, base, texts[1], texts[2]);
 
     // The kit links parameters to variants for some parts only. Otherwise each record 700 is one variant.
     interface V { index: string; label: string; article: string; ean: string; geometry: string; records: Rec[] }
@@ -170,17 +171,18 @@ export function readKit(db: AccessDb, file: string): ProductDb {
       const fields = first?.fields.filter((f) => f.value) ?? [];
       for (const f of fields) for (const r of RULES) {
         if (props[r.prop] || !r.name.test(f.name) || !r.unit.test(f.unit)) continue;
-        const x = num(f.value);
+        const x = num(r.prop === 'dn' ? /^(?:G\s?[\d\s/]+\s*\()?DN\s?(\d+)\)?$/i.exec(f.value)?.[1] ?? f.value : f.value);
         if (x !== null && x >= r.min && x <= r.max) props[r.prop] = { value: x, field: f.code };
         else if (x !== 0) skipped.set(r.prop, (skipped.get(r.prop) ?? 0) + 1); // 0 means "not stated"
       }
       const pn = fields.find((f) => f.name === 'Nenndruck');
       if (pn && fields.find((f) => f.name === 'Nenndrucksystem')?.value.toUpperCase() === 'PN') { const x = num(pn.value); if (x) props.pn = { value: x, field: pn.code }; }
+      const described = fields.find((f) => /^(Produktbeschreibung|Produktname)$/.test(f.name))?.value;
+      const kinds = seriesKinds.length || !described ? seriesKinds : kindsOf(part, described, texts[1], texts[2]);
       const geometry = v.geometry || (v.records.find((r) => r.type === '720')?.no.get(3)?.value ?? '');
       const size = kinds[0] === 'generator' ? {} : sizes.get(`${p.Import_ID}|${geometry}`) ?? {};
       for (const k of ['length', 'width', 'reach'] as const) if (size[k]) props[k] = { value: size[k]!, field: `970/${geometry}` };
 
-      const described = fields.find((f) => /^(Produktbeschreibung|Produktname)$/.test(f.name))?.value;
       const name = described || v.label || `${base}${props.dn ? ` DN ${props.dn.value}` : ''}`;
       const source: ProductSnapshot['source'] = {
         database: file, productId: p.Produkt_ID as number, variant: v.index, file: str(imp?.Dateiname) || str(p.Quelle_Datei),

@@ -59,6 +59,14 @@ describe('VDI DMS Kit database', () => {
   it('splits unlinked records into variants and finds their article number', () => {
     expect(db.products.filter((p) => p.part === 17).map((p) => [p.source.variant, p.articleNo, p.props.dn?.value, p.props.kvs?.value])).toEqual([['1', '', 15, 3.8], ['2', 'S1-20', 20, undefined]]);
   });
+  it('reads the type from the number field, the variant text and sizes such as G1 (DN25)', () => {
+    expect(kindsOf(2, 'Muster (Strangregulierventil) PN16, DN15', '', '')).toEqual(['balancing']);
+    expect(kindsOf(2, 'X61.15 Kugelhahn 3-W DN15', '', '')).toEqual([]);
+    expect(kindsOf(2, 'X61 Kugelhahn DN15', '', '')).toEqual(['shutoff']);
+    const t = tables();
+    for (const r of t.T_VDI_Daten!) if (r.Parameter_Name === 'Nennweite DN' && r.Parameter_Wert === '20') r.Parameter_Wert = 'G1 (DN25)';
+    expect(readKit(fake(t), 'x').products.some((p) => p.props.dn?.value === 25)).toBe(true);
+  });
   it('reports unreadable values and never replaces them', () => expect(db.skipped).toEqual([{ reason: 'kvs', n: 1 }]));
   it('explains why a database cannot be used', () => {
     const code = (d: AccessDb) => { try { readKit(d, 'x'); } catch (e) { return (e as KitError).code; } return ''; };
