@@ -5,6 +5,7 @@ import { fmt, nameOf } from '../i18n';
 import { SystemLegend } from './Library';
 import { deviceTitle, planOf, shapeSvg, type P2, type Shape2 } from '../io/plan';
 import { useApp } from './context';
+import { useZoomSteps } from './zoom';
 import { ITEM_NAME } from './House';
 
 type Rect = { x: number; y: number; l: number; w: number };
@@ -12,7 +13,7 @@ const CATCH = 12;
 
 /** Interactive floor plan: rooms are drawn, everything else is placed, picked and moved on it. */
 export function FloorPlan({ fit }: { fit: number }) {
-  const { sol, lang, t, change, selected, select, storey, draw, setDraw, drawing, plan: show, setPlan, vis } = useApp();
+  const { sol, lang, t, change, selected, select, storey, draw, setDraw, drawing, plan: show, setPlan, vis, menuAt, zoomStep } = useApp();
   const { design } = sol;
   const b = design.building!;
   const at = Math.min(storey, b.storeys.length - 1);
@@ -32,13 +33,17 @@ export function FloorPlan({ fit }: { fit: number }) {
 
   const toPlan = (e: { clientX: number; clientY: number }): P2 => { const m = svg.current!.getScreenCTM()!.inverse(); return [e.clientX * m.a + m.e, e.clientY * m.d + m.f]; };
   const unit = () => 1 / (svg.current?.getScreenCTM()?.a ?? 50);
+  const zoom = (x: number, y: number, by: number) => {
+    const [px, py] = toPlan({ clientX: x, clientY: y });
+    const k = Math.min(2.5 * whole.w / v.w, Math.max(0.08 * whole.w / v.w, by));
+    setView({ x: px - (px - v.x) * k, y: py - (py - v.y) * k, w: v.w * k, h: v.h * k });
+  };
+  useZoomSteps(zoomStep, svg, zoom);
   useEffect(() => {
     const el = svg.current!;
     const wheel = (e: WheelEvent) => {
       e.preventDefault();
-      const [px, py] = toPlan(e);
-      const k = Math.min(2.5 * whole.w / v.w, Math.max(0.08 * whole.w / v.w, Math.exp(e.deltaY * 0.0012)));
-      setView({ x: px - (px - v.x) * k, y: py - (py - v.y) * k, w: v.w * k, h: v.h * k });
+      zoom(e.clientX, e.clientY, Math.exp(e.deltaY * 0.0012));
     };
     el.addEventListener('wheel', wheel, { passive: false });
     return () => el.removeEventListener('wheel', wheel);
@@ -168,7 +173,7 @@ export function FloorPlan({ fit }: { fit: number }) {
   return (
     <div className="canvas-wrap">
       <svg ref={svg} className={`schematic floorplan${draw ? ' placing' : ''}`} viewBox={`${v.x} ${v.y} ${v.w} ${v.h}`} role="img" aria-label={`${t('Grundriss', 'Floor plan')} ${st.name}`}
-        onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerLeave={() => setMouse(null)} onContextMenu={(e) => { if (draw) { e.preventDefault(); setDraw(null); } }}>
+        onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerLeave={() => setMouse(null)} onContextMenu={(e) => { e.preventDefault(); if (draw) setDraw(null); else menuAt(e.clientX, e.clientY, (e.target as Element).closest<SVGElement>('[data-id]')?.dataset.id ?? null); }}>
         <rect x={-b.outerWall} y={-b.outerWall} width={b.length + 2 * b.outerWall} height={b.width + 2 * b.outerWall} className={st.rooms.length ? 'site' : 'site empty-site'} />
         {(draw === 'room' || !st.rooms.length) && <g className="metres">{Array.from({ length: Math.floor(b.length) + 1 }, (_, i) => <line key={`x${i}`} x1={i} x2={i} y1={0} y2={b.width} />)}{Array.from({ length: Math.floor(b.width) + 1 }, (_, i) => <line key={`y${i}`} y1={i} y2={i} x1={0} x2={b.length} />)}</g>}
         {plan.shapes.map((x, i) => (

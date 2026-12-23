@@ -1,5 +1,5 @@
-import { readFile, type Reply } from './read';
+import { readFile, type Order, type Reply } from './read';
 
 const post = (r: Reply | 'ready') => (self as unknown as { postMessage(r: Reply | 'ready'): void }).postMessage(r);
-self.onmessage = async (e: MessageEvent<File>) => post(await readFile(e.data));
+self.onmessage = async (e: MessageEvent<Order>) => post(await readFile(e.data));
 post('ready');

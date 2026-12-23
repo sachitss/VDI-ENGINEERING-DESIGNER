@@ -36,10 +36,12 @@ export function affectedComponents(project: Project, db: ProductDb | null): Affe
     const same = range.filter((x) => x.key === p.key);
     if (!same.length) {
       const dataDate = range.map((x) => x.source.dataDate).sort().at(-1)!;
-      if (dataDate > p.source.dataDate || db.file === p.source.database) out.push({ comp, product: p, state: 'missing', changes: [], dataDate });
+      if (dataDate > p.source.dataDate || db.sources.some((s) => s.file === p.source.database)) out.push({ comp, product: p, state: 'missing', changes: [], dataDate });
       continue;
     }
-    const q = newest(narrow(same, p));
+    // A joined catalogue can hold the product in other languages or editions; its own database comes first.
+    const own = same.filter((x) => x.source.database === p.source.database);
+    const q = newest(narrow(own.length ? own : same, p));
     if (q.source.dataDate < p.source.dataDate) continue; // an older database is not an update
     const changes = compare(p, q);
     if (changes.length) out.push({ comp, product: p, state: 'changed', changes, replacement: q, dataDate: q.source.dataDate });

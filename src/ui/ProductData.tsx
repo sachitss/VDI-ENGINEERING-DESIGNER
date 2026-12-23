@@ -51,7 +51,7 @@ export function ProductData({ product: saved }: { product: ProductSnapshot }) {
   // Projects saved before version 0.3.2 hold no data; they are looked up while the same database is open.
   const p = useMemo(() => {
     if (saved.data || !products) return saved;
-    const live = products.products.find((x) => x.source.productId === saved.source.productId && x.source.variant === saved.source.variant && x.source.file === saved.source.file && x.key === saved.key);
+    const live = products.products.find((x) => x.series === saved.series && x.source.variant === saved.source.variant && x.source.file === saved.source.file && x.key === saved.key);
     return live ? { ...saved, ...(({ data, design, ean }) => ({ data, design, ean }))(snapshotOf(live, products)) } : saved;
   }, [saved, products]);
   if (!p.data) return <section><p className="muted">{t('Für weitere technische Daten die Produktdatenbank öffnen.', 'Open the product database to see more technical data.')}</p></section>;

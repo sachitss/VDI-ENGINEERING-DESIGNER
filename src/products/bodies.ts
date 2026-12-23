@@ -1,3 +1,4 @@
+import { inflateSync } from 'fflate';
 import type { ProductShape, ShapeLevel, ShapePort, Solid, SolidType, RoomKind } from '../core/model';
 
 /**
@@ -42,6 +43,8 @@ export interface GeometryStore {
   ids: Map<string, number>;
   importOf: Map<number, number>;
   rows: Map<number, Float64Array>;
+  /** Rows of a main catalogue: block, first number and count of a geometry, and the blocks (deflate). */
+  packed?: { at: Map<number, [number, number, number]>; blocks: Uint8Array[] };
   /** Fields 25 ff. of a block: other blocks it repeats or is trimmed by. Key `${geometry}|${row}`. */
   links: Map<string, number[]>;
   /** Blocks of a type unknown here; key `${geometry}|${level}`. */
@@ -49,6 +52,21 @@ export interface GeometryStore {
   envelopes: Map<number, Float64Array>;
   colours: Map<number, Record<number, number>>;
   rooms: Map<number, NonNullable<ProductShape['rooms']>>;
+}
+
+const open = new WeakMap<GeometryStore, Map<number, Float64Array>>();
+/** Rows of a geometry. The blocks used last stay unpacked, because neighbours usually follow. */
+function rowsOf(s: GeometryStore, g: number): Float64Array | undefined {
+  const at = s.packed?.at.get(g);
+  if (!at) return s.rows.get(g);
+  let m = open.get(s);
+  if (!m) open.set(s, m = new Map());
+  let b = m.get(at[0]);
+  if (!b) {
+    if (m.size > 3) m.delete(m.keys().next().value!);
+    m.set(at[0], b = new Float64Array(inflateSync(s.packed!.blocks[at[0]]!).slice().buffer));
+  }
+  return b.subarray(at[1], at[1] + at[2]);
 }
 
 const ROOM: Record<string, RoomKind> = { '970.11': 'product', '970.12': 'service', '970.13': 'delivery', '970.14': 'assembly' };
@@ -145,7 +163,7 @@ interface Block { type: string; index: number; aux: boolean; formula: boolean; f
 const count = (o: Record<string, number>, k: string, n = 1) => { o[k] = (o[k] ?? 0) + n; };
 
 function blocks(s: GeometryStore, g: number, level: number): Block[] {
-  const r = s.rows.get(g);
+  const r = rowsOf(s, g);
   if (!r) return [];
   const out: Block[] = [];
   for (let i = 0; i < r.length; i += STRIDE) {
@@ -300,7 +318,7 @@ export function levelsOf(s: GeometryStore, key: string): { coarse: boolean; fine
   const g = s.ids.get(key);
   const out = { coarse: false, fine: false };
   if (g === undefined) return out;
-  const r = s.rows.get(g) ?? new Float64Array();
+  const r = rowsOf(s, g) ?? new Float64Array();
   for (let i = 0; i < r.length; i += STRIDE) if (r[i + 1]! >= 4) { if (r[i] === 2) out.coarse = true; else if (r[i] === 3) out.fine = true; }
   if (s.unknown.has(`${g}|2`)) out.coarse = true;
   if (s.unknown.has(`${g}|3`)) out.fine = true;
@@ -351,7 +369,7 @@ export function shapeOf(s: GeometryStore, key: string): ProductShape | undefined
   const g = s.ids.get(key);
   if (g === undefined) return undefined;
   const ports: ShapePort[] = [];
-  const r = s.rows.get(g);
+  const r = rowsOf(s, g);
   if (r) for (let i = 0; i < r.length; i += STRIDE) {
     if (r[i] !== 1 || r[i + 1] !== 0) continue;
     const o = [r[i + HEAD]!, r[i + HEAD + 1]!, r[i + HEAD + 2]!].map(round) as P3;

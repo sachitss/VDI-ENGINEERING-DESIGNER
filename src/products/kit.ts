@@ -1,5 +1,6 @@
 import type { ProductSnapshot, PropKey, ProductProp } from '../core/model';
 import { kindsOf, num, RULES } from './map';
+import { textsOf } from './catalogue';
 import { boxOf, ENVELOPE_COLUMNS, levelsOf, MATERIAL_COLUMNS, OBJECT_COLUMNS, shapeOf, StoreBuilder } from './bodies';
 import { choicesOf, FieldList, packData, pointersFor, tgaChoices } from './data';
 import { KitError, type PackedGroup, type DbProduct, type KitField, type ProductDb } from './types';
@@ -260,14 +261,14 @@ export function readKit(db: AccessDb, file: string): ProductDb {
       };
       const manufacturer = makers.get(p.Hersteller_ID) ?? '';
       out.push({
-        key: v.article || `${str(p.Produktnummer)}#${v.index}${v.order ? `/${v.order}` : ''}`, manufacturer, part, series: base, name, articleNo: v.article, props, source, kinds, fields, lengths: [...new Set(lengths)], packed: packedOf(v.records), choices: JSON.stringify(choicesOf(all, v.records, v.tga)), ...(v.ean && { ean: v.ean }), geometry: key, levels: levelsOf(store, key),
+        key: v.article || `${str(p.Produktnummer)}#${v.index}${v.order ? `/${v.order}` : ''}`, manufacturer, part, series: base, name, articleNo: v.article, props, source, kinds, src: 0, ...(part === 6 && { type: fields.find((f) => f.name === 'Typ')?.value ?? '' }), lengths: [...new Set(lengths)], packed: packedOf(v.records), choices: JSON.stringify(choicesOf(all, v.records, v.tga)), ...(v.ean && { ean: v.ean }), geometry: key, levels: levelsOf(store, key),
         haystack: [manufacturer, base, name, v.article, v.ean, texts[1], texts[2], str(p.Serie), part === 6 ? fields.find((f) => f.name === 'Typ')?.value ?? '' : ''].join(' ').toLowerCase(),
       });
     }
   }
   if (!out.length) throw new KitError('empty');
   return {
-    file, products: out, geometry: store, dataFields: dataFields.list, titles,
+    file, products: out, sources: [{ file, count: out.length, geometry: store, dataFields: dataFields.list, titles }],
     imports: [...imports.values()].map((i) => ({ file: str(i.Dateiname), part: str(i.VDI_Blatt), edition: str(i.VDI_Version), dataDate: day(i.Revisionsdatum) || day(i.Importdatum), status: str(i.Importstatus), qa: str(i.QA_Status) })),
     skipped: [...skipped].map(([reason, n]) => ({ reason: reason as ProductDb['skipped'][number]['reason'], n })),
   };
@@ -275,16 +276,18 @@ export function readKit(db: AccessDb, file: string): ProductDb {
 
 /** The part of a database product that is copied into the project, with its drawable geometry and the length chosen from `lengths`. */
 export function snapshotOf(p: DbProduct, db: ProductDb, length?: number): ProductSnapshot {
-  const { kinds: _k, lengths: _n, haystack: _h, fields: _f, geometry, levels: _l, packed, choices, ...s } = p;
+  const { kinds: _k, lengths: _n, haystack: _h, type: _t, src, at: _a, geometry, levels: _l, packed: _p, choices: _c, ...s } = p;
+  const from = db.sources[src]!;
+  const [packed, choices] = textsOf(from, p);
   const g: PackedGroup[] = JSON.parse(packed);
   const d: [string, string][] = JSON.parse(choices);
-  const title = (record: string) => { const x = db.titles[`${p.part}/${record}`] ?? db.titles[`*/${record}`]; return x ? { title: x } : {}; };
-  const shape = geometry ? shapeOf(db.geometry, geometry) : undefined;
+  const title = (record: string) => { const x = from.titles[`${p.part}/${record}`] ?? from.titles[`*/${record}`]; return x ? { title: x } : {}; };
+  const shape = geometry ? shapeOf(from.geometry, geometry) : undefined;
   const copy = structuredClone(s);
   if (length && p.lengths.includes(length)) copy.props.length = { value: length, field: '710.01-F03' };
   return {
     ...copy, ...(shape && { shape }),
     design: d.map(([record, text]) => ({ record, ...title(record), text })),
-    data: g.map(([record, f, rows, more]) => ({ record, ...title(record), fields: f.map((i) => db.dataFields[i]!), rows, ...(more && { more }) })),
+    data: g.map(([record, f, rows, more]) => ({ record, ...title(record), fields: f.map((i) => from.dataFields[i]!), rows, ...(more && { more }) })),
   };
 }

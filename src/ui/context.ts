@@ -64,7 +64,15 @@ export interface PlanShow { loops: boolean; pipes: boolean; devices: boolean; di
 export type Form = 'move' | 'array' | 'mirror' | 'distance' | null;
 export interface Snap { objects: boolean; walls: boolean; grid: boolean; /** m */ step: number }
 
+/** One step of zooming, k > 1 shows more. `at` is the place on the screen that stays where it is, otherwise the middle. */
+export interface ZoomStep { n: number; k: number; at?: { x: number; y: number } }
+
 export interface AppState {
+  /** Opens the menu of the right mouse button at a place on the screen, for the object that lies there. */
+  menuAt: (x: number, y: number, id: string | null) => void;
+  zoomStep: ZoomStep;
+  /** Not empty while databases are read. */
+  reading: string;
   lang: Lang;
   t: (de: string, en: string) => string;
   project: Project;

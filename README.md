@@ -38,6 +38,8 @@ Products come from the **VDI DMS Kit** (MS Access). The kit imports, stores and 
 16. **Building** (ribbon): *New house* starts with four storeys. Drag rooms on the floor plan, place doors, windows, radiators, floor heating zones, manifold, tank, riser shaft, outdoor unit and appliances. Pipes find their way by themselves: below the ceiling in the plant storey, in the floor build-up on the others, risers in the shaft. *Add what is missing* adds the usual valves, safety parts, actuators, sensors and controllers and lists them; it never changes what exists.
 17. **Summary**: project overview, points to remember, potential error sources and next steps, all taken from the current design; also part of the report.
 18. **CAD**: floor plans as DXF and SVG, the model as 3D DXF, STL, OBJ and IFC4 with storeys, rooms, walls and field devices. DWG is not written; CAD programs open the DXF and save it as DWG.
+19. **Right mouse button** in the schematic, the floor plan and 3D: assign or replace the product (key T), change the type of a component, level of detail, view direction, visual style, zoom. In 3D a drag with the right button still moves the picture. A type can only be changed while no product is assigned.
+20. **Main database** (ribbon Insert or VDI 3805): joins several kit databases into one product selection. Access stops at 2 GB per file, so the kit spreads large catalogues over several databases; here they are searched together. Add `.accdb` files or a `.vedcat` file; it stays in the browser for the next start and can be saved as a `.vedcat` file. A catalogue held by several databases counts once.
 
 Radiators (part 6) are mostly described by formulas; they are inserted as a box from the stated height, depth and the length you choose.
 

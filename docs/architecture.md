@@ -41,6 +41,8 @@ Rules:
 - **Kit status counts.** Blocked or outdated products and products with QA "RED" raise a finding.
 - **Copies in projects.** An assigned product is copied into the project. A changed database is only reported; you accept each change.
 
+**Main database** (`src/products/catalogue.ts`): a compressed read-only copy of what the designer needs from several kit databases. Every database stays a part of its own with its own field names and geometry; shapes and technical data are unpacked only for the product that is looked at. It is a copy for reading: import and maintenance stay in the kit, and a changed kit database is added again and replaces its part.
+
 Limits: the whole file is loaded into memory, so large databases need a 64-bit browser with enough memory. Password-protected databases are refused. Saved Access queries are not used.
 
 ## Connection logic

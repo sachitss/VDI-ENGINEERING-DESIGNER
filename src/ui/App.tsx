@@ -3,10 +3,11 @@ import { ChoiceFields } from './ChoiceFields';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { APP_NAME, VERSION } from '../brand';
 import { solve } from '../core/engine';
-import { align, boxes, commonParent, distribute, freeName, dissolve, makeGroup, moveBy, removeAll, turn, unitsOf, withBundles, withoutLost, type Axis, type Box, type Side } from '../core/arrange';
-import { removeItem } from '../core/edit';
+import { align, boxes, clickSelects, commonParent, distribute, freeName, dissolve, makeGroup, moveBy, removeAll, turn, unitsOf, withBundles, withoutLost, type Axis, type Box, type Side } from '../core/arrange';
+import { changeKind, INSERTABLE, kindLocked, removeItem, setOverride } from '../core/edit';
+import { objectOf } from '../core/objects';
 import { addDimension, removeDimensions } from '../core/measure';
-import { clashRules } from '../core/model';
+import { clashRules, fullName } from '../core/model';
 import type { Design, Kind, ProductSnapshot, Project } from '../core/model';
 import { layoutSchematic } from '../core/schematic';
 import { newProject } from '../core/template';
@@ -24,10 +25,14 @@ import { backups, folders } from '../store/backup';
 import { BackupDialog, INTERVALS } from './BackupDialog';
 import { GROUPS, PARTS } from '../products/registry';
 import { openKit } from '../products/open';
+import { FILE_END, join as joinDbs, pieces, withDbs } from '../products/catalogue';
+import { mainStore } from '../store/catalogue';
+import { CatalogueDialog } from './CatalogueDialog';
+import { ContextMenu, type MenuItem } from './ContextMenu';
 import { KitError, type KitErrorCode, type ProductDb } from '../products/types';
 import { BottomPanel, type BottomTab } from './BottomPanel';
 import { ClashFields, DimFields, GridFields } from './Measure';
-import { Ctx, DIM, VIS, type DimOptions, type Camera, type Placing, type Vis, type Form, type DrawTool, type Drawing, type PlanShow, type Snap, type Tool } from './context';
+import { Ctx, DIM, VIS, type DimOptions, type Camera, type Placing, type Vis, type Form, type DrawTool, type Drawing, type PlanShow, type Snap, type Tool, type ZoomStep } from './context';
 import { FloorPlan } from './FloorPlan';
 import { freeRoom, HeaterFields, ITEM_NAME, RoomFields, USE } from './House';
 import { InsertDialog } from './InsertDialog';
@@ -59,9 +64,22 @@ export function App() {
   /** Part shown in the insert dialog; `wanted` waits for a database. */
   const [insert, setInsert] = useState<number | null>(null);
   const wanted = useRef<number | null>(null);
+  /** Objects that the insert dialog gives another product. */
+  const [targets, setTargets] = useState<string[]>([]);
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const [zoomStep, setZoomStep] = useState<ZoomStep>({ n: 0, k: 1 });
   const [theme, setTheme] = useState<Theme>(() => { try { return THEMES.find((x) => x === localStorage.getItem('ved-theme')) ?? 'system'; } catch { return 'system'; } });
   const [view, setView] = useState<View>('schematic');
-  const [products, setProducts] = useState<ProductDb | null>(null);
+  /** Kit databases of the main database, and one that was opened on its own and is used instead. */
+  const [dbs, setDbsState] = useState<ProductDb[]>([]);
+  const dbsNow = useRef(dbs);
+  const [single, setSingle] = useState<ProductDb | null>(null);
+  const main = useMemo(() => (dbs.length ? joinDbs(dbs, lang === 'de' ? 'Hauptdatenbank' : 'Main database') : null), [dbs, lang]);
+  const products = single ?? main;
+  const [catalogue, setCatalogue] = useState(false);
+  const [reading, setReading] = useState('');
+  const readingNow = useRef(false);
+  const [kept, setKept] = useState(true);
   const [choice, setChoice] = useState<Choice>(ALL);
   const choices = useMemo(() => optionsFor(products?.products ?? [], choice), [products, choice]);
   const pickChoice = useCallback((c: Partial<Choice>) => setChoice((old) => choose(products?.products ?? [], old, c)), [products]);
@@ -188,30 +206,86 @@ export function App() {
   }, [project]);
   const load = (p: Project) => { setProjectState(p); setUndo([]); setRedo([]); select(null); };
 
-  const openDatabase = async (f: File) => {
-    const why: Record<KitErrorCode, [string, string]> = {
-      notAccess: ['Diese Datei ist keine lesbare Access-Datenbank.', 'This file is not a readable Access database.'],
-      password: ['Die Datenbank ist mit einem Kennwort geschützt.', 'The database is protected by a password.'],
-      frontend: ['Das ist das Frontend des VDI DMS Kit. Bitte VDI_Backend.accdb oder eine Projektdatenbank öffnen.', 'This is the VDI DMS Kit front end. Open VDI_Backend.accdb or a project database instead.'],
-      notKit: ['Diese Access-Datenbank enthält nicht die Tabellen des VDI DMS Kit.', 'This Access database does not contain the VDI DMS Kit tables.'],
-      empty: ['Die Datenbank enthält keine Produktvarianten.', 'The database contains no product variants.'],
-      failed: ['Die Datenbank konnte nicht gelesen werden.', 'The database could not be read.'],
-      memory: ['Die Datenbank ist zu groß für diesen Browser. Im Kit eine kleinere Projektdatenbank anlegen.', 'The database is too large for this browser. Create a smaller project database in the kit.'],
-    };
-    setToast({ text: t(`${f.name} wird gelesen …`, `Reading ${f.name} …`), bad: false });
-    try {
-      const d = await openKit(f);
-      setProducts(d);
-      setChoice(ALL);
-      const part = wanted.current;
-      if (part !== null && d.products.some((x) => part < 0 || x.part === part)) setInsert(part < 0 ? d.products[0]!.part : part);
-      setToast({ text: `${d.file}: ${d.products.length.toLocaleString(lang)} ${t('Produktvarianten', 'product variants')}`, bad: false });
-    } catch (e) { setToast({ text: t(...why[e instanceof KitError ? e.code : 'notAccess']), bad: true }); }
-    wanted.current = null;
+  const why: Record<KitErrorCode, [string, string]> = {
+    notAccess: ['Diese Datei ist keine lesbare Access-Datenbank.', 'This file is not a readable Access database.'],
+    password: ['Die Datenbank ist mit einem Kennwort geschützt.', 'The database is protected by a password.'],
+    frontend: ['Das ist das Frontend des VDI DMS Kit. Bitte VDI_Backend.accdb oder eine Projektdatenbank öffnen.', 'This is the VDI DMS Kit front end. Open VDI_Backend.accdb or a project database instead.'],
+    notKit: ['Diese Access-Datenbank enthält nicht die Tabellen des VDI DMS Kit.', 'This Access database does not contain the VDI DMS Kit tables.'],
+    empty: ['Die Datenbank enthält keine Produktvarianten.', 'The database contains no product variants.'],
+    failed: ['Die Datenbank konnte nicht gelesen werden.', 'The database could not be read.'],
+    damaged: ['Diese Hauptdatenbank-Datei ist unvollständig oder beschädigt.', 'This main database file is incomplete or damaged.'],
+    memory: ['Die Datenbank ist zu groß für diesen Browser. Im Kit eine kleinere Projektdatenbank anlegen.', 'The database is too large for this browser. Create a smaller project database in the kit.'],
   };
+  /** Changes the main database and keeps it in this browser. */
+  const setDbs = async (next: ProductDb[]) => {
+    dbsNow.current = next;
+    setDbsState(next);
+    try { await (next.length ? mainStore.write(new Blob(pieces(next.map((d) => d.sources[0]!.part!)))) : mainStore.clear()); setKept(true); } catch { setKept(false); }
+  };
+  /** Continues what waited for a database: opens the product browser. */
+  const goOn = (d: ProductDb) => {
+    const part = wanted.current;
+    wanted.current = null;
+    if (part !== null) setInsert(part >= 0 && d.products.some((x) => x.part === part) ? part : d.products[0]!.part);
+  };
+  /**
+   * One Access database is used on its own. Several of them, or a main database file, become the main
+   * database, which stays for the next start. `toMain` also adds a single one to it.
+   */
+  const openDatabases = async (files: File[], toMain = false) => {
+    if (readingNow.current || !files.length) return;
+    readingNow.current = true;
+    const joined = toMain || files.length > 1 || files[0]!.name.toLowerCase().endsWith(FILE_END);
+    const got: ProductDb[] = [];
+    const failed: string[] = [];
+    for (const [i, f] of files.entries()) {
+      const text = `${files.length > 1 ? `${i + 1}/${files.length}: ` : ''}${t(`${f.name} wird gelesen …`, `Reading ${f.name} …`)}`;
+      setReading(text);
+      setToast({ text, bad: false });
+      try { got.push(...await openKit({ file: f, name: f.name, join: joined })); } catch (e) { failed.push(`${f.name}: ${t(...why[e instanceof KitError ? e.code : 'notAccess'])}`); }
+    }
+    let text = '';
+    if (got.length) {
+      setChoice(ALL);
+      if (joined) {
+        const next = withDbs(dbsNow.current, got);
+        setSingle(null);
+        await setDbs(next);
+        const d = joinDbs(next, '');
+        goOn(d);
+        text = t(`Hauptdatenbank: ${d.products.length.toLocaleString(lang)} Produktvarianten aus ${next.length} Kit-Datenbanken`, `Main database: ${d.products.length.toLocaleString(lang)} product variants from ${next.length} kit databases`);
+      } else {
+        const d = got[0]!;
+        setSingle(d);
+        goOn(d);
+        text = `${d.file}: ${d.products.length.toLocaleString(lang)} ${t('Produktvarianten', 'product variants')}`;
+      }
+    }
+    setToast({ text: [text, ...failed].filter(Boolean).join('\n'), bad: failed.length > 0 });
+    wanted.current = null;
+    readingNow.current = false;
+    setReading('');
+  };
+  // The main database of the last time comes back by itself, without holding up the start.
+  useEffect(() => {
+    let stop = false;
+    void (async () => {
+      try {
+        const file = await mainStore.read();
+        if (!file || stop || readingNow.current) return;
+        readingNow.current = true;
+        setReading('…');
+        const list = await openKit({ file, name: '', join: true });
+        if (!stop) { dbsNow.current = list; setDbsState(list); goOn(joinDbs(list, '')); }
+      } catch (e) { if (e instanceof KitError) setToast({ text: t(...why[e.code]), bad: true }); }
+      readingNow.current = false;
+      setReading('');
+    })();
+    return () => { stop = true; };
+  }, []);
 
   const download = (name: string, content: string | ArrayBuffer, type: string) => save(`${project.name.replace(/[^\p{L}\p{N}_-]+/gu, '_')}${name}`, content, type);
-  const save = (name: string, content: string | ArrayBuffer, type = 'application/json') => {
+  const save = (name: string, content: string | ArrayBuffer | Blob, type = 'application/json') => {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([content], { type }));
     a.download = name;
@@ -267,10 +341,17 @@ export function App() {
     // A place on the wall needs a view of the wall, all others are easiest to pick from above.
     if (p?.mode === 'room') setView((v) => (v === 'persp' || v === 'iso' ? v : p.mount === 'wall' ? 'persp' : 'plan'));
   };
+  const inDb = useMemo(() => { const m = new Map<number, number>(); for (const x of products?.products ?? []) m.set(x.part, (m.get(x.part) ?? 0) + 1); return m; }, [products]);
   /** Opens the product browser for a part; asks for the database first if none is open. -1 = any part. */
-  const browse = (part: number) => { if (products) setInsert(part < 0 ? insert ?? products.products[0]!.part : part); else { wanted.current = part; file.current!.click(); } };
+  const browse = (part: number, ids: string[] = []) => {
+    setTargets(ids);
+    if (products) { setInsert(part < 0 || (ids.length && !inDb.has(part)) ? insert ?? products.products[0]!.part : part); return; }
+    wanted.current = part;
+    if (readingNow.current) setToast({ text: t('Die Hauptdatenbank wird noch gelesen. Die Produktauswahl öffnet sich danach.', 'The main database is still being read. The product selection opens afterwards.'), bad: false }); else file.current!.click();
+  };
   /** Opens the product browser with the manufacturer, catalogue and part chosen in the ribbon. */
   const browseChoice = () => browse(choice.part || (choices.parts[0]?.[0] ?? -1));
+  const zoomBy = (k: number, at?: { x: number; y: number }) => setZoomStep((z) => ({ n: z.n + 1, k, at }));
   const c = {
     new: { icon: 'new', label: t('Neu', 'New'), big: true, run: () => load(newProject(t('Neues Projekt', 'New project'), lang)) },
     open: { icon: 'open', label: t('Öffnen', 'Open'), key: t('Strg+O', 'Ctrl+O'), big: true, run: () => projectFile.current!.click() },
@@ -285,14 +366,16 @@ export function App() {
     symbol: { icon: 'symbol', label: t('Symbol', 'Symbol'), big: true, on: vis.detail === 'envelope', run: () => detail('envelope') },
     coarse: { icon: 'coarse', label: t('Grob [970.02]', 'Coarse [970.02]'), key: 'G', big: true, on: vis.detail === 'coarse', run: () => detail('coarse') },
     fine: { icon: 'fine', label: t('Fein [970.03]', 'Fine [970.03]'), key: 'D', big: true, on: vis.detail === 'fine', run: () => detail('fine') },
-    data: { icon: 'data', label: t('Produktdatenbank öffnen', 'Open product database'), big: true, run: () => file.current!.click() },
+    data: { icon: 'data', label: t('Produktdatenbank öffnen', 'Open product database'), big: true, hint: t('Eine Access-Datenbank des Kits für sich, mehrere auf einmal oder eine Hauptdatenbank-Datei (.vedcat)', 'One Access database of the kit on its own, several at once, or a main database file (.vedcat)'), run: () => { wanted.current = null; setTargets([]); file.current!.click(); } },
+    main: { icon: 'maindb', label: t('Hauptdatenbank', 'Main database'), big: true, on: !!products && products === main, hint: main ? `${main.products.length.toLocaleString(lang)} ${t('Varianten aus', 'variants from')} ${dbs.length} ${t('Kit-Datenbanken', 'kit databases')}` : t('Mehrere Kit-Datenbanken zu einer verbinden', 'Join several kit databases into one'), run: () => setCatalogue(true) },
+    zoomIn: { icon: 'zoomin', label: t('Vergrößern', 'Zoom in'), key: '+', run: () => zoomBy(1 / 1.4) },
+    zoomOut: { icon: 'zoomout', label: t('Verkleinern', 'Zoom out'), key: '−', run: () => zoomBy(1.4) },
     measure: { icon: 'measure', label: t('Punkt–Punkt', 'Point to point'), key: 'M', big: true, on: vis.measure, run: () => { setToolState(null); setVis({ measure: !vis.measure }); to3d(); } },
     insert: { icon: 'insert', label: t('Produkt einfügen', 'Insert product'), key: 'I', big: true, run: () => browse(-1) },
     language: { icon: 'lang', label: lang === 'de' ? 'English' : 'Deutsch', big: true, run: () => setLang(lang === 'de' ? 'en' : 'de') },
   } satisfies Record<string, Command>;
   const cameras = [cam('front', 'front', t('Vorne', 'Front'), '1'), cam('back', 'back', t('Hinten', 'Back'), '2'), cam('left', 'left', t('Links', 'Left'), '3'), cam('right', 'right', t('Rechts', 'Right'), '4'), cam('plan', 'top', t('Oben', 'Top'), '5'), cam('bottom', 'bottom', t('Unten', 'Bottom'), '6'), cam('iso', 'iso', t('Isometrie', 'Isometric'), '7'), cam('section', 'section', t('Schnitt', 'Section')), c.zoom, cam('persp', 'persp', t('Perspektive', 'Perspective'), 'P', true)];
   const shades = [...styles(t).map(([k, label]) => shade(k, k, label)), flag('transparent', 'glass', t('Transparenz', 'Transparency'))];
-  const inDb = useMemo(() => { const m = new Map<number, number>(); for (const x of products?.products ?? []) m.set(x.part, (m.get(x.part) ?? 0) + 1); return m; }, [products]);
   const partButton = (no: number, name: string): Command => { const n = inDb.get(no); return {
     icon: `p${no}`, label: `${no}  ${name}`,
     hint: products ? `${t('Blatt', 'Part')} ${no}: ${n?.toLocaleString(lang)} ${t('Varianten', 'variants')}` : t(`Blatt ${no}: fragt zuerst nach der Produktdatenbank`, `Part ${no}: asks for the product database first`),
@@ -332,7 +415,7 @@ export function App() {
   const test = (k: 'hard' | 'soft' | 'space', icon: string, label: string, hint: string): Command => ({ icon, label, hint, on: clash[k], run: () => change({ ...design, rules: { ...design.rules, clash: { ...design.rules.clash, [k]: !clash[k] } } }) });
   const everything = () => [...(design.free ?? []).map((x) => x.id), ...[...sol.net.components.values()].filter((x) => sol.geo.bodies.some((b) => b.comp === x.id)).map((x) => x.id)];
   const spaced: Command = { icon: 'gap', label: t('Fester Abstand', 'Fixed distance'), on: form === 'distance', off: none, hint: t('Auswahl in vorgegebenem Abstand zum ersten Objekt oder zur Wand anordnen', 'Place the selection at a given distance from the first object or a wall'), run: () => setForm(form === 'distance' ? null : 'distance') };
-  const twin = selected && design.free?.find((x) => x.id === selected)?.product;
+  const twin = (selected && design.free?.find((x) => x.id === selected)?.product) || undefined;
   const kin = selected ? sol.net.components.get(selected)?.kind : undefined;
   // ---- Building: everything here works on the floor plan ----
   const noHouse = !house && t('Zuerst ein neues Haus anlegen', 'Start a new house first');
@@ -398,14 +481,14 @@ export function App() {
       { label: t('Ansicht', 'View'), items: [c.schema, ...(house ? [c.floor] : []), c.fit, ...cameras] }, { label: t('Darstellung', 'Display'), items: shades },
     ] },
     { id: 'insert', label: t('Einfügen', 'Insert'), groups: [
-      { label: t('Produkt', 'Product'), items: [c.data, c.insert] },
+      { label: t('Produkt', 'Product'), items: [c.main, c.data, c.insert] },
       ...GROUPS.map(([g, de, en]) => ({ label: `${t(de, en)}, VDI 3805 ${t('Blatt', 'part')}`, items: PARTS.filter((x) => x.group === g && (!x.rare || inDb.has(x.no))).map((x) => partButton(x.no, x[lang])) })),
       ...(other.length ? [{ label: t('Weitere Blätter', 'Other parts'), items: other.map((no) => ({ ...partButton(no, ''), icon: 'product' })) }] : []),
     ] },
     building,
     modify,
     { id: 'vdi', label: 'VDI 3805', groups: [
-      { label: t('Daten', 'Data'), items: [c.data,
+      { label: t('Daten', 'Data'), items: [c.main, c.data,
         { icon: 'search', label: t('Produkte suchen', 'Find products'), big: true, run: () => { setLeftTab('products'); setPanels((p) => ({ ...p, left: true })); } },
         { icon: 'product', label: t('Produktansicht', 'Product view'), big: true, off: !product?.shape && t('Zuerst ein Bauteil mit Produktgeometrie wählen', 'Select a component with product geometry first'), run: () => product && show(product) }] },
       { label: t('Katalog- und Produktauswahl', 'Catalogue and product selection'), fields: <ChoiceFields />, items: [
@@ -442,7 +525,7 @@ export function App() {
         { icon: 'params', label: t('Parameter, Ergebnis', 'Parameters, results'), big: true, on: panels.bottom && bottomTab === 'clashes', run: () => { setBottomTab('clashes'); setPanels((p) => ({ ...p, bottom: true })); } }] },
     ] },
     { id: 'view', label: t('Ansicht', 'View'), groups: [
-      { label: t('Kamera', 'Camera'), items: [c.fit, ...cameras] }, { label: t('Visualisierung', 'Visual style'), items: shades },
+      { label: t('Kamera', 'Camera'), items: [c.fit, ...cameras, c.zoomIn, c.zoomOut] }, { label: t('Visualisierung', 'Visual style'), items: shades },
       { label: t('Drehen', 'Turn'), items: [flag('orbit', 'orbit', 'Orbit'), flag('spin', 'spin', t('Automatisch', 'Automatic'))] },
       { label: t('Anzeigen', 'Show'), items: [flag('insulation', 'insulation', t('Dämmung', 'Insulation')), flag('structure', 'structure', t('Baukörper', 'Structure')), flag('grid', 'grid', t('Messraster', 'Measuring grid'))] },
       colourGroup,
@@ -452,6 +535,41 @@ export function App() {
     { id: 'settings', label: t('Einstellungen', 'Settings'), groups: [{ label: t('Sprache', 'Language'), items: [c.language] }, themeGroup, colourGroup] },
     { id: 'help', label: t('Hilfe', 'Help'), groups: [{ label: t('Hilfe', 'Help'), items: [{ icon: 'keys', label: t('Tastenkürzel', 'Shortcuts'), big: true, run: () => setHelp('keys') }, { icon: 'info', label: t('Über', 'About'), big: true, run: () => setHelp('about') }] }] },
   ];
+  // ---- Right mouse button ----
+  /** Opens the menu. An object under the pointer that is not selected yet becomes the selection. */
+  const menuAt = (x: number, y: number, id: string | null) => { if (id && !picked.includes(id)) pick(clickSelects(design, id, [])); setMenu({ x, y }); };
+  const comp = selected ? sol.net.components.get(selected) : undefined;
+  const k2 = lang === 'de' ? 0 : 1;
+  /** Selected objects that can take the same product: one, or several of a kind. */
+  const same = picked.map((id) => sol.net.components.get(id) ?? design.free?.find((x) => x.id === id));
+  const kinOf = (x: typeof same[number]) => (!x ? '' : 'product' in x ? `part ${x.product.part}` : x.kind === 'consumer' ? design.circuits.find((q) => q.id === x.circuit)?.type : x.kind);
+  const takes = same.length > 0 && same.every((x) => x) && new Set(same.map(kinOf)).size === 1 && !['tee', 'bypassTee'].includes(String(kinOf(same[0])));
+  const device = selected ? sol.devices.find((x) => x.id === selected) : undefined;
+  const hasProduct = picked.some((id) => design.overrides[id]?.product);
+  const oldPart = product?.part ?? twin?.part;
+  const replace: Command = {
+    icon: 'swap', key: 'T', label: hasProduct || twin ? t('Produkt tauschen …', 'Replace product …') : t('Produkt zuordnen …', 'Assign product …'),
+    off: !takes && !device && (picked.length > 1 ? t('Die gewählten Objekte sind nicht gleichartig', 'The selected objects are not of the same kind') : t('Zuerst ein Bauteil oder Produkt wählen', 'Select a component or product first')),
+    run: () => browse(oldPart ?? (device ? (/actuator|head|motor/i.test(device.kind) ? 24 : -1) : (() => { const x = same[0]!; return 'product' in x ? x.product.part : objectOf(design, x).part ?? -1; })()), picked),
+  };
+  const locked = !!selected && kindLocked(design, selected) && t('Zuerst das zugeordnete Produkt entfernen, es gehört zum jetzigen Typ', 'Remove the assigned product first, it belongs to the present type');
+  const GEN = { heatpump: t('Wärmepumpe', 'Heat pump'), boiler: t('Heizkessel', 'Boiler'), districtHx: t('Fernwärmeübergabe', 'District heating') };
+  const types: Command[] = comp?.kind === 'generator' ? (Object.keys(GEN) as (keyof typeof GEN)[]).map((g) => ({ icon: g === 'heatpump' ? 'p22' : g === 'boiler' ? 'p3' : 'p11', label: GEN[g], on: design.plant.generatorType === g, run: () => { if (design.plant.generatorType !== g) change({ ...design, plant: { ...design.plant, generatorType: g, generatorName: GEN[g] } }); } }))
+    : comp?.chainItem ? INSERTABLE.map((x) => ({ icon: x === 'pump' ? 'p4' : 'p2', label: KIND[x][k2], on: comp.kind === x, run: () => { const r = changeKind(design, sol.net, comp.id, x); if (r) { change(r.design); if (r.dropped.length) setToast({ text: t(`Typ geändert. Eigene Werte des alten Typs entfernt: ${r.dropped.join(', ')}. Rückgängig mit Strg+Z.`, `Type changed. Own values of the old type removed: ${r.dropped.join(', ')}. Undo with Ctrl+Z.`), bad: false }); } } })) : [];
+  const menuTitle = picked.length > 1 ? t(`${picked.length} Objekte gewählt`, `${picked.length} objects selected`) : selected ? (twin ? fullName(twin) : device ? device.tag : nameOf(sol, selected, lang)) : '';
+  const menuItems: MenuItem[] = [
+    ...(picked.length ? [replace,
+      ...(types.length ? [{ icon: 'types', label: t('Typ ändern', 'Change type'), items: types, off: locked }] : []),
+      ...(hasProduct ? [{ icon: 'clear', label: t('Produktzuordnung entfernen', 'Remove assigned product'), run: () => change(picked.reduce((d, id) => (d.overrides[id]?.product ? setOverride(d, id, { product: undefined }) : d), design)) }] : []),
+      ...((twin ?? product)?.shape ? [{ icon: 'product', label: t('Produktansicht', 'Product view'), run: () => show((twin ?? product)!) }] : []),
+      { icon: 'pright', label: t('Eigenschaften', 'Properties'), run: () => setPanels((p) => ({ ...p, right: true })) },
+      { ...c.del, on: undefined }, null] satisfies MenuItem[] : []),
+    { icon: 'fine', label: t('Detailstufe', 'Level of detail'), items: [c.symbol, c.coarse, c.fine] },
+    { icon: 'iso', label: t('Ansicht', 'View'), items: [cameras[cameras.length - 1]!, ...cameras.filter((x) => x !== c.zoom).slice(0, -1), c.schema, c.floor] },
+    { icon: 'edges', label: t('Darstellung', 'Visual style'), items: shades },
+    null,
+    { ...c.zoomIn, run: () => zoomBy(1 / 1.4, menu ?? undefined) }, { ...c.zoomOut, run: () => zoomBy(1.4, menu ?? undefined) }, c.fit, c.zoom,
+  ];
   const run = (x: Command) => { if (!x.off) x.run(); };
   const onKey = (e: KeyboardEvent) => {
     const mod = e.ctrlKey || e.metaKey;
@@ -460,10 +578,12 @@ export function App() {
     if (mod && (k === 's' || k === 'o')) { e.preventDefault(); run(k === 's' ? c.save : c.open); return; }
     if (e.key === 'Escape') { arm(null); setDrawState(null); setVis({ measure: false }); setHelp(null); setToolState(null); setFormState(null); }
     // A field without unsaved typing leaves undo to the design; the browser would only change the text of some field.
-    if (mod && (k === 'z' || k === 'y') && !shown && !help && !saving && insert === null && (e.target as HTMLElement).closest('input[data-clean=true],select')) { e.preventDefault(); run(k === 'y' || e.shiftKey ? c.redo : c.undo); return; }
+    if (mod && (k === 'z' || k === 'y') && !shown && !help && !saving && !catalogue && insert === null && (e.target as HTMLElement).closest('input[data-clean=true],select')) { e.preventDefault(); run(k === 'y' || e.shiftKey ? c.redo : c.undo); return; }
     if (e.altKey || (e.target as HTMLElement).closest('input:not([type=checkbox]):not([type=range]),select,textarea')) return;
     if (!mod && (k === 'g' || k === 'd')) { run(k === 'g' ? c.coarse : c.fine); return; }
-    if (shown || help || saving || insert !== null) return;
+    if (shown || help || saving || catalogue || insert !== null) return;
+    if (!mod && (k === '+' || k === '-')) { e.preventDefault(); run(k === '+' ? c.zoomIn : c.zoomOut); return; }
+    if (menu) setMenu(null);
     if (!mod && k === 'r' && placing?.mode === 'room') { setPlacing({ ...placing, turns: ((placing.turns + 1) % 4) as 0 | 1 | 2 | 3 }); return; }
     if (mod) { if (k === 'z' || k === 'y') { e.preventDefault(); run(k === 'y' || e.shiftKey ? c.redo : c.undo); } return; }
     if (e.key === 'Delete') run(c.del);
@@ -478,7 +598,7 @@ export function App() {
       change(moveBy(design, movable, by));
       return;
     }
-    const hit = [c.fit, c.zoom, c.measure, c.insert, ...cameras].find((x) => x.key?.toLowerCase() === k);
+    const hit = [c.fit, c.zoom, c.measure, c.insert, replace, ...cameras].find((x) => x.key?.toLowerCase() === k);
     // The key must not reach the search field of a window that opens.
     if (hit) { e.preventDefault(); run(hit); }
   };
@@ -486,13 +606,15 @@ export function App() {
   keyRef.current = onKey;
   useEffect(() => { const h = (e: KeyboardEvent) => keyRef.current(e); addEventListener('keydown', h); return () => removeEventListener('keydown', h); }, []);
   const closeSaving = useCallback(() => { setSaving(false); void folders.state().then((f) => setFolderOk(!f || f.ready)).catch(() => undefined); }, []);
-  const closeInsert = useCallback(() => setInsert(null), []);
+  const closeInsert = useCallback(() => { setInsert(null); setTargets([]); }, []);
+  const closeCatalogue = useCallback(() => setCatalogue(false), []);
+  const closeMenu = useCallback(() => setMenu(null), []);
   const closeProduct = useCallback(() => show(null), []);
-  const shortcuts = [c.open, c.save, c.undo, c.redo, c.del, c.insert, c.coarse, c.fine, c.fit, ...cameras, c.measure].filter((x) => x.key);
+  const shortcuts = [c.open, c.save, c.undo, c.redo, c.del, c.insert, { ...replace, label: t('Produkt tauschen oder zuordnen', 'Replace or assign product') }, c.coarse, c.fine, c.fit, c.zoomIn, c.zoomOut, ...cameras, c.measure].filter((x) => x.key);
 
   return (
-    <Ctx.Provider value={{ lang, t, project, sol, selected, select, picked, pick, movable, tool, setTool, form, setForm, snap, ghosts, setGhosts, change, setProject: setProjectState, armed, arm: (k) => { arm(k); if (k) setView('schematic'); }, products, choice, choices, pickChoice, vis, setVis, show, placing, place, dim, setDim, addDims, look, storey, setStorey, goPlan, draw, setDraw, drawing: { ...drawing, fallback }, setDrawing, plan: planShow, setPlan: setPlanShow }}>
-      <div className="app" style={{ '--left': panels.left ? '290px' : '26px', '--right': panels.right ? `${wide}px` : '26px', '--bottom': panels.bottom ? (bottomTab === 'library' ? 'max(230px, 42vh)' : '230px') : '28px' } as React.CSSProperties} onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }} onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); void openDatabase(e.dataTransfer.files[0]!); } }}>
+    <Ctx.Provider value={{ lang, t, project, sol, selected, select, picked, pick, movable, tool, setTool, form, setForm, snap, ghosts, setGhosts, change, setProject: setProjectState, armed, arm: (k) => { arm(k); if (k) setView('schematic'); }, products, choice, choices, pickChoice, menuAt, zoomStep, reading, vis, setVis, show, placing, place, dim, setDim, addDims, look, storey, setStorey, goPlan, draw, setDraw, drawing: { ...drawing, fallback }, setDrawing, plan: planShow, setPlan: setPlanShow }}>
+      <div className="app" style={{ '--left': panels.left ? '290px' : '26px', '--right': panels.right ? `${wide}px` : '26px', '--bottom': panels.bottom ? (bottomTab === 'library' ? 'max(230px, 42vh)' : '230px') : '28px' } as React.CSSProperties} onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }} onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); void openDatabases([...e.dataTransfer.files]); } }}>
         <header className="top">
           <strong className="brand">{APP_NAME}<small>powered by BIMDAS</small></strong>
           <input className="pname" aria-label={t('Projektname', 'Project name')} value={project.name} onChange={(e) => setProjectState({ ...project, name: e.target.value })} />
@@ -500,7 +622,7 @@ export function App() {
           <button className={`saved${stored === 'no' || !folderOk ? ' bad' : ''}`} onClick={() => setSaving(true)} title={t('Sicherungen und Projekte öffnen', 'Open backups and projects')}>{stored === 'no' ? t('Wird hier nicht gespeichert', 'Not saved here') : !folderOk ? t('Gespeichert, aber Sicherungsordner nicht erreichbar', 'Saved, but backup folder not available') : savedAt ? `✓ ${t('Gespeichert', 'Saved')} ${savedAt.toLocaleTimeString(lang === 'de' ? 'de-DE' : 'en-GB', { hour: '2-digit', minute: '2-digit' })}` : t('Speichert …', 'Saving …')}</button>
         </header>
         <Ribbon tabs={ribbon} quick={[c.open, c.save, c.undo, c.redo]} collapsed={folded} setCollapsed={setFolded} />
-        {panels.left ? <LeftPanel onHide={() => fold('left')} onOpen={() => file.current!.click()} tab={leftTab} setTab={setLeftTab} /> : <button className="strip left" aria-label={t('Linkes Fenster ausklappen', 'Expand the left panel')} onClick={() => fold('left')}><i>»</i><span>{t('Anlage und Produkte', 'System and products')}</span></button>}
+        {panels.left ? <LeftPanel onHide={() => fold('left')} onOpen={() => file.current!.click()} onMain={() => setCatalogue(true)} tab={leftTab} setTab={setLeftTab} /> : <button className="strip left" aria-label={t('Linkes Fenster ausklappen', 'Expand the left panel')} onClick={() => fold('left')}><i>»</i><span>{t('Anlage und Produkte', 'System and products')}</span></button>}
         <main>
           <nav className="tabs" role="tablist">
             {([['schematic', t('Schema', 'Schematic')], ...(house ? [['floor', t('Grundriss', 'Floor plan')]] : []), ['persp', '3D'], ['iso', t('Isometrie', 'Isometric')], ['plan', house ? t('Von oben', 'From above') : t('Aufstellplan', 'Plan')], ['section', t('Schnitt', 'Section')]] as [View, string][]).map(([k, l]) => <button key={k} role="tab" aria-selected={view === k || (k === 'persp' && ['front', 'back', 'left', 'right', 'bottom'].includes(view))} onClick={() => setView(k)}>{l}</button>)}
@@ -512,7 +634,10 @@ export function App() {
           onKeyDown={(e) => { const d = { ArrowLeft: 20, ArrowRight: -20 }[e.key]; if (d) { e.preventDefault(); widen(wide + d); } }} />}
         {panels.right ? <Properties onHide={() => fold('right')}>{!panels.bottom && <Powered />}</Properties> : <button className="strip right" aria-label={t('Rechtes Fenster ausklappen', 'Expand the right panel')} onClick={() => fold('right')}><i>«</i><span>{t('Eigenschaften', 'Properties')}</span></button>}
         {panels.bottom ? <div className="foot"><BottomPanel tab={bottomTab} setTab={setBottomTab} onHide={() => fold('bottom')} /><Powered /></div> : <button className="strip bottom" aria-label={t('Unteres Fenster ausklappen', 'Expand the bottom panel')} onClick={() => fold('bottom')}><i>▴</i><span>{t('Prüfung', 'Checks')}: {sol.issues.filter((x) => x.severity === 'error').length} {t('Fehler', 'errors')}, {sol.issues.filter((x) => x.severity === 'warning').length} {t('Warnungen', 'warnings')}</span></button>}
-        {insert !== null && products && <InsertDialog part={insert} setPart={setInsert} onClose={closeInsert} />}
+        {insert !== null && products && <InsertDialog part={insert} setPart={setInsert} targets={targets} onClose={closeInsert} />}
+        {catalogue && <CatalogueDialog dbs={dbs} main={main} twice={main?.twice ?? []} single={single} kept={kept} busy={reading} add={(f) => void openDatabases(f, true)} remove={(f) => { setChoice(ALL); void setDbs(dbs.filter((d) => d.file !== f)); }} back={() => { setSingle(null); setChoice(ALL); }}
+          save={() => save(`${t('Hauptdatenbank', 'Main-database')}_${new Date().toISOString().slice(0, 10)}${FILE_END}`, new Blob(pieces(dbs.map((d) => d.sources[0]!.part!))), 'application/octet-stream')} onClose={closeCatalogue} />}
+        {menu && <ContextMenu x={menu.x} y={menu.y} title={menuTitle} items={menuItems} onClose={closeMenu} />}
         {saving && <BackupDialog stored={stored === 'yes'} every={every} setEvery={setEvery} backUp={backUp} load={load} download={save} onClose={closeSaving} />}
         {shown && <ProductView product={shown} onClose={closeProduct} />}
         {help && <div className="modal" onMouseDown={(e) => { if (e.target === e.currentTarget) setHelp(null); }}><div className="dialog small" role="dialog" aria-modal aria-label={help === 'keys' ? t('Tastenkürzel', 'Shortcuts') : t('Über', 'About')}>
@@ -521,7 +646,7 @@ export function App() {
             : <><p>{t(`Version ${VERSION}. Produktdaten kommen aus der Access-Datenbank des VDI DMS Kit. Ergebnisse sind nicht zertifiziert und vor der Ausführung fachlich zu prüfen.`, `Version ${VERSION}. Product data come from the Access database of the VDI DMS Kit. Results are not certified and need professional review before construction.`)}</p><Powered /></>}</section></div>
         </div></div>}
         {toast && <div className={`toast${toast.bad ? ' bad' : ''}`} role="status"><pre>{toast.text}</pre><button onClick={() => setToast(null)}>OK</button></div>}
-        <input ref={file} type="file" hidden accept=".accdb,.mdb" onChange={(e) => { const f = e.target.files?.[0]; if (f) void openDatabase(f); e.target.value = ''; }} />
+        <input ref={file} type="file" hidden multiple accept=".accdb,.mdb,.vedcat" onChange={(e) => { const f = [...e.target.files ?? []]; e.target.value = ''; void openDatabases(f); }} />
         <input ref={projectFile} type="file" hidden accept=".json" onChange={(e) => { const f = e.target.files?.[0]; if (f) void openProject(f); e.target.value = ''; }} />
       </div>
     </Ctx.Provider>

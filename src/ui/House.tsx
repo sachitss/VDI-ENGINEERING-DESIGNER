@@ -95,7 +95,7 @@ export function HeaterFold({ id }: { id: string }) {
   const known = !!product;
   // Another length of the range needs the database again, because the shape depends on it.
   const lengths = product?.part === 6 ? product.data?.find((x) => x.record === '710.01')?.rows.map((r) => Number(r[0])).filter((x) => x > 0) ?? [] : [];
-  const source = products?.products.find((x) => product && x.key === product.key && x.name === product.name && x.manufacturer === product.manufacturer && x.source.productId === product.source.productId);
+  const source = products?.products.find((x) => product && x.key === product.key && x.name === product.name && x.manufacturer === product.manufacturer && x.source.file === product.source.file);
   const relength = (v: number) => { const next = editHeater(d, id, { size: [v, p.size[1], p.size[2]] }); change(assignProduct(next ?? d, id, snapshotOf(source!, products!, v))); };
   const out = radiatorOutputs(d).get(id);
   return <Fold id="heater" title={t('Einbauort', 'Place')} open>

@@ -1,4 +1,5 @@
 import type { ChainItem, Design, FreeProduct, Kind, Network, Override, Pipe, ProductShape, ProductSnapshot } from './model';
+import { freeBox, onWall, supportOf } from './geometry';
 import { uid } from './template';
 
 /** Copy for editing. Product geometry is large and never edited, so all copies share it. */
@@ -107,5 +108,39 @@ export function setOverride(d: Design, id: string, patch: Partial<{ [K in keyof 
   const merged: Record<string, unknown> = { ...next.overrides[id], ...patch };
   for (const k of Object.keys(merged)) if (merged[k] === undefined) delete merged[k];
   if (Object.keys(merged).length) next.overrides[id] = merged as Override; else delete next.overrides[id];
+  return next;
+}
+
+/** Why a component on a pipe or the generator cannot become another type now; null if it can. */
+export const kindLocked = (d: Design, id: string): boolean => !!d.overrides[id]?.product;
+
+/**
+ * Turns a component of a pipe into another type at the same place. Its number stays, so groups and
+ * dimensions keep it. Values that belong to the old type are dropped and returned by name.
+ */
+export function changeKind(d: Design, net: Network, comp: string, kind: Kind): { design: Design; dropped: string[] } | null {
+  const c = net.components.get(comp);
+  if (!c?.chainItem || !c.side || c.kind === kind || kindLocked(d, comp)) return null;
+  const next = cloneDesign(d);
+  chainOf(next, c.circuit, c.side).find((x) => x.id === c.chainItem)!.kind = kind;
+  const own = next.overrides[comp];
+  const dropped: string[] = [];
+  if (own) {
+    for (const k of ['kvs', 'zeta', 'dpKpa', 'reversed'] as const) if (own[k] !== undefined) { delete own[k]; if (k !== 'reversed') dropped.push({ kvs: 'kvs', zeta: 'ζ', dpKpa: 'kPa' }[k]); }
+    if (!Object.keys(own).length) delete next.overrides[comp];
+  }
+  return { design: next, dropped };
+}
+
+/** Changes the product of a free-standing product in its place: what hung below the ceiling or on the wall still does. */
+export function replaceFree(d: Design, id: string, product: ProductSnapshot, space: Pick<FreeProduct, 'box' | 'basis'>): Design {
+  const old = d.free!.find((x) => x.id === id)!;
+  const held = supportOf(d.room, old);
+  const next = assignProduct(d, id, product, space);
+  const x = next.free!.find((y) => y.id === id)!;
+  const size = freeBox(x);
+  const height = size.max[2] - size.min[2];
+  if (held === 'ceiling') x.z = Math.max(0, Math.round((d.room.height - height) * 1000) / 1000);
+  else if (held === 'wall') Object.assign(x, onWall(d.room, x));
   return next;
 }

@@ -18,6 +18,8 @@ const ICON: Record<string, [line: string, a?: string]> = {
   export: ['M5 13v7h14v-7', 'M12 16V4M8 8l4-4 4 4'], import: ['M5 13v7h14v-7', 'M12 4v12M8 12l4 4 4-4'], measure: ['M3 16L16 3l5 5L8 21zM7 12l2 2M10 9l3 3M13 6l2 2'], clear: ['M6 6l12 12M18 6L6 18'],
   insulation: ['M4 9h16M4 15h16', 'M4 5h16M4 19h16M6 5l2 4M11 5l2 4M16 5l2 4M6 15l2 4M11 15l2 4M16 15l2 4'], structure: ['M3 20h18M4 20V5h16v15M4 9h16'], grid: ['M4 4h16v16H4zM4 9.3h16M4 14.7h16M9.3 4v16M14.7 4v16'],
   pleft: ['M3 5h18v14H3zM9 5v14', 'M5 8h2M5 11h2M5 14h2'], pright: ['M3 5h18v14H3zM15 5v14', 'M17 8h2M17 11h2M17 14h2'], pbottom: ['M3 5h18v14H3zM3 14h18', 'M6 16.5h12'],
+  maindb: ['M3 5.500c0-2.800 11-2.800 11 0v11c0 2.800-11 2.800-11 0zM3 5.500c0 2.800 11 2.800 11 0M3 11c0 2.800 11 2.800 11 0', 'M18 9v8M14.500 13h7'], swap: ['M4 8h13M13 4l4 4-4 4', 'M20 16H7M11 12l-4 4 4 4'], types: ['M4 4h6v6H4zM17 4a3 3 0 100 6 3 3 0 000-6M4 20l3-6 3 6z', 'M14 14h6v6h-6z'],
+  zoomin: ['M10 4a6 6 0 100 12 6 6 0 000-12M14.500 14.500L20 20', 'M10 7v6M7 10h6'], zoomout: ['M10 4a6 6 0 100 12 6 6 0 000-12M14.500 14.500L20 20', 'M7 10h6'],
   backup: ['M12 3l8 3v6c0 5-3.500 7.500-8 9-4.500-1.500-8-4-8-9V6z', 'M8.500 12l2.500 2.500 4.500-5'],
   pointer: ['M6 3l12 10-6 1 3 6-2.500 1-3-6-3.500 4z'], window: ['M4 4h3M10 4h4M17 4h3M4 20h3M10 20h4M17 20h3M4 4v3M4 10v4M4 17v3M20 4v3M20 10v4M20 17v3', 'M9 9h6v6H9z'], all: ['M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z'], same: ['M4 4h6v6H4zM14 14h6v6h-6z', 'M14 7h6M4 17h6M14 4.500h6M4 14.500h6'],
   magnet: ['M5 4v8a7 7 0 0014 0V4h-4v8a3 3 0 01-6 0V4z', 'M5 8h4M15 8h4'], wall: ['M4 4v16M4 20h16', 'M8 8h8v8H8z'],

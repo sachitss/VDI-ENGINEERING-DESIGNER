@@ -7,6 +7,7 @@ import { SystemLegend } from './Library';
 import { layoutSchematic, type Placed, type Prim } from '../core/schematic';
 import { fmt, nameOf } from '../i18n';
 import { useApp } from './context';
+import { useZoomSteps } from './zoom';
 
 function Shape({ p, rot }: { p: Prim; rot: number }) {
   if (p.t === 'poly') {
@@ -19,7 +20,7 @@ function Shape({ p, rot }: { p: Prim; rot: number }) {
 }
 
 export function SchematicView({ fit }: { fit: number }) {
-  const { sol, lang, t, picked, pick, select, change, armed, arm, placing, tool, setTool, vis } = useApp();
+  const { sol, lang, t, picked, pick, select, change, armed, arm, placing, tool, setTool, vis, menuAt, zoomStep } = useApp();
   const selected = picked.length === 1 ? picked[0]! : null;
   const [rubber, setRubber] = useState<{ x: number; y: number; w: number; h: number; touch: boolean } | null>(null);
   const frame = useRef<{ x: number; y: number } | null>(null);
@@ -55,15 +56,19 @@ export function SchematicView({ fit }: { fit: number }) {
   }, [sol]);
 
   const scale = () => { const r = svg.current!.getBoundingClientRect(); return Math.max(v.w / r.width, v.h / r.height); };
+  const zoom = (x: number, y: number, by: number) => {
+    const m = svg.current!.getScreenCTM()!.inverse();
+    const [px, py] = [x * m.a + m.e, y * m.d + m.f];
+    const k = Math.min(4 * sch.width / v.w, Math.max(0.12 * sch.width / v.w, by));
+    setView({ x: px - (px - v.x) * k, y: py - (py - v.y) * k, w: v.w * k, h: v.h * k });
+  };
+  useZoomSteps(zoomStep, svg, zoom);
   // React attaches wheel listeners as passive, so zooming needs a native listener.
   useEffect(() => {
     const el = svg.current!;
     const wheel = (e: WheelEvent) => {
       e.preventDefault();
-      const m = el.getScreenCTM()!.inverse();
-      const [px, py] = [e.clientX * m.a + m.e, e.clientY * m.d + m.f];
-      const k = Math.min(4 * sch.width / v.w, Math.max(0.12 * sch.width / v.w, Math.exp(e.deltaY * 0.0012)));
-      setView({ x: px - (px - v.x) * k, y: py - (py - v.y) * k, w: v.w * k, h: v.h * k });
+      zoom(e.clientX, e.clientY, Math.exp(e.deltaY * 0.0012));
     };
     el.addEventListener('wheel', wheel, { passive: false });
     return () => el.removeEventListener('wheel', wheel);
@@ -118,6 +123,7 @@ export function SchematicView({ fit }: { fit: number }) {
           pan.current = { x: e.clientX, y: e.clientY, moved: true };
         }}
         onPointerUp={(e) => { if (frame.current) { if (release(e)) pan.current = { x: 0, y: 0, moved: true }; return; } if (dragging) { const p = pipeAt(e.clientX, e.clientY); if (p) placeOn(p); else { setDragging(null); setOver(null); } } }}
+        onContextMenu={(e) => { e.preventDefault(); if (armed || dragging) { arm(null); setDragging(null); setOver(null); return; } const el = (e.target as Element).closest<SVGElement>('[data-comp],[data-pipe]') ?? (e.target as Element).closest('.sym')?.querySelector<SVGElement>('[data-comp]'); menuAt(e.clientX, e.clientY, el?.dataset.comp ?? el?.dataset.pipe ?? null); }}
         onClick={(e) => { if (e.target === svg.current && !pan.current?.moved) { select(null); arm(null); } }}>
         {sch.lines.map((l) => {
           const p = sol.net.pipes.get(l.pipe)!;
@@ -133,7 +139,7 @@ export function SchematicView({ fit }: { fit: number }) {
         })}
         {sch.symbols.map((s) => (
           <g key={s.comp} className={`sym${picked.includes(s.comp) ? ' sel' : ''}${canTake(s.comp) ? ' ok' : ''} ${severity.get(s.comp) ?? ''}`}
-            onPointerDown={(e) => { if (sol.net.components.get(s.comp)!.chainItem && selected === s.comp && !armed) { e.stopPropagation(); pan.current = null; setDragging(s.comp); } }}
+            onPointerDown={(e) => { if (e.button === 0 && sol.net.components.get(s.comp)!.chainItem && selected === s.comp && !armed) { e.stopPropagation(); pan.current = null; setDragging(s.comp); } }}
             onClick={(e) => { if (pan.current?.moved) return; if ((e.ctrlKey || e.metaKey) && !armed) { pick(toggle(sol.design, s.comp, picked)); return; } if (canTake(s.comp)) change(assignProduct(sol.design, s.comp, product!)); else pick(clickSelects(sol.design, s.comp, picked)); }}>
             <g data-comp={s.comp} transform={`translate(${s.x} ${s.y}) rotate(${s.rot})`}>
               {s.prims.map((p, i) => <Shape key={i} p={p} rot={s.rot} />)}

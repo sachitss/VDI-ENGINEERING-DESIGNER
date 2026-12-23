@@ -21,7 +21,7 @@ const Icon = ({ kind }: { kind: Kind }) => (
 
 export type LeftTab = 'house' | 'system' | 'parts' | 'products' | 'groups';
 
-export function LeftPanel({ onOpen, tab, setTab, onHide }: { onHide: () => void; onOpen: () => void; tab: LeftTab; setTab: (t: LeftTab) => void }) {
+export function LeftPanel({ onOpen, onMain, tab, setTab, onHide }: { onHide: () => void; onOpen: () => void; onMain: () => void; tab: LeftTab; setTab: (t: LeftTab) => void }) {
   const { t, sol } = useApp();
   const house = !!sol.design.building;
   if (tab === 'house' && !house) tab = 'system';
@@ -31,7 +31,7 @@ export function LeftPanel({ onOpen, tab, setTab, onHide }: { onHide: () => void;
         {([...(house ? [['house', t('Haus', 'House')] as const] : []), ['system', t('Anlage', 'System')], ['parts', t('Bauteile', 'Components')], ['products', t('Produkte', 'Products')], ['groups', t('Gruppen', 'Groups')]] as const).map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>)}
         <button className="hide" title={t('Fenster einklappen', 'Collapse panel')} aria-label={t('Linkes Fenster einklappen', 'Collapse the left panel')} onClick={onHide}>«</button>
       </nav>
-      <div className="scroll">{tab === 'house' ? <HouseTab /> : tab === 'system' ? <SystemTab /> : tab === 'parts' ? <PartsTab /> : tab === 'groups' ? <GroupsTab /> : <ProductsTab onOpen={onOpen} />}</div>
+      <div className="scroll">{tab === 'house' ? <HouseTab /> : tab === 'system' ? <SystemTab /> : tab === 'parts' ? <PartsTab /> : tab === 'groups' ? <GroupsTab /> : <ProductsTab onOpen={onOpen} onMain={onMain} />}</div>
     </aside>
   );
 }
@@ -109,8 +109,8 @@ function PartsTab() {
 
 const LIMIT = 100;
 
-function ProductsTab({ onOpen }: { onOpen: () => void }) {
-  const { products: db, choice, sol, selected, picked, lang, t, change, project, show } = useApp();
+function ProductsTab({ onOpen, onMain }: { onOpen: () => void; onMain: () => void }) {
+  const { reading, products: db, choice, sol, selected, picked, lang, t, change, project, show } = useApp();
   const [q, setQ] = useState('');
   const [dn, setDn] = useState('');
   const [fit, setFit] = useState(true);
@@ -142,7 +142,8 @@ function ProductsTab({ onOpen }: { onOpen: () => void }) {
   return (
     <>
       <section>
-        <div className="addrow"><button className={db ? '' : 'primary'} onClick={onOpen}>{db ? t('Andere Datenbank öffnen', 'Open another database') : t('Produktdatenbank öffnen', 'Open product database')}</button></div>
+        <div className="addrow"><button className={db ? '' : 'primary'} onClick={onOpen}>{db ? t('Andere Datenbank öffnen', 'Open another database') : t('Produktdatenbank öffnen', 'Open product database')}</button><button onClick={onMain}>{t('Hauptdatenbank', 'Main database')}</button></div>
+        {!db && reading && <p role="status">{t('Die Hauptdatenbank wird gelesen …', 'Reading the main database …')}</p>}
         {db ? <details><summary className="filename">{db.file}<span>{db.products.length.toLocaleString(lang)} {t('Varianten', 'variants')}</span></summary>
           <ul className="plain">{db.imports.map((i, k) => <li key={k}><i className={`dot qa-${i.qa.toLowerCase()}`} title={`QA ${i.qa || '–'}`} /> {i.file}, {t('Blatt', 'Part')} {i.part}, {t('Datenstand', 'data date')} {i.dataDate}. {i.status}</li>)}</ul>
           {db.skipped.map((s) => <p className="muted" key={s.reason}>{s.reason}: {t(`${s.n} unlesbare Werte nicht übernommen`, `${s.n} unreadable values not used`)}</p>)}
@@ -160,7 +161,7 @@ function ProductsTab({ onOpen }: { onOpen: () => void }) {
           <p className="muted">{found.length.toLocaleString(lang)} {t('Treffer', 'results')}{found.length > LIMIT ? t(`, die ersten ${LIMIT} werden gezeigt`, `, showing the first ${LIMIT}`) : ''}. {comps.length > 1 && comp ? t(`Zuordnen gilt für ${comps.length} Bauteile.`, `Assign applies to ${comps.length} components.`) : !comp && !device && t('Bauteil im Schema wählen, um ein Produkt zuzuordnen.', 'Select a component in the schematic to assign a product.')}</p>
           <ul className="products">
             {found.slice(0, LIMIT).map((p) => (
-              <li key={`${p.source.productId}-${p.source.variant}-${p.key}`}>
+              <li key={`${p.src}-${p.source.productId}-${p.source.variant}-${p.key}`}>
                 <div><b>{p.name}</b><span>{p.manufacturer}{p.articleNo && ` · ${p.articleNo}`}</span>
                   <span className="chips"><i className={`dot qa-${p.source.qa.toLowerCase()}`} title={`QA ${p.source.qa || '–'}, ${p.source.status}`} />{p.props.dn && <i>DN {p.props.dn.value}</i>}{p.props.kvs && <i>kvs {fmt(lang, p.props.kvs.value, 2)}</i>}{p.props.pn && <i>PN {p.props.pn.value}</i>}{p.lengths.length > 1 ? <i>{fmt(lang, p.lengths[0], 0)}–{fmt(lang, p.lengths[p.lengths.length - 1], 0)} mm</i> : p.props.length && <i>{fmt(lang, p.props.length.value, 0)} mm</i>}{p.part === 6 && p.props.height && <i>H {fmt(lang, p.props.height.value, 0)}</i>}{p.part === 6 && p.props.width && <i>{t('T', 'D')} {fmt(lang, p.props.width.value, 0)}</i>}{p.levels.coarse && <i className="lod" title="VDI 3805, 970.02">{t('Grob', 'Coarse')}</i>}{p.levels.fine && <i className="lod" title="VDI 3805, 970.03">{t('Fein', 'Fine')}</i>}</span></div>
                 <span className="acts">{(p.levels.coarse || p.levels.fine) && <button onClick={() => show(snapshotOf(p, db))}>{t('Ansehen', 'View')}</button>}

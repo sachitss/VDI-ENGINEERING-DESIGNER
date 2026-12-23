@@ -260,14 +260,14 @@ function buildScene(sol: Solution, vis: Vis, ink: string): THREE.Group {
 }
 
 export function View3D({ preset, fit, focus }: { preset: Camera; fit: number; focus: number }) {
-  const { sol, select, selected, picked, pick, movable, tool, setTool, snap, ghosts, lang, t, vis, placing, place, change, dim, setVis } = useApp();
+  const { sol, select, selected, picked, pick, movable, tool, setTool, snap, ghosts, lang, t, vis, placing, place, change, dim, setVis, menuAt, zoomStep } = useApp();
   const ink = useInk();
   const host = useRef<HTMLDivElement>(null);
   const tags = useRef<HTMLDivElement>(null);
   /** First object of object to object, and a distance that is not kept. */
   const [first, setFirst] = useState<string | null>(null);
   const [temp, setTemp] = useState<Omit<Dimension, 'id'> | null>(null);
-  const api = useRef<{ scene: THREE.Scene; render: () => void; view: (p: Camera) => void; focus: (ids: string[]) => void; steer: () => void; controls: () => OrbitControls<THREE.PerspectiveCamera | THREE.OrthographicCamera>; group: THREE.Group | null; clip: THREE.Plane; ghost: () => void; tag: (key: string, list: { at: Vec3; text: string; kind: string }[]) => void } | null>(null);
+  const api = useRef<{ scene: THREE.Scene; render: () => void; view: (p: Camera) => void; zoom: (k: number, at?: { x: number; y: number }) => void; focus: (ids: string[]) => void; steer: () => void; controls: () => OrbitControls<THREE.PerspectiveCamera | THREE.OrthographicCamera>; group: THREE.Group | null; clip: THREE.Plane; ghost: () => void; tag: (key: string, list: { at: Vec3; text: string; kind: string }[]) => void } | null>(null);
   const [points, setPoints] = useState<THREE.Vector3[]>([]);
   const [cut, setCut] = useState(0.9);
   const [failed, setFailed] = useState(false);
@@ -276,7 +276,7 @@ export function View3D({ preset, fit, focus }: { preset: Camera; fit: number; fo
   const [way, setWay] = useState<Vec3 | null>(null);
   const [from, setFrom] = useState<Vec3 | null>(null);
   const spot = placing?.mode === 'room' ? placing : null;
-  const state = { sol, select, preset, measure: vis.measure, picked, pick, movable, tool, setTool, snap, from, spot, change, place, dim, first, points, orbit: vis.orbit, only: vis.only };
+  const state = { sol, select, preset, measure: vis.measure, picked, pick, movable, tool, setTool, snap, from, spot, change, place, dim, first, points, orbit: vis.orbit, only: vis.only, menuAt };
   const live = useRef(state);
   live.current = state;
 
@@ -383,9 +383,28 @@ export function View3D({ preset, fit, focus }: { preset: Camera; fit: number; fo
       controls.update();
       render();
     };
-    api.current = { scene, render, view, focus: focusOn, steer, controls: () => controls, group: null, clip, ghost: () => {}, tag };
+    /** Moves the camera nearer or further away; what lies in the middle or at `at` stays there. */
+    const zoom = (k: number, at?: { x: number; y: number }) => {
+      const r = renderer.domElement.getBoundingClientRect();
+      const q = at ? new THREE.Vector2(((at.x - r.left) / r.width) * 2 - 1, 1 - ((at.y - r.top) / r.height) * 2) : new THREE.Vector2();
+      const { target } = controls;
+      const dir = camera.position.clone().sub(target).normalize();
+      const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(dir, target);
+      const point = () => { camera.updateMatrixWorld(); const c = new THREE.Raycaster(); c.setFromCamera(q, camera); return c.ray.intersectPlane(plane, new THREE.Vector3()) ?? target.clone(); };
+      const before = point();
+      const away = Math.max(0.15, Math.min(150, camera.position.distanceTo(target) * k));
+      if (camera instanceof THREE.PerspectiveCamera) camera.position.copy(target).addScaledVector(dir, away);
+      else { camera.zoom = Math.max(0.1, Math.min(200, camera.zoom / k)); camera.updateProjectionMatrix(); }
+      const by = before.sub(point());
+      camera.position.add(by);
+      target.add(by);
+      controls.update();
+      render();
+    };
+    api.current = { scene, render, view, zoom, focus: focusOn, steer, controls: () => controls, group: null, clip, ghost: () => {}, tag };
     const ro = new ResizeObserver(resize); ro.observe(el);
     let down = [0, 0];
+    let right: [number, number] | null = null;
     const ray = new THREE.Raycaster();
     const canvas = renderer.domElement;
     /** Sets the ray through the pointer. */
@@ -428,6 +447,7 @@ export function View3D({ preset, fit, focus }: { preset: Camera; fit: number; fo
     let frame: { x: number; y: number; add: boolean } | null = null;
     let handled = false;
     const press = (e: PointerEvent) => {
+      if (e.target === canvas && e.button === 2) right = [e.clientX, e.clientY];
       if (e.target !== canvas || e.button !== 0) return;
       down = [e.clientX, e.clientY];
       handled = false;
@@ -505,6 +525,14 @@ export function View3D({ preset, fit, focus }: { preset: Camera; fit: number; fo
     canvas.addEventListener('pointermove', pull);
     canvas.addEventListener('pointerup', release);
     canvas.addEventListener('pointercancel', stop);
+    // A drag with the right button moves the picture, so the menu waits until the button is up again.
+    const ask = (e: MouseEvent) => {
+      const s = live.current;
+      if (s.spot) s.place(null); else if (s.tool) s.setTool(null); else s.menuAt(e.clientX, e.clientY, idAt(e) ?? null);
+    };
+    const lift = (e: PointerEvent) => { if (e.button !== 2 || !right) return; const still = Math.hypot(e.clientX - right[0], e.clientY - right[1]) < 5; right = null; if (still) ask(e); };
+    canvas.addEventListener('pointerup', lift);
+    canvas.addEventListener('contextmenu', (e) => { e.preventDefault(); if (e.button !== 2 && !right) ask(e); });
     addEventListener('keydown', cancel);
     /** Place under the pointer: on the wall it points at, or on the level where the product will stand. Null outside the room. */
     const spotAt = (e: MouseEvent, p: Extract<Placing, { mode: 'room' }>): Pick<FreeProduct, 'x' | 'y' | 'z' | 'turns'> | null => {
@@ -723,6 +751,8 @@ export function View3D({ preset, fit, focus }: { preset: Camera; fit: number; fo
     a.render();
     return () => { a.scene.remove(g); g.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); (m.material as THREE.Material | undefined)?.dispose(); }); a.render(); };
   }, [ghosts]);
+  const zoomed = useRef(zoomStep.n);
+  useEffect(() => { if (zoomStep.n !== zoomed.current) api.current?.zoom(zoomStep.k, zoomStep.at); zoomed.current = zoomStep.n; }, [zoomStep]);
   const focused = useRef(focus);
   useEffect(() => { if (focus !== focused.current && live.current.picked.length) api.current?.focus(live.current.picked); focused.current = focus; }, [focus]);
   useEffect(() => { if (!vis.measure) setPoints([]); }, [vis.measure]);
