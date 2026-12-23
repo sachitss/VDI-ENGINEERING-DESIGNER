@@ -108,8 +108,13 @@ export function findClashes(design: Design, net: Network, geo: Geometry, sizes: 
   const together = (a: string, b: string) => bundle.has(a) && bundle.get(a) === bundle.get(b);
 
   const best = new Map<string, Clash>();
+  // Most pairs are far apart: comparing their boxes first keeps large buildings fast.
+  const reach = Math.max(design.rules.clearanceMm, rules.distanceMm ?? 0, ...Object.values(rules.pairs).map((p) => p?.mm ?? 0)) / 1000 + 2 * ins + 0.001;
+  const hull = solids.map(({ shape: s }) => { const k = new Float64Array(6); for (let i = 0; i < 3; i++) { k[i] = s.type === 'box' ? s.min[i]! : Math.min(s.a[i]!, s.b[i]!) - s.r; k[i + 3] = (s.type === 'box' ? s.max[i]! : Math.max(s.a[i]!, s.b[i]!) + s.r) + reach; } return k; });
+  const far = (a: Float64Array, b: Float64Array) => { for (let i = 0; i < 3; i++) if (a[i]! > b[i + 3]! || b[i]! > a[i + 3]!) return true; return false; };
   for (let i = 0; i < solids.length; i++) {
     for (let j = i + 1; j < solids.length; j++) {
+      if (far(hull[i]!, hull[j]!)) continue;
       const [a, b] = [solids[i]!, solids[j]!];
       if (a.owner === b.owner || a.near.has(b.owner) || b.near.has(a.owner) || together(a.owner, b.owner)) continue;
       const pair = rules.pairs[pairOf(a.group, b.group)];

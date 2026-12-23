@@ -4,6 +4,9 @@ import { supportOf, type Geometry } from './geometry';
 import type { Hydraulics } from './hydraulics';
 import type { Design, Network } from './model';
 import type { Sizes } from './sizing';
+import { area, badRooms, frameOf, plantRoom } from './building';
+import { isPlaced } from './house';
+import { radiatorOutputs } from './radiator';
 
 export type Severity = 'error' | 'warning' | 'info';
 export interface Issue {
@@ -61,7 +64,7 @@ export function evaluate(design: Design, net: Network, flows: FlowResult, sizes:
 
   for (const c of net.components.values()) {
     const r = hyd.comps.get(c.id);
-    if (r && r.dp.value === null) add('warning', 'data', r.dp.source === 'generatorDp' ? 'missingGeneratorDp' : r.dp.source === 'consumerDp' ? 'missingConsumerDp' : 'missingKvs', c.id, { name: c.label });
+    if (r && r.dp.value === null) add('warning', 'data', r.dp.source === 'generatorDp' ? 'missingGeneratorDp' : r.dp.source === 'indoorDp' ? 'missingUnitDp' : r.dp.source === 'consumerDp' ? 'missingConsumerDp' : 'missingKvs', c.id, { name: c.label });
     const o = overrides[c.id];
     if (o?.reversed && ['pump', 'check', 'mix3', 'strainer', 'flowmeter'].includes(c.kind)) add('error', 'assembly', 'reversed', c.id);
     const pr = o?.product?.props;
@@ -92,10 +95,12 @@ export function evaluate(design: Design, net: Network, flows: FlowResult, sizes:
   }
   if (geo.top > room.height) add('error', 'geometry', 'tooHigh', 'hs', { need: f(geo.top, 2), have: room.height });
   if (geo.extent.x + 0.1 > room.length) add('error', 'geometry', 'tooLong', 'hs', { need: f(geo.extent.x + 0.1, 2), have: room.length });
-  if (geo.extent.y + 0.8 > room.width) add('warning', 'geometry', 'noAccess', 'hr', { need: f(geo.extent.y + 0.8, 2), have: room.width });
+  if (geo.extent.y + (design.building ? 0.7 : 0.8) > room.width) add('warning', 'geometry', 'noAccess', 'hr', { need: f(geo.extent.y + 0.8, 2), have: room.width });
   for (const b of geo.free) if (b.shape.type === 'box') {
     const { min, max } = b.shape;
     const e = 1e-4;
+    if (design.building && !inside(design, min, max)) { add('warning', 'geometry', 'outsideRoom', b.comp); continue; }
+    if (design.building) continue;
     if (min[0] < -e || min[1] < -e || min[2] < -e || max[0] > room.length + e || max[1] > room.width + e || max[2] > room.height + e) add('error', 'geometry', 'outsideRoom', b.comp);
   }
   for (const x of design.free ?? []) {
@@ -104,10 +109,65 @@ export function evaluate(design: Design, net: Network, flows: FlowResult, sizes:
     if (qa === 'RED') add('warning', 'data', 'productQa', x.id);
     if (!supportOf(room, x)) add('warning', 'geometry', 'unsupported', x.id);
   }
+  if (design.building) house(design, geo, add);
   if (design.free?.length) add('info', 'data', 'freeProducts', design.free[0]!.id, { n: design.free.length });
   const placeholders = [...geo.bodies, ...geo.free].filter((b) => !b.detail && b.basis === 'placeholder').length;
   if (placeholders) add('info', 'data', 'placeholders', 'gen', { n: placeholders });
 
   const order: Severity[] = ['error', 'warning', 'info'];
   return out.sort((a, b) => order.indexOf(a.severity) - order.indexOf(b.severity));
+}
+
+/** Above this the floor surface gets warmer than people accept; common limit for occupied areas. */
+const FLOOR_MAX_W = 100;
+
+/** Free products in a building have to stand in one of its rooms or outside. */
+function inside(d: Design, min: readonly number[], max: readonly number[]): boolean {
+  const b = d.building!;
+  const f = frameOf(b);
+  const [x0, x1, y0, y1] = [min[0]! + f.ox, max[0]! + f.ox, min[1]! + f.oy, max[1]! + f.oy];
+  if (x1 < 0 || y1 < 0 || x0 > b.length || y0 > b.width) return true;
+  return b.storeys.some((s, i) => min[2]! > f.levels[i]! - 0.01 && max[2]! < f.levels[i]! + s.height + 0.01 && s.rooms.some((r) => x0 >= r.x - 0.01 && y0 >= r.y - 0.01 && x1 <= r.x + r.l + 0.01 && y1 <= r.y + r.w + 0.01));
+}
+
+function house(d: Design, geo: Geometry, add: (severity: Severity, area: Issue['area'], code: string, target: string, args?: Issue['args']) => void) {
+  const b = d.building!;
+  const placed = d.circuits.flatMap((c) => c.consumers.filter((u) => u.place).map((u) => ({ c, u, id: `${c.id}.${u.id}` })));
+  if (!plantRoom(b)) add(placed.length ? 'error' : 'info', 'geometry', 'noPlantRoom', 'gen');
+  const home = plantRoom(b);
+  for (const s of b.storeys) {
+    for (const id of badRooms(b, s)) add('error', 'geometry', 'roomOverlap', id, { name: s.rooms.find((r) => r.id === id)!.name });
+    for (const r of s.rooms) if (r.demand > 0 && !placed.some((x) => x.u.place!.room === r.id)) add('warning', 'thermal', 'roomCold', r.id, { name: r.name, kw: f(area(r) * r.demand / 1000, 2) });
+  }
+  if (!b.shaft && home && placed.some((x) => x.u.place!.storey !== b.storeys[home.storey]!.id)) add('error', 'geometry', 'noShaft', 'gen');
+  for (const c of d.circuits) {
+    if (c.type !== 'floor' || !isPlaced(d, c)) continue;
+    if (!c.manifold) add('error', 'geometry', 'noManifold', `circuit:${c.id}`, { name: c.name });
+    if (!c.supply.some((x) => x.kind === 'limiter')) add('warning', 'assembly', 'noLimiter', `${c.id}.${c.consumers[0]!.id}`, { name: c.name });
+  }
+  for (const { c, u, id } of placed) {
+    const p = u.place!;
+    const s = b.storeys.find((x) => x.id === p.storey);
+    const r = s?.rooms.find((x) => x.id === p.room);
+    if (!s || !r) continue;
+    if (c.type === 'floor') {
+      const q = (u.loadKw * 1000) / area(r);
+      if (q > FLOOR_MAX_W) add('warning', 'thermal', 'floorDense', id, { name: u.name, q: f(q, 0), max: FLOOR_MAX_W });
+      const loop = geo.house?.loops.get(id);
+      if (loop && loop.count > 1) add('info', 'hydraulics', 'loopSplit', id, { name: u.name, m: f(loop.length, 0), k: loop.count });
+    }
+    if (c.type === 'radiator') {
+      const len = p.size[0] / 1000;
+      if (len > (p.turns % 2 ? r.w : r.l) - b.innerWall) add('error', 'geometry', 'heatersClash', id, { name: u.name });
+      if (s.openings.some((o) => o.kind === 'door' && (o.dir === 1) === (p.turns % 2 === 1) && Math.abs((o.dir ? o.x - p.x : o.y - p.y)) < 0.3 && Math.abs(o.dir ? o.y - p.y : o.x - p.x) < (len + o.width) / 2)) add('error', 'geometry', 'heaterAtDoor', id, { name: u.name });
+    }
+  }
+  for (const [id, r] of radiatorOutputs(d)) if (r.gives < r.needs * 0.97) add('warning', 'thermal', 'radiatorWeak', id, { name: r.name, q: f(r.gives, 0), need: f(r.needs, 0), s: r.supplyT, r: r.returnT });
+  const bare = placed.filter((x) => (x.c.type === 'radiator' || x.c.type === 'floor') && !x.u.valve);
+  if (bare.length) add('warning', 'assembly', 'noZoneValve', bare[0]!.id, { k: bare.length });
+  if (placed.length && !b.controls) add('info', 'assembly', 'noControls', 'gen');
+  for (const id of geo.house?.forced ?? []) add('error', 'geometry', 'noRoute', id);
+  const n = geo.house?.passes ?? [];
+  if (n.length) add('info', 'geometry', 'passes', n[0]!.pipe, { walls: n.filter((x) => x.through !== 'floor').length, floors: n.filter((x) => x.through === 'floor').length });
+  if (b.outdoor && geo.house) add('info', 'geometry', 'outdoorFrost', 'gen');
 }

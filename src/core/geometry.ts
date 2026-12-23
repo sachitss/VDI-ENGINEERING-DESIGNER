@@ -2,6 +2,8 @@ import type { Component, Design, FreeProduct, Network, Pipe, Mount } from './mod
 import { indexPipes } from './network';
 import { faceToFace, flangeOd } from './pipes';
 import type { Sizes } from './sizing';
+import { frameOf, plantRoom } from './building';
+import { buildHouse, isRouted, unitSize, SECOND, type HouseResult } from './house';
 
 /** Metres. x along the manifold, y from the back wall into the room, z up. */
 export type Vec3 = [number, number, number];
@@ -30,9 +32,13 @@ export interface Geometry {
   /** Highest installed point; compared with the room height. */
   top: number;
   extent: { x: number; y: number };
+  /** Pipes and floor heating loops outside the plant room. */
+  house?: HouseResult;
 }
 
 const GAP = 0.08; // straight pipe between two components
+/** Threaded or press-fitted valves for small plants: usual lengths, no standard and no product. */
+const THREADED: Partial<Record<Component['kind'], number>> = { shutoff: 0.07, strainer: 0.08, check: 0.065, mix3: 0.09, balancing: 0.09, flowmeter: 0.11 };
 const mm = (v: number) => v / 1000;
 export const dist = (a: Vec3, b: Vec3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 
@@ -40,7 +46,12 @@ export const dist = (a: Vec3, b: Vec3) => Math.hypot(a[0] - b[0], a[1] - b[1], a
 function inlineLength(c: Component, dn: number, design: Design): { len: number; basis: Body['basis'] } {
   const cat = design.overrides[c.id]?.product?.props.length;
   if (cat) return { len: mm(cat.value), basis: 'catalogue' };
+  const small = design.rules.joints === 'threaded' && dn <= 50 ? THREADED[c.kind] : undefined;
+  if (small) return { len: small * (dn > 25 ? 1.4 : 1), basis: 'placeholder' };
   switch (c.kind) {
+    case 'indoor': return { len: 0.4, basis: 'placeholder' };
+    case 'airSep': return { len: 0.12, basis: 'placeholder' };
+    case 'limiter': case 'vent': case 'drain': case 'gauge': return { len: 0.05, basis: 'placeholder' };
     case 'shutoff': return { len: mm(faceToFace(dn, 14)), basis: 'standard' };
     case 'strainer': case 'check': case 'mix3': case 'balancing': return { len: mm(faceToFace(dn, 1)), basis: 'standard' };
     case 'pump': return { len: dn <= 32 ? 0.18 : dn <= 40 ? 0.25 : dn <= 65 ? 0.34 : 0.45, basis: 'placeholder' };
@@ -52,7 +63,8 @@ function inlineLength(c: Component, dn: number, design: Design): { len: number; 
 function inlineRadius(c: Component, dn: number, design: Design): number {
   const w = design.overrides[c.id]?.product?.props.width;
   if (w) return mm(w.value) / 2;
-  if (c.kind === 'sensor' || c.kind === 'tee' || c.kind === 'bypassTee' || c.kind === 'safety' || c.kind === 'expansion') return mm(flangeOd(dn)) / 3;
+  if (design.rules.joints === 'threaded' && dn <= 50) return mm(dn) * (c.kind === 'pump' ? 2.2 : 1.1) + 0.008;
+  if (['limiter', 'vent', 'drain', 'gauge'].includes(c.kind) || c.kind === 'sensor' || c.kind === 'tee' || c.kind === 'bypassTee' || c.kind === 'safety' || c.kind === 'expansion') return mm(flangeOd(dn)) / 3;
   return (mm(flangeOd(dn)) / 2) * (c.kind === 'pump' ? 1.2 : 1);
 }
 
@@ -92,7 +104,7 @@ export function onWall(room: Room, x: Omit<FreeProduct, 'id' | 'product'>): Spot
 
 /** Geometry engine: places the plant-room equipment and routes every plant-room pipe orthogonally. */
 export function buildGeometry(design: Design, net: Network, sizes: Sizes): Geometry {
-  const { rules, plant, circuits } = design;
+  const { rules, plant, circuits, room } = design;
   const bodies: Body[] = [];
   const ports = new Map<string, Vec3>();
   const routes = new Map<string, Vec3[]>();
@@ -100,9 +112,15 @@ export function buildGeometry(design: Design, net: Network, sizes: Sizes): Geome
   const dnOf = (id: string) => design.overrides[id]?.product?.props.dn?.value ?? sizes.comps.get(id) ?? 25;
   const ins = mm(rules.insulationMm);
   const clear = mm(rules.clearanceMm);
+  const threaded = rules.joints === 'threaded';
+  const gapLen = threaded ? 0.05 : GAP;
+  const house = design.building && plantRoom(design.building) ? design.building : null;
+  /** In a building pipes run on a 0.1 m grid, so the plant stands on it too. */
+  const grid = (v: number, up = true) => (house ? Math.round(((up ? Math.ceil((v - 0.05) * 10 - 1e-6) : Math.round((v - 0.05) * 10)) / 10 + 0.05) * 1000) / 1000 : v);
+  const split = !!house?.outdoor && plant.supply.some((x) => x.kind === 'indoor');
 
   /** Place in-line components along an axis starting at `start`; dir is the direction of flow. */
-  const stack = (ids: string[], start: Vec3, axis: 0 | 2, dir: 1 | -1, gap = GAP): Vec3 => {
+  const stack = (ids: string[], start: Vec3, axis: 0 | 2, dir: 1 | -1, gap = gapLen): Vec3 => {
     let at = [...start] as Vec3;
     for (const id of ids) {
       const c = comp(id);
@@ -118,6 +136,12 @@ export function buildGeometry(design: Design, net: Network, sizes: Sizes): Geome
   };
   const placeInline = (c: Component, a: Vec3, b: Vec3, dn: number, basis: Body['basis']) => {
     const r = inlineRadius(c, dn, design);
+    if (c.kind === 'indoor') {
+      const size = (unitSize(design.overrides.gen?.product, 'indoor') ?? [400, 300, 720]).map(mm) as Vec3;
+      ports.set(`${c.id}|in`, [a[0] + size[0] / 2, a[1], a[2] + size[1]]); ports.set(`${c.id}|out`, [a[0] + size[0], a[1], a[2]]); ports.set(`${c.id}|mid`, [a[0] + size[0] / 2, a[1], a[2]]);
+      bodies.push({ comp: c.id, basis: unitSize(design.overrides.gen?.product, 'indoor') ? 'catalogue' : 'placeholder', shape: { type: 'box', min: [a[0], Math.max(0.01, a[1] - size[1] / 2), a[2] - size[2] / 2], max: [a[0] + size[0], Math.max(0.01, a[1] - size[1] / 2) + size[1], a[2] + size[2] / 2] } });
+      return;
+    }
     ports.set(`${c.id}|${c.kind === 'mix3' ? 'a' : 'in'}`, a);
     ports.set(`${c.id}|out`, b);
     ports.set(`${c.id}|mid`, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2]);
@@ -131,8 +155,8 @@ export function buildGeometry(design: Design, net: Network, sizes: Sizes): Geome
       bodies.push({ comp: c.id, basis: 'catalogue', shape: { type: 'box', min: [vertical ? x[0] - r : x[0], y[0], vertical ? z[0] : z[0] - r], max: [vertical ? x[1] + r : x[1], y[0] + reach, vertical ? z[1] : z[1] + r] } });
     }
   };
-  const inlineTotal = (ids: string[]) => ids.reduce((s, id) => s + inlineLength(comp(id), dnOf(id), design).len + GAP, GAP);
-  const maxFlange = Math.max(...[...sizes.comps.entries()].filter(([id]) => circuits.some((c) => id.startsWith(`${c.id}.`))).map(([, dn]) => mm(flangeOd(dn))), 0.1);
+  const inlineTotal = (ids: string[]) => ids.reduce((s, id) => s + inlineLength(comp(id), dnOf(id), design).len + gapLen, gapLen);
+  const maxFlange = Math.max(...[...sizes.comps.entries()].filter(([id]) => circuits.some((c) => id.startsWith(`${c.id}.`))).map(([, dn]) => (threaded && dn <= 50 ? mm(dn) * 2.2 + 0.03 : mm(flangeOd(dn)))), threaded ? 0.05 : 0.1);
 
   // --- Generator and decoupler ---
   const genSize: Vec3 = [
@@ -141,37 +165,72 @@ export function buildGeometry(design: Design, net: Network, sizes: Sizes): Geome
     mm(design.overrides.gen?.product?.props.height?.value ?? 1600),
   ];
   const genBasis: Body['basis'] = design.overrides.gen?.product?.props.height ? 'catalogue' : 'placeholder';
-  const rowY = Math.max(0.55, genSize[1] / 2 + 0.1);
   const sepIsBuffer = plant.decoupling === 'buffer';
   const sepD = sepIsBuffer ? ((plant.bufferLitres / 1000) * 4 / (Math.PI * 2.2)) ** (1 / 3) : Math.max(sizes.separatorD, 0.12);
   const sepH = sepIsBuffer ? sepD * 2.2 : Math.max(1.2, sepD * 5);
+  const rowY = grid(split ? Math.max(0.25, sepD / 2 + 0.05) : Math.max(house ? 0.25 : 0.55, genSize[1] / 2 + 0.1));
   const sepBase = sepIsBuffer ? 0.1 : 0.25;
-  const zHigh = Math.min(sepBase + sepH * 0.88, genSize[2] - 0.15);
+  const zHigh = Math.min(sepBase + sepH * 0.88, (split ? 1.5 : genSize[2]) - 0.15);
   const zLow = sepBase + sepH * 0.12;
   const plantIds = (side: 's' | 'r') => (side === 's' ? plant.supply : plant.ret).map((x) => `plant.${side}.${x.id}`);
   const genX = 0.3;
-  const runLen = Math.max(inlineTotal(plantIds('s')), inlineTotal(plantIds('r'))) + 0.2;
-  const sepX = genX + genSize[0] + runLen + sepD / 2;
-  bodies.push({ comp: 'gen', shape: { type: 'box', min: [genX, rowY - genSize[1] / 2, 0.05], max: [genX + genSize[0], rowY + genSize[1] / 2, 0.05 + genSize[2]] }, basis: genBasis });
+  const inner = split ? 0 : genSize[0];
+  const runLen = Math.max(inlineTotal(plantIds('s')), inlineTotal(plantIds('r')) + (split ? 0.75 : 0)) + 0.2;
+  const sepX = genX + inner + runLen + sepD / 2;
+  /** Ends of plant-room pipes that go on in the building. */
+  const ends: { port: string; way: Vec3[] }[] = [];
+  const ceiling: readonly [number, number] = house ? [round(room.height - house.drop), round(room.height - house.drop - SECOND)] : [0, 0];
+  if (split) {
+    // The generator stands outside. Water pipes connect it with the indoor unit and the return of the plant.
+    const o = house!.outdoor!;
+    const f = frameOf(house!);
+    const size = (unitSize(design.overrides.gen?.product, 'outdoor') ?? [genSize[0] * 1000, genSize[1] * 1000, genSize[2] * 1000]).map(mm) as Vec3;
+    const real = design.overrides.gen?.product?.props.height ? genSize : size;
+    const [hx, hy] = o.turns % 2 ? [real[1] / 2, real[0] / 2] : [real[0] / 2, real[1] / 2];
+    const [cx, cy, z] = [o.x - f.ox, o.y - f.oy, f.ground + 0.1];
+    bodies.push({ comp: 'gen', shape: { type: 'box', min: [cx - hx, cy - hy, z], max: [cx + hx, cy + hy, z + real[2]] }, basis: genBasis });
+    const back = [[0, -1], [1, 0], [0, 1], [-1, 0]][o.turns]!;
+    const along = [[1, 0], [0, 1], [-1, 0], [0, -1]][o.turns]!;
+    const deep = o.turns % 2 ? hx : hy;
+    const at = (k: number, d: number, h: number): Vec3 => { const p = [cx + back[0]! * d + along[0]! * k, cy + back[1]! * d + along[1]! * k]; return [p[0]!, p[1]!, h]; };
+    const cell = (p: Vec3): Vec3 => { const q = (v: number, off: number) => Math.round((Math.floor((v + off) * 10 + 1e-6) / 10 + 0.05 - off) * 1000) / 1000; return [q(p[0], f.ox), q(p[1], f.oy), p[2]]; };
+    for (const [port, k] of [['gen|out', real[0] / 2 - 0.09], ['gen|in', real[0] / 2 - 0.29]] as const) {
+      const p = at(k, deep, z + 0.2);
+      const q = cell(at(k, deep + 0.15, z + 0.2));
+      const turnAt: Vec3 = o.turns % 2 ? [q[0], p[1], p[2]] : [p[0], q[1], p[2]];
+      ports.set(port, p);
+      ends.push({ port, way: [p, turnAt, q, [q[0], q[1], ceiling[0]]] });
+    }
+  } else bodies.push({ comp: 'gen', shape: { type: 'box', min: [genX, rowY - genSize[1] / 2, 0.05], max: [genX + genSize[0], rowY + genSize[1] / 2, 0.05 + genSize[2]] }, basis: genBasis });
   bodies.push({ comp: 'sep', shape: { type: 'cyl', a: [sepX, rowY, sepBase], b: [sepX, rowY, sepBase + sepH], r: sepD / 2 }, basis: 'placeholder' });
-  ports.set('gen|out', [genX + genSize[0], rowY, zHigh]);
-  ports.set('gen|in', [genX + genSize[0], rowY, zLow]);
+  if (!split) { ports.set('gen|out', [genX + genSize[0], rowY, zHigh]); ports.set('gen|in', [genX + genSize[0], rowY, zLow]); }
   ports.set('sep|pIn', [sepX - sepD / 2, rowY, zHigh]);
   ports.set('sep|pOut', [sepX - sepD / 2, rowY, zLow]);
   ports.set('sep|sOut', [sepX + sepD / 2, rowY, zHigh]);
   ports.set('sep|sIn', [sepX + sepD / 2, rowY, zLow]);
-  stack(plantIds('s'), ports.get('gen|out')!, 0, 1);
-  stack(plantIds('r'), ports.get('sep|pOut')!, 0, -1);
+  stack(plantIds('s'), split ? [genX - gapLen, rowY, zHigh] : ports.get('gen|out')!, 0, 1);
+  const retEnd = stack(plantIds('r'), ports.get('sep|pOut')!, 0, -1);
+  if (split) {
+    const first = `plant.s.${plant.supply[0]!.id}`;
+    const p = ports.get(`${first}|in`)!;
+    const x = grid(p[0], false);
+    ends.push({ port: `${first}|in`, way: [p, [p[0], p[1], p[2] + 0.06], [x, p[1], p[2] + 0.06], [x, p[1], ceiling[0]]] });
+    const last = plant.ret[plant.ret.length - 1];
+    const from = last ? ports.get(`plant.r.${last.id}|out`)! : ports.get('sep|pOut')!;
+    // Beside the supply line, so that both can rise to the ceiling.
+    const [rx, ry] = [grid(retEnd[0], false), rowY + 0.3];
+    ends.push({ port: last ? `plant.r.${last.id}|out` : 'sep|pOut', way: [from, [rx, rowY, zLow], [rx, ry, zLow], [rx, ry, ceiling[0]]] });
+  }
 
   // --- Headers: supply behind, return in front and lower ---
   const hR = mm(sizes.header.od) / 2;
   const planeGap = Math.max(maxFlange * 1.2 + 2 * ins, 2 * (hR + ins)) + clear + 0.05;
   const ySup = rowY;
-  const yRet = rowY + planeGap;
-  const zSup = 0.95;
+  const yRet = grid(rowY + planeGap);
+  const zSup = threaded ? 0.7 : 0.95;
   const zRet = zSup - Math.max(0.3, 2 * (hR + ins) + clear);
-  const pitch = Math.max(0.45, 2 * (maxFlange * 1.1 + clear) + 0.04);
-  const headX = sepX + sepD / 2 + 0.75;
+  const pitch = (house ? (v: number) => Math.ceil(v * 5 - 1e-6) / 5 : (v: number) => v)(Math.max(threaded ? 0.4 : 0.45, 2 * (maxFlange * 1.1 + clear) + 0.04));
+  const headX = house ? grid(sepX + sepD / 2 + 0.6 + 0.07 + pitch * 0.25) - 0.07 - pitch * 0.25 : sepX + sepD / 2 + 0.75;
   const headLen = circuits.length * pitch + 0.1;
   bodies.push({ comp: 'hs', shape: { type: 'cyl', a: [headX, ySup, zSup], b: [headX + headLen, ySup, zSup], r: hR }, basis: 'standard' });
   bodies.push({ comp: 'hr', shape: { type: 'cyl', a: [headX, yRet, zRet], b: [headX + headLen, yRet, zRet], r: hR }, basis: 'standard' });
@@ -200,7 +259,7 @@ export function buildGeometry(design: Design, net: Network, sizes: Sizes): Geome
       const id = `${c.id}.r.${it.id}`;
       const dn = dnOf(id);
       const { len, basis } = inlineLength(comp(id), dn, design);
-      z += GAP;
+      z += gapLen;
       if (it.kind === 'bypassTee' && valve) z = Math.max(z, valveZ - len / 2);
       placeInline(comp(id), [xr, yRet, z + len], [xr, yRet, z], dn, basis);
       z += len;
@@ -213,8 +272,8 @@ export function buildGeometry(design: Design, net: Network, sizes: Sizes): Geome
       ports.set(`${c.id}.s.${valve.id}|b`, v);
       routes.set(`${teeId}.byp>${c.id}.s.${valve.id}.b`, clean([t, [xr, ySup, t[2]], [xr, ySup, v[2]], v]));
     }
-    tops.push(topS[2], z + GAP);
-    exits.push({ cid: c.id, xs, xr, s: topS, r: [xr, yRet, z + GAP] });
+    tops.push(topS[2], z + gapLen);
+    exits.push({ cid: c.id, xs, xr, s: topS, r: [xr, yRet, z + gapLen] });
   });
 
   // All branches leave through the back wall on two levels.
@@ -227,16 +286,23 @@ export function buildGeometry(design: Design, net: Network, sizes: Sizes): Geome
     const first = c.ret.length ? `${c.id}.r.${c.ret[0]!.id}|in` : `hr|i${circuits.indexOf(c)}`;
     const ps = outOf.get(last);
     const pr = into.get(first);
+    if (house && isRouted(design, c)) {
+      ends.push({ port: last, way: [ports.get(last)!, [e.xs, ySup, ceiling[0]]] }, { port: first, way: [ports.get(first)!, [e.xr, yRet, ceiling[0]]] });
+      continue;
+    }
     if (ps) routes.set(ps.id, clean([ports.get(last)!, [e.xs, ySup, zExit], [e.xs, 0, zExit]]));
     if (pr) routes.set(pr.id, clean([[e.xr, 0, zExit], [e.xr, yRet, zExit], ports.get(first)!]));
   }
+
+  const built = house ? buildHouse({ design, net, sizes, ports, bodies, routes, ends, ceiling }) : undefined;
 
   // Remaining plant-room pipes are straight connections between placed ports.
   for (const p of net.pipes.values()) {
     if (routes.has(p.id)) continue;
     const a = ports.get(`${p.from.c}|${p.from.p}`);
     const b = ports.get(`${p.to.c}|${p.to.p}`);
-    if (a && b) routes.set(p.id, clean([a, b]));
+    // Without a shaft or a manifold a pipe in the building has no way yet.
+    if (a && b && !(split && (p.from.c === 'gen' || p.to.c === 'gen')) && !(p.length !== null && p.circuit)) routes.set(p.id, clean([a, b]));
   }
 
   const measured: Geometry['measured'] = new Map();
@@ -248,8 +314,9 @@ export function buildGeometry(design: Design, net: Network, sizes: Sizes): Geome
   addDetails(net, ports, bodies);
   return {
     bodies, free: (design.free ?? []).map((x) => ({ comp: x.id, shape: freeBox(x), basis: x.basis === 'placeholder' ? 'placeholder' : 'catalogue' })), ports, routes, measured,
-    top: zExit + maxBranchOd / 2 + ins,
-    extent: { x: headX + headLen, y: Math.max(yRet + maxFlange, rowY + genSize[1] / 2) },
+    top: built ? Math.max(...tops) + 0.05 : zExit + maxBranchOd / 2 + ins,
+    extent: { x: headX + headLen, y: Math.max(yRet + maxFlange, split ? yRet : rowY + genSize[1] / 2) },
+    ...(built && { house: built }),
   };
 }
 

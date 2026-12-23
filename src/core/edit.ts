@@ -18,7 +18,7 @@ export function cloneDesign(d: Design): Design {
 }
 
 /** Kinds that the engineer can insert into a chain. */
-export const INSERTABLE: Kind[] = ['shutoff', 'mix3', 'pump', 'check', 'strainer', 'balancing', 'flowmeter', 'sensor', 'bypassTee', 'safety', 'expansion'];
+export const INSERTABLE: Kind[] = ['shutoff', 'mix3', 'pump', 'check', 'strainer', 'balancing', 'flowmeter', 'sensor', 'bypassTee', 'safety', 'expansion', 'gauge', 'airSep', 'limiter', 'vent', 'drain'];
 
 interface Slot { circuit: string | null; side: 's' | 'r'; index: number }
 

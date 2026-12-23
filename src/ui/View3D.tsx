@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { frameOf } from '../core/building';
 import { beams } from '../core/clash';
+import { LOOP, shellOf } from '../core/house';
 import type { Solution } from '../core/engine';
 import type { Shape, Vec3 } from '../core/geometry';
 import { addDimension, between, dimensionOf, withRoom } from '../core/measure';
@@ -14,6 +16,7 @@ import { nameOf } from '../i18n';
 import { useApp, type Camera, type Placing, type Vis } from './context';
 import { dimLines, dimText, SPACE_COLOUR, spaceName } from './Measure';
 import { turning, useInk, ViewStyle } from './ViewStyle';
+import { StoreyBar } from './FloorPlan';
 import { DetailSwitch } from './DetailSwitch';
 import { bodyMaterial, inlineMatrix, linesOf, lineStyle, levelGeometry, pickLevel, portMarks, UPRIGHT } from './solids';
 
@@ -22,9 +25,26 @@ const V = (p: Vec3) => new THREE.Vector3(p[0], p[2], p[1]);
 const COLOURS: Record<string, number> = {
   s: 0xc8402f, r: 0x2f69b3, generator: 0x5b7f86, separator: 0x7d929b, pump: 0x2f3b40, mix3: 0xd98a2b, shutoff: 0x8b9aa1, strainer: 0x8a7a55,
   check: 0x6f8f6a, balancing: 0x3f8f7a, sensor: 0xb9c2c6, safety: 0xb03a5b, expansion: 0xb0413e, flowmeter: 0x6c5fa8, bypassTee: 0x2f69b3, tee: 0x888888,
+  indoor: 0x5b7f86, zoneValve: 0x8b9aa1, limiter: 0xb03a5b, airSep: 0x7d929b, vent: 0xb9c2c6, drain: 0x8b9aa1, gauge: 0xb9c2c6, consumer: 0xe9ecec,
 };
 
 const FREE_COLOUR = 0x6f8791;
+
+/** Space a house view shows, in plant coordinates. Null for a project that is only a plant room. */
+function shownBox(sol: Solution, only: Vis['only']): Box | null {
+  const b = sol.design.building;
+  if (!b) return null;
+  const { room } = sol.design;
+  if (only === 'plant') return { min: [0, 0, 0], max: [room.length, room.width, room.height] };
+  const f = frameOf(b);
+  const [x0, y0, x1, y1] = [-b.outerWall - f.ox, -b.outerWall - f.oy, b.length + b.outerWall - f.ox, b.width + b.outerWall - f.oy];
+  const used = b.storeys.map((s, i) => ({ s, i })).filter(({ s, i }) => (only === 'house' ? s.rooms.length : i === only));
+  const [lo, hi] = [used[0] ?? { s: b.storeys[0]!, i: 0 }, used[used.length - 1] ?? { s: b.storeys[0]!, i: 0 }];
+  const min: Vec3 = [x0, y0, f.levels[lo.i]! - (lo.i ? lo.s.buildUp + lo.s.slab : 0.25)];
+  const max: Vec3 = [x1, y1, f.levels[hi.i]! + hi.s.height];
+  if (b.outdoor && (only === 'house' || only === f.plant + 1)) { const [x, y] = [b.outdoor.x - f.ox, b.outdoor.y - f.oy]; min[0] = Math.min(min[0], x - 0.8); min[1] = Math.min(min[1], y - 0.8); max[0] = Math.max(max[0], x + 0.8); max[1] = Math.max(max[1], y + 0.8); }
+  return { min, max };
+}
 
 function pipeCurve(pts: Vec3[], od: number): THREE.CurvePath<THREE.Vector3> {
   const path = new THREE.CurvePath<THREE.Vector3>();
@@ -80,7 +100,7 @@ function placed(sol: Solution, id: string, detail: Vis['detail']): { level: Shap
     const { min, max } = shape.box;
     const centre = new THREE.Vector3((min[0] + max[0]) / 2, (min[1] + max[1]) / 2, min[2]);
     const at = V([(body.min[0] + body.max[0]) / 2, (body.min[1] + body.max[1]) / 2, body.min[2]]);
-    return { ...picked, matrix: new THREE.Matrix4().setPosition(at).multiply(new THREE.Matrix4().makeScale(0.001, 0.001, 0.001)).multiply(UPRIGHT).multiply(new THREE.Matrix4().setPosition(centre.negate())) };
+    return { ...picked, matrix: new THREE.Matrix4().setPosition(at).multiply(new THREE.Matrix4().makeRotationY(-(sol.design.building?.outdoor?.turns ?? 0) * Math.PI / 2)).multiply(new THREE.Matrix4().makeScale(0.001, 0.001, 0.001)).multiply(UPRIGHT).multiply(new THREE.Matrix4().setPosition(centre.negate())) };
   }
   const [a, b] = [sol.geo.ports.get(`${id}|${c.kind === 'mix3' ? 'a' : 'in'}`), sol.geo.ports.get(`${id}|out`)];
   if (!shape.axis || !a || !b) return null;
@@ -152,6 +172,41 @@ function buildScene(sol: Solution, vis: Vis, ink: string): THREE.Group {
       g.add(e);
     }
   }
+  const house = sol.design.building;
+  if (house) {
+    const f = frameOf(house);
+    if (vis.only !== 'plant') for (const [id, l] of sol.geo.house?.loops ?? []) {
+      const tube = new THREE.Mesh(new THREE.TubeGeometry(pipeCurve(l.line, LOOP.od / 1000), Math.max(2, (l.line.length - 1) * 4), LOOP.od / 2000, 6), bodyMaterial(0xe08a5a, vis));
+      tube.userData.id = id;
+      g.add(tube);
+    }
+    const solid = (min: Vec3, max: Vec3, colour: number, id: string) => {
+      const m = mesh({ type: 'box', min, max }, bodyMaterial(colour, vis));
+      m.userData.id = id;
+      g.add(m);
+      for (const e of linesOf(m.geometry, vis.shade, drawn ? ink : 0x24333a)) { e.position.copy(m.position); g.add(e); }
+    };
+    for (const i of house.items) {
+      const [a, c] = i.turns % 2 ? [i.size[1] / 2000, i.size[0] / 2000] : [i.size[0] / 2000, i.size[1] / 2000];
+      const [x, y, z] = [i.x - f.ox, i.y - f.oy, f.levels[house.storeys.findIndex((s) => s.id === i.storey)]!];
+      solid([x - a, y - c, z], [x + a, y + c, z + i.size[2] / 1000], 0xc9d3d8, i.id);
+    }
+    for (const v of sol.devices) if (v.at) solid([v.at[0] - 0.04, v.at[1] - 0.04, v.at[2] - 0.04], [v.at[0] + 0.04, v.at[1] + 0.04, v.at[2] + 0.04], 0x7a5bc0, v.id);
+    if (vis.structure) {
+      const look = { outer: mat(0xc3cdd0, { wireframe: false, transparent: true, opacity: 0.16, depthWrite: false }), inner: mat(0xc9d1d3, { wireframe: false, transparent: true, opacity: 0.22, depthWrite: false }), slab: mat(0xaab6ba, { wireframe: false, transparent: true, opacity: vis.only === 'house' ? 0.3 : 0.75, depthWrite: vis.only !== 'house' }), glass: mat(0x8fc4de, { wireframe: false, transparent: true, opacity: 0.4, depthWrite: false }) };
+      const edges: THREE.Vector3[] = [];
+      for (const w of shellOf(sol.design)) {
+        if (typeof vis.only === 'number' && w.storey !== vis.only) continue;
+        if (vis.only === 'plant' && w.kind === 'slab' && w.storey !== f.plant) continue;
+        const m = mesh({ type: 'box', min: w.min, max: w.max }, look[w.kind]);
+        m.userData = { ghost: true };
+        g.add(m);
+        const at = new THREE.EdgesGeometry(m.geometry).getAttribute('position');
+        for (let i = 0; i < at.count; i++) edges.push(new THREE.Vector3().fromBufferAttribute(at, i).add(m.position));
+      }
+      g.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(edges), new THREE.LineBasicMaterial({ color: 0x8fa1a8, transparent: true, opacity: 0.45 })));
+    }
+  }
   const { room } = sol.design;
   // Measuring grid, slightly in front of each surface. Whole metres are drawn darker.
   const lattice = (on: boolean, u: number, v: number, at: (a: number, b: number) => Vec3) => {
@@ -178,12 +233,14 @@ function buildScene(sol: Solution, vis: Vis, ink: string): THREE.Group {
   if (vis.structure) {
     const wall = mat(0xc9d1d3, { wireframe: false, transparent: true, opacity: 0.28, depthWrite: false });
     const box = (min: Vec3, max: Vec3, id?: string, m: THREE.Material = wall, face?: string) => { const x = mesh({ type: 'box', min, max }, m); if (id) x.userData.id = id; else x.userData = { ghost: true, face }; g.add(x); };
+    if (!house) {
     box([-0.2, -0.2, -0.15], [room.length + 0.2, room.width, 0], undefined, mat(0xb9c3c6, { wireframe: false }), 'room:floor');
     box([-0.2, -0.2, 0], [room.length + 0.2, 0, room.height], undefined, wall, 'room:back');
     box([-0.2, 0, 0], [0, room.width, room.height], undefined, wall, 'room:left');
     // The ceiling is only outlined so that it does not cover the plant.
     const [a, b, c, d] = [[0, 0], [room.length, 0], [room.length, room.width], [0, room.width]].map(([x, y]) => V([x!, y!, room.height])) as [THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3];
     g.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints([a, b, b, c, c, d, d, a]), new THREE.LineBasicMaterial({ color: 0x8fa1a8 })));
+    }
     for (const b of beams(sol.design)) if (b.shape.type === 'box') box(b.shape.min, b.shape.max, b.comp, mat(0x9aa6aa, { transparent: true, opacity: 0.75 }));
   }
   for (const c of sol.clashes) {
@@ -211,7 +268,7 @@ export function View3D({ preset, fit, focus }: { preset: Camera; fit: number; fo
   const [way, setWay] = useState<Vec3 | null>(null);
   const [from, setFrom] = useState<Vec3 | null>(null);
   const spot = placing?.mode === 'room' ? placing : null;
-  const state = { sol, select, preset, measure: vis.measure, picked, pick, movable, tool, setTool, snap, from, spot, change, place, dim, first, points, orbit: vis.orbit };
+  const state = { sol, select, preset, measure: vis.measure, picked, pick, movable, tool, setTool, snap, from, spot, change, place, dim, first, points, orbit: vis.orbit, only: vis.only };
   const live = useRef(state);
   live.current = state;
 
@@ -256,6 +313,34 @@ export function View3D({ preset, fit, focus }: { preset: Camera; fit: number; fo
     };
     const view = (p: Camera) => {
       const { geo: { top, ...geo }, design: { room, free } } = live.current.sol;
+      const shown = shownBox(live.current.sol, live.current.only);
+      if (shown) {
+        const mid = V(shown.min).add(V(shown.max)).multiplyScalar(0.5);
+        const size = V(shown.max).sub(V(shown.min));
+        const target = mid;
+        camera = p === 'persp' ? persp : ortho;
+        const flat = Math.hypot(size.x, size.z);
+        across = (p === 'left' || p === 'right' ? size.z : p === 'iso' ? flat : size.x) / 2 * 1.05;
+        half = (p === 'plan' || p === 'bottom' ? size.z : p === 'iso' ? size.y * 0.82 + flat * 0.577 : size.y) / 2 * 1.08;
+        const d = size.length() * 1.4;
+        const off = { persp: [0.35 * d, 0.45 * d, 0.85 * d], iso: [20, 16.33, 20], plan: [0, 40, 0.0001], bottom: [0, -40, 0.0001], front: [0, 0, 40], back: [0, 0, -40], left: [-40, 0, 0], right: [40, 0, 0], section: [0, 0, 40] }[p];
+        camera.position.copy(target).add(new THREE.Vector3(...(off as Vec3)));
+        controls.dispose();
+        controls = new OrbitControls<THREE.PerspectiveCamera | THREE.OrthographicCamera>(camera, renderer.domElement);
+        controls.target.copy(target);
+        steer();
+        ortho.zoom = 1;
+        controls.addEventListener('change', render);
+        controls.update();
+        const { only } = live.current;
+        // Pipes and equipment of the other storeys are cut away exactly at this storey.
+        const { min, max } = shown;
+        const cutters = only === 'house' ? [] : [new THREE.Plane(new THREE.Vector3(0, 1, 0), 0.01 - min[2] + (only === 'plant' ? 0.3 : 0)), new THREE.Plane(new THREE.Vector3(0, -1, 0), max[2] + 0.02)];
+        if (only === 'plant') cutters.push(new THREE.Plane(new THREE.Vector3(1, 0, 0), 0.4 - min[0]), new THREE.Plane(new THREE.Vector3(-1, 0, 0), max[0] + 0.4), new THREE.Plane(new THREE.Vector3(0, 0, 1), 0.4 - min[1]), new THREE.Plane(new THREE.Vector3(0, 0, -1), max[1] + 0.08));
+        renderer.clippingPlanes = [...cutters, ...(p === 'section' ? [clip] : [])];
+        resize();
+        return;
+      }
       // The plan and rooms with free products are shown whole, otherwise only the plant.
       const whole = p === 'plan' || p === 'bottom' || (!!free?.length && p !== 'persp' && p !== 'iso');
       const extent = whole ? { x: room.length, y: room.width } : geo.extent;
@@ -583,10 +668,10 @@ export function View3D({ preset, fit, focus }: { preset: Camera; fit: number; fo
     a.render();
   }, [sol, vis, ink]);
 
-  useEffect(() => { api.current?.view(preset); }, [preset, fit]);
+  useEffect(() => { api.current?.view(preset); }, [preset, fit, vis.only, !!sol.design.building]);
   useEffect(() => { api.current?.steer(); }, [vis.orbit]);
   // A new camera brings a new control, so the turning starts again with it.
-  useEffect(() => (vis.spin && api.current ? turning(api.current.controls()) : undefined), [vis.spin, preset, fit]);
+  useEffect(() => (vis.spin && api.current ? turning(api.current.controls()) : undefined), [vis.spin, preset, fit, vis.only]);
   useEffect(() => { api.current?.ghost(); }, [placing, tool, from, movable]);
   useEffect(() => { setFrom(null); setFirst(null); setTemp(null); }, [tool]);
   // Dimensions of the project and the one that was just measured.
@@ -665,7 +750,7 @@ export function View3D({ preset, fit, focus }: { preset: Camera; fit: number; fo
   const n = detailCount(sol, vis.detail);
   const [this_, that] = vis.detail === 'coarse' ? [t('Grob', 'coarse'), t('Fein', 'fine')] : [t('Fein', 'fine'), t('Grob', 'coarse')];
   const note = [
-    n.shown && t(`${n.shown} Bauteile in ${this_}`, `${n.shown} components ${this_}`),
+    n.shown && t(`${n.shown} Bauteil${n.shown === 1 ? '' : 'e'} in ${this_}`, `${n.shown} component${n.shown === 1 ? '' : 's'} ${this_}`),
     n.other && t(`${n.other} nur in ${that} vorhanden`, `${n.other} available only ${that}`),
     n.symbols && t(`${n.symbols} als Symbol, ohne passende Herstellergeometrie`, `${n.symbols} as symbols, without usable manufacturer geometry`),
   ].filter(Boolean).join(' · ');
@@ -677,11 +762,12 @@ export function View3D({ preset, fit, focus }: { preset: Camera; fit: number; fo
     <div className="canvas-wrap">
       <div ref={host} className="three" aria-label={t('3D-Installation', '3D installation')} />
       <div ref={tags} className="tags" />
+      {sol.design.building && <StoreyBar all />}
       {vis.spaces && <ul className="legend">{legend.length ? legend.map((k) => <li key={k}><i style={{ background: SPACE_COLOUR[k] }} />{spaceName(k, t)}</li>) : <li>{t('Keine Freiräume: die Produkte liefern keine, und es sind keine eigenen eingegeben.', 'No clear spaces: the products supply none, and no own ones are entered.')}</li>}</ul>}
       {failed && <div className="empty">{t('Dieser Browser stellt kein WebGL bereit. Schema und Berechnung funktionieren weiter.', 'This browser does not provide WebGL. The schematic and calculation still work.')}</div>}
       <div className="canvas-tools">
         <DetailSwitch />
-        {preset === 'section' && <label>{t('Schnitttiefe', 'Cut depth')} <input type="range" min={0.1} max={sol.design.room.width} step={0.05} value={cut} onChange={(e) => setCut(Number(e.target.value))} /></label>}
+        {preset === 'section' && <label>{t('Schnitttiefe', 'Cut depth')} <input type="range" min={sol.design.building ? -frameOf(sol.design.building).oy - 0.2 : 0.1} max={sol.design.building ? sol.design.building.width - frameOf(sol.design.building).oy : sol.design.room.width} step={0.05} value={cut} onChange={(e) => setCut(Number(e.target.value))} /></label>}
         <button onClick={() => refit()}>{t('Einpassen', 'Fit')}</button>
       </div>
       <ViewStyle className="tall" orbit={vis.orbit} setOrbit={(orbit) => setVis({ orbit })} spin={vis.spin} setSpin={(spin) => setVis({ spin })} />

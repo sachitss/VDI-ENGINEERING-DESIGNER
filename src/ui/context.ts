@@ -2,7 +2,7 @@ import type { Box } from '../core/arrange';
 import type { Choice, Options } from '../products/choice';
 import { createContext, useContext } from 'react';
 import type { Solution } from '../core/engine';
-import type { Design, FreeProduct, Kind, Mount, Project } from '../core/model';
+import type { Design, FreeProduct, ItemKind, Kind, Mount, Project, RoomUse } from '../core/model';
 import type { Lang } from '../i18n';
 import type { ProductSnapshot } from '../core/model';
 import type { ProductDb } from '../products/types';
@@ -37,8 +37,10 @@ export interface Vis {
   /** Clear spaces of manufacturers and of the project. */
   spaces: boolean;
   measure: boolean;
+  /** Part of a house that is shown: everything, the plant room, or one storey by its number. */
+  only: 'house' | 'plant' | number;
 }
-export const VIS: Vis = { detail: 'coarse', shade: 'edges', orbit: false, spin: false, transparent: false, colours: true, ports: false, insulation: false, structure: true, grid: false, gridBack: false, gridLeft: false, gridStep: 0.5, envelopes: false, spaces: false, measure: false };
+export const VIS: Vis = { detail: 'coarse', shade: 'edges', orbit: false, spin: false, transparent: false, colours: true, ports: false, insulation: false, structure: true, grid: false, gridBack: false, gridLeft: false, gridStep: 0.5, envelopes: false, spaces: false, measure: false, only: 'house' };
 
 /** How dimensions are written. Kept on this computer, not in the project. */
 export interface DimOptions { show: boolean; /** Measured distances stay as dimensions. */ keep: boolean; unit: 'mm' | 'cm' | 'm'; decimals: number; mode: 'clear' | 'centre'; lines: 'axes' | 'direct' | 'both'; large: boolean }
@@ -51,6 +53,10 @@ export type Placing =
 
 /** window = drag a selection window, points = move from one picked point to another, mirror = pick the mirror line, objects = measure between two objects. */
 export type Tool = 'window' | 'points' | 'mirror' | 'objects' | null;
+/** What the pointer draws or places in the floor plan. */
+export type DrawTool = 'room' | 'door' | 'window' | 'radiator' | 'floor' | 'dhw' | 'manifold' | 'shaft' | 'outdoor' | ItemKind;
+export interface Drawing { use: RoomUse; name: string; /** Name used while the field is empty. */ fallback: string; /** Radiator, mm. */ length: number; height: number; /** 0 = usual spacing of the room. */ spacing: number; door: number; window: number }
+export interface PlanShow { loops: boolean; pipes: boolean; devices: boolean; dims: boolean; items: boolean }
 export type Form = 'move' | 'array' | 'mirror' | 'distance' | null;
 export interface Snap { objects: boolean; walls: boolean; grid: boolean; /** m */ step: number }
 
@@ -96,6 +102,16 @@ export interface AppState {
   addDims: () => void;
   /** Selects objects and shows them in 3D. */
   look: (ids: string[]) => void;
+  /** Storey of the floor plan, counted from the bottom. */
+  storey: number;
+  setStorey: (n: number) => void;
+  goPlan: () => void;
+  draw: DrawTool | null;
+  setDraw: (d: DrawTool | null) => void;
+  drawing: Drawing;
+  setDrawing: (p: Partial<Drawing>) => void;
+  plan: PlanShow;
+  setPlan: (p: PlanShow) => void;
   /** Opens the product view with a product of the database or of the project. */
   show: (p: ProductSnapshot) => void;
 }

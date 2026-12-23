@@ -1,4 +1,5 @@
 import type { Issue } from './core/checks';
+import type { DeviceKind, Signal } from './core/controls';
 import type { Solution } from './core/engine';
 import { fullName, type ConsumerType, type Kind, type Quality } from './core/model';
 
@@ -14,11 +15,21 @@ export const KIND: Record<Kind | 'pipe' | 'elbow' | 'reducer' | 'insulation', Pa
   bypassTee: ['Beimischanschluss', 'Bypass tee'], consumer: ['Verbraucher', 'Consumer'], safety: ['Sicherheitsventil', 'Safety valve'],
   expansion: ['Ausdehnungsgefäß', 'Expansion vessel'], pipe: ['Rohr', 'Pipe'], elbow: ['Bogen', 'Elbow'], reducer: ['Reduzierung', 'Reducer'],
   insulation: ['Dämmung', 'Insulation'],
+  indoor: ['Inneneinheit', 'Indoor unit'], zoneValve: ['Thermostat- oder Zonenventil', 'Thermostatic or zone valve'], limiter: ['Sicherheitstemperaturwächter', 'Safety temperature limiter'],
+  airSep: ['Luft- und Schlammabscheider', 'Air and dirt separator'], vent: ['Entlüfter', 'Air vent'], drain: ['Füll- und Entleerungshahn', 'Fill and drain valve'], gauge: ['Manometer / Drucksensor', 'Pressure gauge / sensor'],
 };
 export const CONSUMER: Record<ConsumerType, Pair> = {
   radiator: ['Heizkörper', 'Radiators'], floor: ['Fußbodenheizung', 'Floor heating'], ahu: ['Lüftungsgerät', 'Air handling unit'],
   fancoil: ['Gebläsekonvektor', 'Fan coil'], dhw: ['Trinkwassererwärmung', 'Domestic hot water'],
 };
+export const DEVICE: Record<DeviceKind, Pair> = {
+  controller: ['Anlagenregler', 'System controller'], zoneController: ['Einzelraumregler am Verteiler', 'Zone controller at the manifold'], roomThermostat: ['Raumthermostat', 'Room thermostat'],
+  actuator: ['Thermischer Stellantrieb', 'Thermal actuator'], head: ['Thermostatkopf', 'Thermostatic head'], motor: ['Mischerstellmotor', 'Mixing valve actuator'], pumpControl: ['Pumpenansteuerung', 'Pump control'],
+  outdoorSensor: ['Außentemperaturfühler', 'Outdoor temperature sensor'], pipeSensor: ['Rohrtemperaturfühler', 'Pipe temperature sensor'], tankSensor: ['Speicherfühler', 'Tank temperature sensor'],
+  pressureSensor: ['Anlagendruck', 'System pressure sensor'], limiter: ['Sicherheitstemperaturwächter', 'Safety temperature limiter'], dhwSafety: ['Sicherheitsgruppe Trinkwasser', 'Drinking water safety group'],
+  dhwMixer: ['Thermostatischer Trinkwassermischer', 'Thermostatic mixing valve, hot water'], heatMeter: ['Wärmezähler', 'Heat meter'],
+};
+export const SIGNAL: Record<Signal, Pair> = { AI: ['Messwert (AI)', 'Measured value (AI)'], AO: ['Stellsignal (AO)', 'Control signal (AO)'], DI: ['Meldung (DI)', 'Contact (DI)'], DO: ['Schalten (DO)', 'Switching (DO)'], BUS: ['Bus', 'Bus'], POWER: ['Netz', 'Mains'], none: ['ohne Hilfsenergie', 'no auxiliary energy'] };
 export const QUALITY: Record<Quality, Pair> = {
   input: ['Eingabe', 'Input'], catalogue: ['Katalogwert', 'Catalogue'], calculated: ['Berechnet', 'Calculated'],
   estimate: ['Schätzung', 'Estimate'], missing: ['Fehlt', 'Missing'],
@@ -30,6 +41,14 @@ export function nameOf(s: Solution, id: string, lang: Lang): string {
   if (id.startsWith('beam:')) return lang === 'de' ? 'Unterzug' : 'Beam';
   const circuit = (cid: string | null) => (cid === null ? (lang === 'de' ? 'Erzeugerkreis' : 'Generator circuit') : s.design.circuits.find((c) => c.id === cid)?.name ?? '');
   if (id.startsWith('circuit:')) return circuit(id.slice(8));
+  const b = s.design.building;
+  if (id === 'shaft') return lang === 'de' ? 'Steigeschacht' : 'Riser shaft';
+  if (id.startsWith('manifold:')) return `${lang === 'de' ? 'Heizkreisverteiler' : 'Manifold'}, ${circuit(id.slice(9))}`;
+  if (id.startsWith('device:')) { const v = s.devices.find((x) => x.id === id); if (v) return `${v.tag} ${L(DEVICE[v.kind])}`; }
+  const inside = b && (b.items.find((x) => x.id === id) ?? b.storeys.flatMap((x) => x.rooms).find((x) => x.id === id) ?? b.storeys.find((x) => x.id === id));
+  if (inside) return inside.name;
+  const open = b?.storeys.flatMap((x) => x.openings).find((x) => x.id === id);
+  if (open) return open.kind === 'door' ? (lang === 'de' ? 'Tür' : 'Door') : (lang === 'de' ? 'Fenster' : 'Window');
   const p = s.net.pipes.get(id);
   if (p) {
     const role = p.role === 'bypass' ? (lang === 'de' ? 'Beimischleitung' : 'Bypass') : p.side === 's' ? (lang === 'de' ? 'Vorlauf' : 'Supply') : (lang === 'de' ? 'Rücklauf' : 'Return');
@@ -42,6 +61,8 @@ export function nameOf(s: Solution, id: string, lang: Lang): string {
   const own = s.design.overrides[id]?.label;
   if (own) return own;
   if (c.kind === 'separator') return s.design.plant.decoupling === 'buffer' ? (lang === 'de' ? 'Pufferspeicher' : 'Buffer tank') : (lang === 'de' ? 'Hydraulische Weiche' : 'Hydraulic separator');
+  if (c.kind === 'zoneValve') { const type = s.design.circuits.find((x) => x.id === c.circuit)?.type; const own = s.net.components.get(`${c.circuit}.${c.consumer}`)?.label ?? ''; return `${type === 'floor' ? (lang === 'de' ? 'Zonenventil' : 'Zone valve') : (lang === 'de' ? 'Thermostatventil' : 'Thermostatic valve')}, ${own}`; }
+  if (c.kind === 'consumer' && b) { const u = s.design.circuits.find((x) => x.id === c.circuit); if (u?.consumers.some((x) => x.id === c.consumer && x.place)) return `${u.type === 'radiator' ? (lang === 'de' ? 'Heizkörper' : 'Radiator') : u.type === 'floor' ? (lang === 'de' ? 'Fußbodenheizung' : 'Floor heating') : ''} ${c.label}`.trim(); }
   if (c.label) return c.label;
   return `${L(KIND[c.kind])}${c.kind.startsWith('header') ? '' : `, ${circuit(c.circuit)}`}`;
 }
@@ -88,6 +109,23 @@ export const ISSUES: Record<string, Msg> = {
   gradient: (a) => ({ title: [`Rohrreibung ${n(a.r)} Pa/m über ${n(a.max)} Pa/m`, `Friction ${n(a.r)} Pa/m above ${n(a.max)} Pa/m`], fix: ['Nächstgrößere Nennweite wählen.', 'Choose the next larger pipe size.'] }),
   clash: (a) => ({ title: [`Kollision: ${n(a.an)} und ${n(a.bn)}`, `Clash: ${n(a.an)} and ${n(a.bn)}`], fix: ['Bauteil oder Unterzug verschieben.', 'Move the component or the beam.'] }),
   clearance: (a) => ({ title: [`Nur ${n(a.mm)} mm Abstand: ${n(a.an)} und ${n(a.bn)}`, `Only ${n(a.mm)} mm clearance: ${n(a.an)} and ${n(a.bn)}`], fix: ['Abstand vergrößern oder Mindestabstand prüfen.', 'Increase the distance or review the minimum clearance.'] }),
+  missingUnitDp: () => ({ title: ['Druckverlust der Inneneinheit fehlt', 'Pressure loss of the indoor unit is missing'], fix: ['Wert aus dem Datenblatt unter „Eigene Werte“ eintragen.', 'Enter the data sheet value under “Own values”.'] }),
+  roomOverlap: (a) => ({ title: [`Raum ${n(a.name)} überdeckt einen anderen oder ragt aus dem Gebäude`, `Room ${n(a.name)} covers another room or leaves the building`], fix: ['Lage oder Größe ändern.', 'Change its position or size.'] }),
+  noPlantRoom: () => ({ title: ['Kein Technikraum gezeichnet', 'No technical room drawn'], fix: ['Einen Raum mit der Nutzung „Technik“ zeichnen. Bis dahin gibt es keine Rohrwege im Gebäude.', 'Draw a room with the use “Technical”. Until then there are no pipe routes in the building.'] }),
+  noShaft: () => ({ title: ['Steigeschacht fehlt', 'Riser shaft is missing'], fix: ['Schacht im Grundriss setzen. Ohne ihn haben Rohre in andere Geschosse keinen Weg.', 'Place the shaft in the floor plan. Without it pipes to other storeys have no way.'] }),
+  noManifold: (a) => ({ title: [`${n(a.name)}: Heizkreisverteiler fehlt`, `${n(a.name)}: manifold is missing`], fix: ['Verteiler im Grundriss setzen.', 'Place the manifold in the floor plan.'] }),
+  noRoute: () => ({ title: ['Kein freier Rohrweg gefunden', 'No free pipe route found'], fix: ['Die Leitung kreuzt andere. Schacht, Verteiler oder Heizkörper versetzen, oder die Dämmdicke prüfen.', 'The pipe crosses others. Move the shaft, the manifold or a radiator, or review the insulation thickness.'] }),
+  roomCold: (a) => ({ title: [`${n(a.name)}: ${n(a.kw)} kW Bedarf ohne Heizfläche`, `${n(a.name)}: demand of ${n(a.kw)} kW without a heater`], fix: ['Heizkörper oder Fußbodenheizung setzen.', 'Place a radiator or floor heating.'] }),
+  floorDense: (a) => ({ title: [`${n(a.name)}: ${n(a.q)} W/m² sind für Fußbodenheizung zu viel`, `${n(a.name)}: ${n(a.q)} W/m² is too much for floor heating`], fix: [`Mehr als ${n(a.max)} W/m² machen den Boden zu warm. Zusätzlichen Heizkörper vorsehen.`, `More than ${n(a.max)} W/m² makes the floor too warm. Add a radiator.`] }),
+  loopSplit: (a) => ({ title: [`${n(a.name)}: ${n(a.m)} m Heizrohr, auf ${n(a.k)} Kreise geteilt`, `${n(a.name)}: ${n(a.m)} m of heating pipe, split into ${n(a.k)} loops`], fix: ['Am Verteiler entsprechend viele Anschlüsse vorsehen.', 'Provide as many connections at the manifold.'] }),
+  heaterAtDoor: (a) => ({ title: [`${n(a.name)}: steht vor einer Tür`, `${n(a.name)}: stands in front of a door`], fix: ['Heizkörper versetzen.', 'Move the radiator.'] }),
+  heatersClash: (a) => ({ title: [`${n(a.name)}: ragt über die Wand hinaus`, `${n(a.name)}: longer than its wall`], fix: ['Kürzere Baulänge wählen.', 'Choose a shorter radiator.'] }),
+  radiatorWeak: (a) => ({ title: [`${n(a.name)}: ${n(a.q)} W statt ${n(a.need)} W`, `${n(a.name)}: ${n(a.q)} W instead of ${n(a.need)} W`], fix: [`Leistung aus den Herstellerdaten bei ${n(a.s)}/${n(a.r)} °C. Längeren, höheren oder tieferen Heizkörper wählen oder die Vorlauftemperatur erhöhen.`, `Output from the manufacturer’s data at ${n(a.s)}/${n(a.r)} °C. Choose a longer, higher or deeper radiator, or raise the supply temperature.`] }),
+  noZoneValve: (a) => ({ title: [`${n(a.k)} Heizflächen ohne Regelventil`, `${n(a.k)} heaters without a control valve`], fix: ['„Fehlendes ergänzen“ im Register Gebäude setzt Thermostat- und Zonenventile.', '“Add what is missing” in the tab Building adds thermostatic and zone valves.'] }),
+  noLimiter: (a) => ({ title: [`${n(a.name)}: kein Sicherheitstemperaturwächter`, `${n(a.name)}: no safety temperature limiter`], fix: ['Er schützt den Estrich, wenn der Mischer versagt. Hinter der Pumpe einsetzen.', 'It protects the screed if the mixing valve fails. Insert it behind the pump.'] }),
+  noControls: () => ({ title: ['Regelung ist nicht geplant', 'Controls are not planned'], fix: ['„Fehlendes ergänzen“ im Register Gebäude legt Regler, Fühler und Antriebe an.', '“Add what is missing” in the tab Building adds controllers, sensors and actuators.'] }),
+  passes: (a) => ({ title: [`${n(a.walls)} Wand- und ${n(a.floors)} Deckendurchführungen`, `${n(a.walls)} wall and ${n(a.floors)} floor penetrations`], fix: ['Kernbohrungen, Schallschutz und Brandschutz mit Bau und Statik abstimmen.', 'Agree core holes, sound and fire protection with the builder and the structural engineer.'] }),
+  outdoorFrost: () => ({ title: ['Wasserführende Leitungen zur Außeneinheit', 'Water pipes to the outdoor unit'], fix: ['Frostschutz, Dämmung im Freien und die Schutzzone des Kältemittels nach Herstellerangabe prüfen.', 'Check frost protection, outdoor insulation and the safety zone of the refrigerant with the manufacturer’s data.'] }),
   tooHigh: (a) => ({ title: [`Installation braucht ${n(a.need)} m Höhe, Raum hat ${n(a.have)} m`, `Installation needs ${n(a.need)} m of height, room has ${n(a.have)} m`], fix: ['Weniger Bauteile übereinander setzen oder höheren Raum wählen.', 'Stack fewer components or use a higher room.'] }),
   tooLong: (a) => ({ title: [`Installation braucht ${n(a.need)} m Länge, Raum hat ${n(a.have)} m`, `Installation needs ${n(a.need)} m of length, room has ${n(a.have)} m`], fix: ['Raum vergrößern oder Heizkreise aufteilen.', 'Enlarge the room or split the circuits.'] }),
   noAccess: (a) => ({ title: [`Mit 0,8 m Bediengang sind ${n(a.need)} m Raumtiefe nötig, vorhanden ${n(a.have)} m`, `A 0.8 m service aisle needs ${n(a.need)} m of room depth, available ${n(a.have)} m`], fix: ['Raumtiefe oder Aufstellung ändern.', 'Change the room depth or the layout.'] }),

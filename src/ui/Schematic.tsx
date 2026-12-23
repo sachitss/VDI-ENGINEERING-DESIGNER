@@ -44,7 +44,7 @@ export function SchematicView({ fit }: { fit: number }) {
   const [over, setOver] = useState<string | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
   const pan = useRef<{ x: number; y: number; moved: boolean } | null>(null);
-  const v = view ?? { x: 0, y: 0, w: sch.width, h: sch.height };
+  const v = view ?? { x: 0, y: -16, w: sch.width, h: sch.height + 16 };
 
   const severity = useMemo(() => {
     const m = new Map<string, 'error' | 'warning'>();

@@ -1,6 +1,7 @@
 import type { Prim, Schematic } from '../core/schematic';
 import type { Solution } from '../core/engine';
 import { nameOf, type Lang } from '../i18n';
+import { colourOf, LAYERS, planOf, type P2 } from './plan';
 
 /** ASCII DXF R12 of the schematic; 1 unit = 1 mm at a symbol grid of 46 units. */
 export function schematicDxf(s: Solution, sch: Schematic, lang: Lang): string {
@@ -43,3 +44,38 @@ export function schematicDxf(s: Solution, sch: Schematic, lang: Lang): string {
 
 /** R12 has no Unicode; AutoCAD's \U+XXXX notation is understood by all common readers. */
 const esc = (t: string) => t.replace(/[^\x20-\x7e]/g, (c) => `\\U+${c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}`);
+
+/** ASCII DXF R12 of the floor plans side by side, 1 unit = 1 mm. */
+export function planDxf(s: Solution, lang: Lang, storeys: number[]): string {
+  const out: (string | number)[] = [];
+  const g = (code: number, v: string | number) => out.push(code, typeof v === 'number' ? Number(v.toFixed(2)) : v);
+  g(0, 'SECTION'); g(2, 'HEADER'); g(9, '$ACADVER'); g(1, 'AC1009'); g(9, '$INSUNITS'); g(70, 4); g(0, 'ENDSEC');
+  g(0, 'SECTION'); g(2, 'TABLES'); g(0, 'TABLE'); g(2, 'LAYER'); g(70, LAYERS.length + 1);
+  for (const [name, colour] of [...LAYERS.map((l) => [l, colourOf(l)] as const), ['TITLE', 7] as const]) { g(0, 'LAYER'); g(2, name); g(70, 0); g(62, colour); g(6, 'CONTINUOUS'); }
+  g(0, 'ENDTAB'); g(0, 'ENDSEC'); g(0, 'SECTION'); g(2, 'ENTITIES');
+  let x0 = 0;
+  for (const n of storeys) {
+    const p = planOf(s, n, lang);
+    const X = (v: number) => (v - p.min[0] + x0) * 1000;
+    const Y = (v: number) => -v * 1000;
+    const text = (layer: string, at: P2, size: number, t: string, centre = true) => { g(0, 'TEXT'); g(8, layer); g(10, X(at[0])); g(20, Y(at[1])); g(40, size * 800); g(1, esc(t)); if (centre) { g(72, 1); g(73, 2); g(11, X(at[0])); g(21, Y(at[1])); } };
+    for (const q of p.shapes) {
+      if (q.t === 'text') text(q.layer, q.at, q.size, q.text);
+      else if (q.t === 'circle') { g(0, 'CIRCLE'); g(8, q.layer); g(10, X(q.c[0])); g(20, Y(q.c[1])); g(40, q.r * 1000); }
+      else if (q.t === 'arc') {
+        const deg = (v: P2) => ((Math.atan2(-(v[1] - q.c[1]), v[0] - q.c[0]) * 180) / Math.PI + 360) % 360;
+        let [a, b] = [deg(q.from), deg(q.to)];
+        // DXF draws counterclockwise; a door opens by a quarter turn.
+        if ((b - a + 360) % 360 > 180) [a, b] = [b, a];
+        g(0, 'ARC'); g(8, q.layer); g(10, X(q.c[0])); g(20, Y(q.c[1])); g(40, q.r * 1000); g(50, a); g(51, b);
+      } else {
+        const pts = q.close ? [...q.pts, q.pts[0]!] : q.pts;
+        for (let i = 1; i < pts.length; i++) { g(0, 'LINE'); g(8, q.layer); g(10, X(pts[i - 1]![0])); g(20, Y(pts[i - 1]![1])); g(11, X(pts[i]![0])); g(21, Y(pts[i]![1])); }
+      }
+    }
+    text('TITLE', [p.min[0] + 0.5, p.min[1] - 0.4], 0.5, s.design.building!.storeys[n]!.name, false);
+    x0 += p.max[0] - p.min[0] + 1;
+  }
+  g(0, 'ENDSEC'); g(0, 'EOF');
+  return `${out.join('\r\n')}\r\n`;
+}

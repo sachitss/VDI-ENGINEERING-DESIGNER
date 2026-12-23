@@ -11,6 +11,7 @@ import { snapshotOf } from '../products/kit';
 import type { DbProduct } from '../products/types';
 import { useApp } from './context';
 import { Num, Pick } from './fields';
+import { HouseTab } from './House';
 import { Fold } from './ProductData';
 import { dragKind } from './Schematic';
 
@@ -18,17 +19,19 @@ const Icon = ({ kind }: { kind: Kind }) => (
   <svg viewBox="-24 -26 48 48" width="34" height="34" aria-hidden>{symbol(kind).map((p, i) => p.t === 'poly' ? (p.close ? <polygon key={i} points={p.pts.join(' ')} className="sym-fill" /> : <polyline key={i} points={p.pts.join(' ')} className="sym-line" />) : p.t === 'circle' ? <circle key={i} cx={p.c[0]} cy={p.c[1]} r={p.r} className="sym-fill" /> : <text key={i} x={p.at[0]} y={p.at[1]} fontSize={p.size} textAnchor="middle" dominantBaseline="central" className="sym-text">{p.text}</text>)}</svg>
 );
 
-export type LeftTab = 'system' | 'parts' | 'products' | 'groups';
+export type LeftTab = 'house' | 'system' | 'parts' | 'products' | 'groups';
 
 export function LeftPanel({ onOpen, tab, setTab, onHide }: { onHide: () => void; onOpen: () => void; tab: LeftTab; setTab: (t: LeftTab) => void }) {
-  const { t } = useApp();
+  const { t, sol } = useApp();
+  const house = !!sol.design.building;
+  if (tab === 'house' && !house) tab = 'system';
   return (
     <aside className="left">
       <nav className="tabs" role="tablist">
-        {([['system', t('Anlage', 'System')], ['parts', t('Bauteile', 'Components')], ['products', t('Produkte', 'Products')], ['groups', t('Gruppen', 'Groups')]] as const).map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>)}
+        {([...(house ? [['house', t('Haus', 'House')] as const] : []), ['system', t('Anlage', 'System')], ['parts', t('Bauteile', 'Components')], ['products', t('Produkte', 'Products')], ['groups', t('Gruppen', 'Groups')]] as const).map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>)}
         <button className="hide" title={t('Fenster einklappen', 'Collapse panel')} aria-label={t('Linkes Fenster einklappen', 'Collapse the left panel')} onClick={onHide}>«</button>
       </nav>
-      <div className="scroll">{tab === 'system' ? <SystemTab /> : tab === 'parts' ? <PartsTab /> : tab === 'groups' ? <GroupsTab /> : <ProductsTab onOpen={onOpen} />}</div>
+      <div className="scroll">{tab === 'house' ? <HouseTab /> : tab === 'system' ? <SystemTab /> : tab === 'parts' ? <PartsTab /> : tab === 'groups' ? <GroupsTab /> : <ProductsTab onOpen={onOpen} />}</div>
     </aside>
   );
 }
@@ -73,10 +76,10 @@ function SystemTab() {
           <Num label={t('Mindestabstand', 'Clearance')} unit="mm" value={d.rules.clearanceMm} max={500} onChange={(v) => change({ ...d, rules: { ...d.rules, clearanceMm: v! } })} />
         </div>
       </Fold>
-      <Fold id="room" title={t('Raum', 'Room')} open>
-        <div className="grid3">
+      <Fold id="room" title={d.building ? t('Technikraum', 'Plant room') : t('Raum', 'Room')} open>
+        {d.building ? <p className="muted">{t('Die Größe folgt aus dem Grundriss.', 'The size follows from the floor plan.')}</p> : <div className="grid3">
           {(['length', 'width', 'height'] as const).map((key) => <Num key={key} label={{ length: t('Länge', 'Length'), width: t('Tiefe', 'Depth'), height: t('Höhe', 'Height') }[key]} unit="m" value={d.room[key]} min={1} max={100} onChange={(v) => change({ ...d, room: { ...d.room, [key]: v! } })} />)}
-        </div>
+        </div>}
         {d.room.beams.map((b, i) => (
           <div className="beam" key={b.id}>
             <div className="grid3">{(['x', 'width', 'drop'] as const).map((key) => <Num key={key} label={{ x: t('Unterzug x', 'Beam x'), width: t('Breite', 'Width'), drop: t('Höhe', 'Depth') }[key]} unit="m" value={b[key]} max={100} onChange={(v) => { const beams = structuredClone(d.room.beams); beams[i]![key] = v!; change({ ...d, room: { ...d.room, beams } }); }} />)}</div>
@@ -107,31 +110,40 @@ function PartsTab() {
 const LIMIT = 100;
 
 function ProductsTab({ onOpen }: { onOpen: () => void }) {
-  const { products: db, choice, sol, selected, lang, t, change, project, show } = useApp();
+  const { products: db, choice, sol, selected, picked, lang, t, change, project, show } = useApp();
   const [q, setQ] = useState('');
   const [dn, setDn] = useState('');
   const [fit, setFit] = useState(true);
-  const comp = selected ? sol.net.components.get(selected) : undefined;
+  // Several components of one kind take the same product in one step.
+  const comps = picked.map((id) => sol.net.components.get(id)).filter((x) => !!x);
+  const typeOf = (circuit: string | null) => project.design.circuits.find((c) => c.id === circuit)?.type;
+  const comp = comps.length === picked.length && new Set(comps.map((x) => (x.kind === 'consumer' ? typeOf(x.circuit) : x.kind))).size === 1 ? comps[0] : undefined;
+  const device = selected ? sol.devices.find((x) => x.id === selected) : undefined;
+  const heater = comp?.kind === 'consumer' ? typeOf(comp.circuit) : undefined;
+  /** VDI 3805 part of the heaters of a circuit. */
+  const part = heater && { radiator: 6, dhw: 20, floor: 0, ahu: 0, fancoil: 0 }[heater as string];
   const all = useMemo(() => db?.products ?? [], [db]);
   const within = useMemo(() => chosen(all, choice), [all, choice]);
   const dns = useMemo(() => [...new Set(all.map((p) => p.props.dn?.value).filter((x): x is number => !!x))].sort((a, b) => a - b), [all]);
   const found = useMemo(() => {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-    const list = within.filter((p) => (!dn || p.props.dn?.value === Number(dn)) && (!fit || !comp || p.kinds.includes(comp.kind)) && words.every((w) => p.haystack.includes(w)));
+    const list = within.filter((p) => (!dn || p.props.dn?.value === Number(dn)) && (!fit || !comp || (part ? p.part === part : p.kinds.includes(comp.kind))) && words.every((w) => p.haystack.includes(w)));
     // With a component selected, sizes closest to its pipe come first.
     const pipe = comp && sol.sizes.comps.get(comp.id);
     const off = (p: DbProduct) => Math.abs((p.props.dn?.value ?? 1e4) - (pipe ?? 0));
     return pipe ? list.sort((a, b) => off(a) - off(b)) : list;
-  }, [within, q, dn, fit, comp, sol]);
+  }, [within, q, dn, fit, comp, part, sol]);
   const assign = (p: DbProduct) => {
-    change(assignProduct(project.design, comp!.id, snapshotOf(p, db!)));
+    // A radiator keeps the length it was drawn with, or the nearest one of the range.
+    const length = (id: string) => { const drawn = project.design.circuits.flatMap((c) => c.consumers.map((u) => ({ id: `${c.id}.${u.id}`, u }))).find((x) => x.id === id)?.u.place?.size[0]; return drawn && p.lengths.length ? p.lengths.reduce((a, x) => (Math.abs(x - drawn) < Math.abs(a - drawn) ? x : a)) : undefined; };
+    change((device ? [device.id] : picked).reduce((d, id) => assignProduct(d, id, snapshotOf(p, db!, length(id))), project.design));
   };
   const any = ['', t('Alle', 'All')] as const;
   return (
     <>
       <section>
         <div className="addrow"><button className={db ? '' : 'primary'} onClick={onOpen}>{db ? t('Andere Datenbank öffnen', 'Open another database') : t('Produktdatenbank öffnen', 'Open product database')}</button></div>
-        {db ? <details><summary>{db.file}<span>{db.products.length.toLocaleString(lang)} {t('Varianten', 'variants')}</span></summary>
+        {db ? <details><summary className="filename">{db.file}<span>{db.products.length.toLocaleString(lang)} {t('Varianten', 'variants')}</span></summary>
           <ul className="plain">{db.imports.map((i, k) => <li key={k}><i className={`dot qa-${i.qa.toLowerCase()}`} title={`QA ${i.qa || '–'}`} /> {i.file}, {t('Blatt', 'Part')} {i.part}, {t('Datenstand', 'data date')} {i.dataDate}. {i.status}</li>)}</ul>
           {db.skipped.map((s) => <p className="muted" key={s.reason}>{s.reason}: {t(`${s.n} unlesbare Werte nicht übernommen`, `${s.n} unreadable values not used`)}</p>)}
         </details>
@@ -144,15 +156,15 @@ function ProductsTab({ onOpen }: { onOpen: () => void }) {
           <div className="grid2">
             <Pick label="DN" value={dn} options={[any, ...dns.map((x) => [String(x), String(x)] as const)]} onChange={setDn} />
           </div>
-          {comp && <label className="check"><input type="checkbox" checked={fit} onChange={(e) => setFit(e.target.checked)} /> {t('Nur', 'Only')} {KIND[comp.kind][lang === 'de' ? 0 : 1]}</label>}
-          <p className="muted">{found.length.toLocaleString(lang)} {t('Treffer', 'results')}{found.length > LIMIT ? t(`, die ersten ${LIMIT} werden gezeigt`, `, showing the first ${LIMIT}`) : ''}. {!comp && t('Bauteil im Schema wählen, um ein Produkt zuzuordnen.', 'Select a component in the schematic to assign a product.')}</p>
+          {comp && <label className="check"><input type="checkbox" checked={fit} onChange={(e) => setFit(e.target.checked)} /> {t('Nur', 'Only')} {part ? `${t('Blatt', 'Part')} ${part}` : KIND[comp.kind][lang === 'de' ? 0 : 1]}</label>}
+          <p className="muted">{found.length.toLocaleString(lang)} {t('Treffer', 'results')}{found.length > LIMIT ? t(`, die ersten ${LIMIT} werden gezeigt`, `, showing the first ${LIMIT}`) : ''}. {comps.length > 1 && comp ? t(`Zuordnen gilt für ${comps.length} Bauteile.`, `Assign applies to ${comps.length} components.`) : !comp && !device && t('Bauteil im Schema wählen, um ein Produkt zuzuordnen.', 'Select a component in the schematic to assign a product.')}</p>
           <ul className="products">
             {found.slice(0, LIMIT).map((p) => (
               <li key={`${p.source.productId}-${p.source.variant}-${p.key}`}>
                 <div><b>{p.name}</b><span>{p.manufacturer}{p.articleNo && ` · ${p.articleNo}`}</span>
-                  <span className="chips"><i className={`dot qa-${p.source.qa.toLowerCase()}`} title={`QA ${p.source.qa || '–'}, ${p.source.status}`} />{p.props.dn && <i>DN {p.props.dn.value}</i>}{p.props.kvs && <i>kvs {fmt(lang, p.props.kvs.value, 2)}</i>}{p.props.pn && <i>PN {p.props.pn.value}</i>}{p.props.length && <i>{fmt(lang, p.props.length.value, 0)} mm</i>}{p.levels.coarse && <i className="lod" title="VDI 3805, 970.02">{t('Grob', 'Coarse')}</i>}{p.levels.fine && <i className="lod" title="VDI 3805, 970.03">{t('Fein', 'Fine')}</i>}</span></div>
+                  <span className="chips"><i className={`dot qa-${p.source.qa.toLowerCase()}`} title={`QA ${p.source.qa || '–'}, ${p.source.status}`} />{p.props.dn && <i>DN {p.props.dn.value}</i>}{p.props.kvs && <i>kvs {fmt(lang, p.props.kvs.value, 2)}</i>}{p.props.pn && <i>PN {p.props.pn.value}</i>}{p.lengths.length > 1 ? <i>{fmt(lang, p.lengths[0], 0)}–{fmt(lang, p.lengths[p.lengths.length - 1], 0)} mm</i> : p.props.length && <i>{fmt(lang, p.props.length.value, 0)} mm</i>}{p.part === 6 && p.props.height && <i>H {fmt(lang, p.props.height.value, 0)}</i>}{p.part === 6 && p.props.width && <i>{t('T', 'D')} {fmt(lang, p.props.width.value, 0)}</i>}{p.levels.coarse && <i className="lod" title="VDI 3805, 970.02">{t('Grob', 'Coarse')}</i>}{p.levels.fine && <i className="lod" title="VDI 3805, 970.03">{t('Fein', 'Fine')}</i>}</span></div>
                 <span className="acts">{(p.levels.coarse || p.levels.fine) && <button onClick={() => show(snapshotOf(p, db))}>{t('Ansehen', 'View')}</button>}
-                {comp && <button onClick={() => assign(p)}>{t('Zuordnen', 'Assign')}</button>}</span>
+                {(comp || device) && <button onClick={() => assign(p)}>{t('Zuordnen', 'Assign')}</button>}</span>
               </li>
             ))}
           </ul>

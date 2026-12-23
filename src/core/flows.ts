@@ -34,7 +34,13 @@ const massFlow = (kw: number, dt: number): number => (dt > 0 ? (kw * 3600) / (CP
 /** Energy and mass balance of the decoupled plant, then flow assignment by walking the graph. */
 export function solveFlows(design: Design, net: Network): FlowResult {
   const { plant, circuits } = design;
-  const totalKw = circuits.reduce((s, c) => s + c.consumers.reduce((a, u) => a + u.loadKw, 0), 0);
+  const kw = (l: CircuitInput[]) => l.reduce((s, c) => s + c.consumers.reduce((a, u) => a + u.loadKw, 0), 0);
+  const [heating, water] = [circuits.filter((c) => c.type !== 'dhw'), circuits.filter((c) => c.type === 'dhw')];
+  /** With hot water priority only one of the two groups loads the generator and the headers. */
+  const first = kw(water) > kw(heating) ? water : heating;
+  const priority = !!plant.dhwPriority && heating.length > 0 && water.length > 0;
+  const loads = (c: CircuitInput) => !priority || first.includes(c);
+  const totalKw = priority ? kw(first) : kw(circuits);
   const generatorMass = massFlow(totalKw, plant.generatorSpread);
   const tG = plant.generatorSupplyT;
 
@@ -51,6 +57,7 @@ export function solveFlows(design: Design, net: Network): FlowResult {
     for (const c of circuits) {
       const r = isMixed(c) && tD > c.supplyT ? (c.supplyT - c.returnT) / (tD - c.returnT) : 1;
       ratios.set(c.id, r);
+      if (!loads(c)) continue;
       const m = masses.get(c.id)! * r;
       secondaryMass += m;
       energy += m * actualReturn(c, tD);
@@ -69,9 +76,10 @@ export function solveFlows(design: Design, net: Network): FlowResult {
   const circuitFlows = new Map<string, CircuitFlow>();
   const loops: FlowResult['loops'] = new Map();
   const { into, outOf } = indexPipes(net);
-  const put = (id: string, mass: number, t: number) => { const p = pipes.get(id)!; p.mass += mass; p.t = t; };
+  const add = (id: string, mass: number, t: number) => { const p = pipes.get(id)!; p.mass += mass; p.t = t; };
 
   for (const c of circuits) {
+    const put = (id: string, mass: number, t: number) => { if (loads(c) || net.pipes.get(id)!.circuit) add(id, mass, t); };
     const ratio = ratios.get(c.id)!;
     const mixed = isMixed(c);
     circuitFlows.set(c.id, { mass: masses.get(c.id)!, ratio, mixed, supplyReached: tD >= c.supplyT - 0.05 });
@@ -113,14 +121,14 @@ export function solveFlows(design: Design, net: Network): FlowResult {
 
   const primary = { pipes: [] as string[], comps: [{ id: 'gen' }] };
   for (let p = outOf.get('gen|out'); p; p = outOf.get(`${p.to.c}|out`)) {
-    put(p.id, generatorMass, tG);
+    add(p.id, generatorMass, tG);
     primary.pipes.push(p.id);
     if (p.to.c === 'sep') break;
     primary.comps.push({ id: p.to.c });
   }
   primary.comps.push({ id: 'sep' });
   for (let p = outOf.get('sep|pOut'); p; p = outOf.get(`${p.to.c}|out`)) {
-    put(p.id, generatorMass, generatorReturnT);
+    add(p.id, generatorMass, generatorReturnT);
     primary.pipes.push(p.id);
     if (p.to.c === 'gen') break;
     primary.comps.push({ id: p.to.c });

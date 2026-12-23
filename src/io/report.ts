@@ -3,8 +3,10 @@ import { billOfMaterials } from '../core/bom';
 import { partName } from '../products/registry';
 import type { Project } from '../core/model';
 import { PIPE_STANDARD } from '../core/pipes';
+import { overview } from './overview';
+import { planSvg } from './plan';
 import { POWERED_BY } from '../brand';
-import { fmt, issueText, KIND, nameOf, QUALITY, type Lang } from '../i18n';
+import { DEVICE, SIGNAL, fmt, issueText, KIND, nameOf, QUALITY, type Lang } from '../i18n';
 
 const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
@@ -12,7 +14,7 @@ const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 type Row = string[];
 export interface Table { title: string; head: string[]; rows: Row[]; numeric: number[] }
 
-export function tables(s: Solution, lang: Lang): { pumps: Table; consumers: Table; sections: Table; valves: Table; bom: Table; issues: Table } {
+export function tables(s: Solution, lang: Lang): { pumps: Table; consumers: Table; sections: Table; valves: Table; bom: Table; controls: Table; issues: Table } {
   const t = (de: string, en: string) => (lang === 'de' ? de : en);
   const f = (x: number | null | undefined, d = 1) => fmt(lang, x, d);
   const q = (k: keyof typeof QUALITY) => QUALITY[k][lang === 'de' ? 0 : 1];
@@ -46,7 +48,12 @@ export function tables(s: Solution, lang: Lang): { pumps: Table; consumers: Tabl
     bom: {
       title: t('Stückliste', 'Bill of materials'), numeric: [1, 3],
       head: [t('Position', 'Item'), 'DN', t('Ausführung', 'Specification'), t('Menge', 'Quantity'), t('Einheit', 'Unit'), t('Hersteller', 'Manufacturer'), t('Artikelnummer', 'Article number'), t('Datenquelle', 'Data source')],
-      rows: billOfMaterials(s).map((r) => [r.kind === 'free' ? partName(r.part!, lang) : KIND[r.kind][lang === 'de' ? 0 : 1], r.dn2 ? `${r.dn}/${r.dn2}` : r.dn ? String(r.dn) : '', r.spec, f(r.qty, r.unit === 'm' ? 1 : 0), r.unit === 'm' ? 'm' : t('St.', 'pcs'), r.manufacturer, r.articleNo, r.source]),
+      rows: billOfMaterials(s).map((r) => [r.kind === 'device' ? DEVICE[r.device!][lang === 'de' ? 0 : 1] : r.kind === 'loop' ? t('Heizrohr im Boden', 'Floor heating pipe') : r.kind === 'cabinet' ? t('Heizkreisverteiler im Schrank', 'Manifold in cabinet') : r.kind === 'free' ? partName(r.part!, lang) : KIND[r.kind][lang === 'de' ? 0 : 1], r.dn2 ? `${r.dn}/${r.dn2}` : r.dn ? String(r.dn) : '', r.spec, f(r.qty, r.unit === 'm' ? 1 : 0), r.unit === 'm' ? 'm' : t('St.', 'pcs'), r.manufacturer, r.articleNo, r.source]),
+    },
+    controls: {
+      title: t('Regelung', 'Controls'), numeric: [],
+      head: [t('Kennz.', 'Tag'), t('Gerät', 'Device'), t('Raum', 'Room'), t('Gehört zu', 'Belongs to'), 'Signal', t('Regler', 'Controller'), t('Kabel, Vorschlag', 'Cable, proposal'), t('Produkt', 'Product')],
+      rows: s.devices.map((v) => [v.tag, DEVICE[v.kind][lang === 'de' ? 0 : 1], v.room ? nm(v.room) : v.storey ? nm(v.storey) : v.kind === 'outdoorSensor' ? t('außen', 'outside') : '', v.on === 'gen' ? t('Anlage', 'System') : nm(v.on), SIGNAL[v.signal][lang === 'de' ? 0 : 1], v.to, v.cable, design.overrides[v.id]?.product ? `${design.overrides[v.id]!.product!.manufacturer} ${design.overrides[v.id]!.product!.name}` : '']),
     },
     issues: {
       title: t('Prüfergebnisse', 'Check results'), numeric: [],
@@ -70,8 +77,10 @@ export function reportHtml(s: Solution, project: Project, lang: Lang, svg: strin
   const f = (x: number | null | undefined, d = 1) => fmt(lang, x, d);
   const table = (x: Table) => `<h2>${esc(x.title)}</h2><table><thead><tr>${x.head.map((h, i) => `<th${x.numeric.includes(i) ? ' class=n' : ''}>${esc(h)}</th>`).join('')}</tr></thead><tbody>${x.rows.map((r) => `<tr>${r.map((c, i) => `<td${x.numeric.includes(i) ? ' class=n' : ''}>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
   const { flows, design } = s;
+  const O = overview(s, project, lang);
+  const list = (h: string, l: string[]) => `<h2>${esc(h)}</h2><ul>${l.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`;
   const missing = [...s.hyd.comps.values()].filter((c) => c.dp.value === null).length;
-  const facts: [string, string][] = [
+  const facts: [string, string][] = design.building ? O.facts : [
     [t('Gesamtleistung', 'Total load'), `${f(flows.totalKw)} kW`], [t('Erzeugerleistung', 'Generator output'), `${f(design.plant.generatorKw)} kW`],
     [t('Erzeuger Vorlauf / Rücklauf', 'Generator supply / return'), `${f(design.plant.generatorSupplyT)} / ${f(flows.generatorReturnT)} °C`],
     [t('Verteiler Vorlauf / Sammler', 'Header supply / return'), `${f(flows.headerSupplyT)} / ${f(flows.headerReturnT)} °C`],
@@ -84,8 +93,10 @@ footer{margin-top:26px;border-top:1px solid #cfd8dc;padding-top:10px;display:fle
 <h1>${esc(project.name)}</h1><p>${t('Berechnungsbericht Heizungsverteiler', 'Heating distributor calculation report')} · ${now.toLocaleString(lang === 'de' ? 'de-DE' : 'en-GB')} · ${t('Revision', 'Revision')} ${project.revisions.length ? project.revisions[project.revisions.length - 1]!.no : t('Arbeitsstand', 'working copy')}</p>
 <div class="note">${t('Vorläufige Auslegung, nicht geprüft und nicht freigegeben.', 'Preliminary design, not verified or approved.')} ${missing ? t(`${missing} Druckverluste fehlen; betroffene Förderhöhen sind mit „>“ als Mindestwerte gekennzeichnet.`, `${missing} pressure losses are missing; affected pump heads are marked “>” as minimum values.`) : ''} ${t('Einzelwiderstände beruhen auf allgemeinen ζ-Werten.', 'Local losses use generic ζ values.')}</div>
 <dl>${facts.map(([a, b]) => `<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join('')}</dl>
+${design.building ? design.building.storeys.map((x, i) => (x.rooms.length ? `<h2>${esc(x.name)}</h2>${planSvg(s, i, lang, x.name)}` : '')).join('') : ''}
 <h2>${t('Anlagenschema', 'System schematic')}</h2>${svg}
-${table(T.pumps)}${table(T.valves)}${table(T.consumers)}${table(T.issues)}${table(T.sections)}${table(T.bom)}
+${table(T.pumps)}${table(T.valves)}${table(T.consumers)}${table(T.issues)}${table(T.sections)}${table(T.bom)}${T.controls.rows.length ? table(T.controls) : ''}
+${list(t('Zu beachten', 'Points to remember'), O.remember)}${list(t('Mögliche Fehlerquellen', 'Potential error sources'), O.risks)}${list(t('Nächste Schritte', 'Next steps'), O.next)}
 <h2>${t('Verfahren', 'Methods')}</h2><p>${t('Rohrreibung: Darcy-Weisbach mit Reibungszahl nach Colebrook-White (laminar 64/Re, Übergang linear zwischen Re 2320 und 4000). Stoffwerte: reines Wasser, Dichte nach Kell, Viskosität nach Vogel, cp = 4,19 kJ/(kg·K). Ventile: Δp = 100 kPa · (V̇/kv)² · ρ/1000. Glykolgemische werden nicht berechnet.', 'Pipe friction: Darcy-Weisbach with the Colebrook-White friction factor (64/Re when laminar, linear transition between Re 2320 and 4000). Fluid: pure water, density after Kell, viscosity after Vogel, cp = 4.19 kJ/(kg·K). Valves: Δp = 100 kPa · (V̇/kv)² · ρ/1000. Glycol mixtures are not calculated.')}</p>
 <footer><span>Powered by${logos.length ? '' : ` ${POWERED_BY}`}</span>${logos.map((x) => `<img src="${esc(x)}" alt="">`).join('')}</footer></html>`;
 }

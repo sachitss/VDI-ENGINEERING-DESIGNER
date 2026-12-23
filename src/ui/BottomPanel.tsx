@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { assignProduct, cloneDesign } from '../core/edit';
 import { issueText } from '../i18n';
+import { overview } from '../io/overview';
 import { tables, type Table } from '../io/report';
 import { affectedComponents } from '../products/changes';
 import { snapshotOf } from '../products/kit';
@@ -11,7 +12,7 @@ import { Fold } from './ProductData';
 import { placementBox } from './solids';
 import { PROP } from './Properties';
 
-export type BottomTab = 'issues' | 'clashes' | 'pumps' | 'consumers' | 'sections' | 'bom' | 'updates' | 'revisions';
+export type BottomTab = 'issues' | 'clashes' | 'pumps' | 'consumers' | 'sections' | 'bom' | 'controls' | 'summary' | 'updates' | 'revisions';
 
 type Tab = BottomTab;
 
@@ -32,6 +33,19 @@ function IssueList() {
   </Fold>; })}</>;
 }
 
+/** Overview, points to remember and error sources, all from the current design. */
+function Summary() {
+  const { sol, project, lang, t } = useApp();
+  const o = useMemo(() => overview(sol, project, lang), [sol, project, lang]);
+  const list = (id: string, title: string, items: string[]) => <Fold id={id} title={title} note={`${items.length}`} open><ul className="points">{items.map((x) => <li key={x}>{x}</li>)}</ul></Fold>;
+  return <div className="summary">
+    <div><Fold id="sumfacts" title={t('Projekt', 'Project')} open><dl>{o.facts.map(([k, v]) => [<dt key={`${k}k`}>{k}</dt>, <dd key={k}>{v}</dd>])}</dl></Fold>
+      {o.storeys && <Fold id="sumstoreys" title={o.storeys.title} open><Grid table={o.storeys} /></Fold>}</div>
+    <div>{list('sumremember', t('Zu beachten', 'Points to remember'), o.remember)}{list('sumnext', t('Nächste Schritte', 'Next steps'), o.next)}</div>
+    <div>{list('sumrisks', t('Mögliche Fehlerquellen', 'Potential error sources'), o.risks)}</div>
+  </div>;
+}
+
 export function BottomPanel({ tab, setTab, onHide }: { tab: Tab; setTab: (t: Tab) => void; onHide: () => void }) {
   const { sol, lang, t, select, project, setProject, products, change } = useApp();
   const [note, setNote] = useState('');
@@ -39,7 +53,7 @@ export function BottomPanel({ tab, setTab, onHide }: { tab: Tab; setTab: (t: Tab
   const updates = useMemo(() => affectedComponents(project, products), [project, products]);
   const n = (s: string) => sol.issues.filter((i) => i.severity === s).length;
   const tabs: [Tab, string][] = [
-    ['issues', t('Prüfung', 'Checks')], ['clashes', `${t('Kollisionen', 'Clashes')}${sol.clashes.length ? ` (${sol.clashes.length})` : ''}`], ['pumps', t('Pumpen und Ventile', 'Pumps and valves')], ['consumers', t('Abgleich', 'Balancing')], ['sections', t('Teilstrecken', 'Sections')], ['bom', t('Stückliste', 'Bill of materials')],
+    ['issues', t('Prüfung', 'Checks')], ['clashes', `${t('Kollisionen', 'Clashes')}${sol.clashes.length ? ` (${sol.clashes.length})` : ''}`], ['pumps', t('Pumpen und Ventile', 'Pumps and valves')], ['consumers', t('Abgleich', 'Balancing')], ['sections', t('Teilstrecken', 'Sections')], ['bom', t('Stückliste', 'Bill of materials')], ...(sol.design.building ? [['controls', t('Regelung', 'Controls')] as [Tab, string]] : []), ['summary', t('Zusammenfassung', 'Summary')],
     ['updates', `${t('Produktänderungen', 'Product changes')}${updates.length ? ` (${updates.length})` : ''}`], ['revisions', `${t('Revisionen', 'Revisions')}${project.revisions.length ? ` (${project.revisions.length})` : ''}`],
   ];
   const save = (approved: boolean) => {
@@ -60,6 +74,8 @@ export function BottomPanel({ tab, setTab, onHide }: { tab: Tab; setTab: (t: Tab
         {tab === 'consumers' && <Grid table={T.consumers} ids={[...sol.hyd.consumers.keys()]} />}
         {tab === 'sections' && <Grid table={T.sections} ids={[...sol.hyd.sections.keys()]} />}
         {tab === 'bom' && <Grid table={T.bom} />}
+        {tab === 'controls' && (T.controls.rows.length ? <Grid table={T.controls} ids={sol.devices.map((v) => v.id)} /> : <p className="empty">{t('Noch keine Regelung geplant: „Gebäude“, „Fehlendes ergänzen“.', 'No control planned yet: “Building”, “Add what is missing”.')}</p>)}
+        {tab === 'summary' && <Summary />}
         {tab === 'updates' && (updates.length ? <table><thead><tr><th>{t('Bauteil', 'Component')}</th><th>{t('Produkt', 'Product')}</th><th>{t('Änderung', 'Change')}</th><th>{t('Neuer Datenstand', 'New data date')}</th><th /></tr></thead><tbody>{updates.map((u) => (
           <tr key={u.comp}><td><button className="cell" onClick={() => select(u.comp)}>{nameOf(sol, u.comp, lang)}</button></td><td>{u.product.name}</td>
             <td>{u.state === 'missing' ? t('nicht mehr in der Datenbank', 'no longer in the database') : u.changes.map((c) => `${c.prop === 'name' ? t('Bezeichnung', 'Name') : c.prop === 'status' ? 'Status' : PROP[c.prop][lang === 'de' ? 0 : 1]}: ${c.from} → ${c.to}`).join('; ')}</td><td>{u.dataDate}</td>

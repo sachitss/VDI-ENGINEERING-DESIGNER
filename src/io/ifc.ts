@@ -1,8 +1,10 @@
 import type { Solution } from '../core/engine';
 import type { Shape, Vec3 } from '../core/geometry';
 import { fullName, type Component, type ProductSnapshot } from '../core/model';
+import { frameOf } from '../core/building';
+import { shellOf } from '../core/house';
 import { VERSION } from '../brand';
-import { nameOf, type Lang } from '../i18n';
+import { DEVICE, nameOf, SIGNAL, type Lang } from '../i18n';
 
 const B64 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_$';
 
@@ -35,6 +37,13 @@ function entity(c: Component, s: Solution): [cls: string, type: string] {
     case 'sensor': return ['IFCSENSOR', '.TEMPERATURESENSOR.'];
     case 'flowmeter': return ['IFCFLOWMETER', '.WATERMETER.'];
     case 'pump': return ['IFCPUMP', '.CIRCULATOR.'];
+    case 'indoor': return ['IFCUNITARYEQUIPMENT', '.USERDEFINED.'];
+    case 'zoneValve': return ['IFCVALVE', '.REGULATING.'];
+    case 'limiter': return ['IFCSENSOR', '.TEMPERATURESENSOR.'];
+    case 'gauge': return ['IFCSENSOR', '.PRESSURESENSOR.'];
+    case 'airSep': return ['IFCFILTER', '.USERDEFINED.'];
+    case 'vent': return ['IFCVALVE', '.AIRRELEASE.'];
+    case 'drain': return ['IFCVALVE', '.DRAWOFFCOCK.'];
     case 'expansion': return ['IFCTANK', '.PRESSUREVESSEL.'];
     case 'consumer': {
       const t = s.design.circuits.find((x) => x.id === c.circuit)!.type;
@@ -79,13 +88,18 @@ export function exportIfc(s: Solution, project: { id: string; name: string; auth
   const place = (rel: string) => e(`IFCLOCALPLACEMENT(${rel},${wcs})`);
   const siteP = place('$'); const site = e(`IFCSITE(${gid('site')},${oh},'Site',$,$,${siteP},$,$,.ELEMENT.,$,$,$,$,$)`);
   const bldP = place(siteP); const bld = e(`IFCBUILDING(${gid('building')},${oh},'Building',$,$,${bldP},$,$,.ELEMENT.,$,$,$)`);
-  const stP = place(bldP); const storey = e(`IFCBUILDINGSTOREY(${gid('storey')},${oh},${str(lang === 'de' ? 'Heizzentrale' : 'Plant room')},$,$,${stP},$,$,.ELEMENT.,0.)`);
+  const house = s.design.building && s.design.building.storeys.some((x) => x.rooms.length) ? s.design.building : null;
+  const stP = place(bldP);
+  const f = house && frameOf(house);
+  // All storeys share one placement; their level is an attribute, the geometry is in building coordinates.
+  const levels = house ? house.storeys.map((x, i) => e(`IFCBUILDINGSTOREY(${gid(`storey|${x.id}`)},${oh},${str(x.name)},$,$,${stP},$,$,.ELEMENT.,${real(f!.levels[i]!)})`)) : [];
+  const storey = house ? levels[f!.plant]! : e(`IFCBUILDINGSTOREY(${gid('storey')},${oh},${str(lang === 'de' ? 'Heizzentrale' : 'Plant room')},$,$,${stP},$,$,.ELEMENT.,0.)`);
   e(`IFCRELAGGREGATES(${gid('agg1')},${oh},$,$,${proj},${list([site])})`);
   e(`IFCRELAGGREGATES(${gid('agg2')},${oh},$,$,${site},${list([bld])})`);
-  e(`IFCRELAGGREGATES(${gid('agg3')},${oh},$,$,${bld},${list([storey])})`);
+  e(`IFCRELAGGREGATES(${gid('agg3')},${oh},$,$,${bld},${list(house ? levels : [storey])})`);
 
   const style = (r: number, g: number, b: number) => e(`IFCSURFACESTYLE($,.BOTH.,${list([e(`IFCSURFACESTYLESHADING(${e(`IFCCOLOURRGB($,${real(r)},${real(g)},${real(b)})`)},0.)`)])})`);
-  const styles = { s: style(0.78, 0.22, 0.18), r: style(0.16, 0.38, 0.72), n: style(0.55, 0.6, 0.64) };
+  const styles = { s: style(0.78, 0.22, 0.18), r: style(0.16, 0.38, 0.72), n: style(0.55, 0.6, 0.64), w: style(0.82, 0.84, 0.85) };
 
   // The design counts y from the back wall into the room, which is a left-handed system. IFC is
   // right-handed: without this step other programs would show the plant as its mirror image.
@@ -116,6 +130,7 @@ export function exportIfc(s: Solution, project: { id: string; name: string; auth
 
   const elements: string[] = [];
   const ifcOf = new Map<string, string>();
+  const pipeOf = new Map<string, string>();
   const systems = new Map<string, string[]>();
   const toSystem = (circuit: string | null, id: string) => { const k = circuit ?? ''; systems.set(k, [...(systems.get(k) ?? []), id]); };
   const pset = (el: string, key: string, name: string, props: [string, string | number | null | undefined][]) => {
@@ -165,6 +180,7 @@ export function exportIfc(s: Solution, project: { id: string; name: string; auth
     const items = r.slice(1).map((b, i) => solid({ type: 'cyl', a: r[i]!, b, r: size.od / 2000 }, p.side, size.id / 2000));
     const el = e(`IFCPIPESEGMENT(${gid(p.id)},${oh},${str(nameOf(s, p.id, lang))},$,${str(p.role)},${place(stP)},${shape(items)},${str(p.id)},.RIGIDSEGMENT.)`);
     elements.push(el);
+    pipeOf.set(p.id, el);
     toSystem(p.circuit, el);
     pset(el, p.id, 'VED_Design', [
       ['NominalDiameter', size.dn], ['OuterDiameter_mm', size.od], ['WallThickness_mm', size.wall], ['TotalLength_m', sec.length], ['LengthOutsideModel_m', p.length ?? 0],
@@ -200,7 +216,45 @@ export function exportIfc(s: Solution, project: { id: string; name: string; auth
   };
   groups.forEach(groupOf);
   for (const x of design.free ?? []) if (!inBundle(x.group)) elements.push(ifcOf.get(x.id)!);
-  e(`IFCRELCONTAINEDINSPATIALSTRUCTURE(${gid('contain')},${oh},$,$,${list(elements)},${storey})`);
+  if (house && f) {
+    // Parts belong to the storey they stand on; pipes in a floor build-up to the storey above it.
+    const groupsOfStorey = new Map<number, string[]>();
+    const at = (z: number) => { let n = 0; f.levels.forEach((v, i) => { if (z >= v - (i ? house.storeys[i]!.buildUp : 0) - 0.02) n = i; }); return n; };
+    const low = new Map<string, number>();
+    for (const b of geo.bodies) low.set(b.comp, Math.min(low.get(b.comp) ?? Infinity, b.shape.type === 'box' ? b.shape.min[2] : Math.min(b.shape.a[2], b.shape.b[2])));
+    for (const [id, r] of geo.routes) low.set(id, Math.min(...r.map((p) => p[2])));
+    for (const b of geo.free) low.set(b.comp, b.shape.type === 'box' ? b.shape.min[2] : 0);
+    const idOf = new Map([...ifcOf, ...pipeOf].map(([k, v]) => [v, k]));
+    const put = (n: number, el: string) => groupsOfStorey.set(n, [...(groupsOfStorey.get(n) ?? []), el]);
+    for (const el of elements) put(at(low.get(idOf.get(el) ?? '') ?? 0), el);
+    for (const v of s.devices) {
+      const cls = v.kind === 'controller' || v.kind === 'zoneController' ? ['IFCCONTROLLER', '.PROGRAMMABLE.'] : v.kind === 'roomThermostat' ? ['IFCUNITARYCONTROLELEMENT', '.THERMOSTAT.'] : v.kind === 'actuator' || v.kind === 'motor' ? ['IFCACTUATOR', '.ELECTRICACTUATOR.'] : v.kind === 'head' ? ['IFCACTUATOR', '.THERMOSTATICACTUATOR.'] : ['outdoorSensor', 'tankSensor', 'pipeSensor'].includes(v.kind) ? ['IFCSENSOR', '.TEMPERATURESENSOR.'] : null;
+      if (!cls || !v.at) continue;
+      const p = v.at;
+      const el = e(`${cls[0]}(${gid(v.id)},${oh},${str(`${v.tag} ${DEVICE[v.kind][lang === 'de' ? 0 : 1]}`)},$,$,${place(stP)},${shape([solid({ type: 'box', min: [p[0] - 0.04, p[1] - 0.02, p[2] - 0.04], max: [p[0] + 0.04, p[1] + 0.02, p[2] + 0.04] }, 'n')])},${str(v.tag)},${cls[1]})`);
+      pset(el, v.id, 'VED_Control', [['Signal', SIGNAL[v.signal][lang === 'de' ? 0 : 1]], ['Controller', v.to], ['CableProposal', v.cable], ['ActsOn', nameOf(s, v.on, lang)]]);
+      put(Math.max(0, v.storey ? house.storeys.findIndex((x) => x.id === v.storey) : at(p[2])), el);
+    }
+    for (const i of house.items) {
+      const n = house.storeys.findIndex((x) => x.id === i.storey);
+      const [a, c] = i.turns % 2 ? [i.size[1] / 2000, i.size[0] / 2000] : [i.size[0] / 2000, i.size[1] / 2000];
+      const [x, y, z] = [i.x - f.ox, i.y - f.oy, f.levels[n]!];
+      put(n, e(`${i.kind === 'sink' ? 'IFCSANITARYTERMINAL' : i.kind === 'shelf' ? 'IFCFURNITURE' : 'IFCELECTRICAPPLIANCE'}(${gid(i.id)},${oh},${str(i.name)},$,$,${place(stP)},${shape([solid({ type: 'box', min: [x - a, y - c, z], max: [x + a, y + c, z + i.size[2] / 1000] }, 'n')])},${str(i.id)},${i.kind === 'washer' ? '.WASHINGMACHINE.' : i.kind === 'dryer' ? '.TUMBLEDRYER.' : i.kind === 'freezer' ? '.FREEZER.' : i.kind === 'sink' ? '.SINK.' : '.SHELF.'})`));
+    }
+    shellOf(design).forEach((w, k) => put(w.storey, w.kind === 'glass'
+      ? e(`IFCWINDOW(${gid(`shell|${k}`)},${oh},${str(lang === 'de' ? 'Fenster' : 'Window')},$,$,${place(stP)},${shape([solid({ type: 'box', min: w.min, max: w.max }, 'w')])},$,$,$,.WINDOW.,$,$)`)
+      : e(`${w.kind === 'slab' ? 'IFCSLAB' : 'IFCWALL'}(${gid(`shell|${k}`)},${oh},${str(w.kind === 'slab' ? (lang === 'de' ? 'Decke' : 'Slab') : lang === 'de' ? 'Wand' : 'Wall')},$,$,${place(stP)},${shape([solid({ type: 'box', min: w.min, max: w.max }, 'w')])},$,${w.kind === 'slab' ? '.FLOOR.' : '.STANDARD.'})`)));
+    house.storeys.forEach((x, i) => {
+      const spaces = x.rooms.map((q) => {
+        const el = e(`IFCSPACE(${gid(q.id)},${oh},${str(q.name)},$,$,${place(stP)},${shape([solid({ type: 'box', min: [q.x - f.ox + 0.06, q.y - f.oy + 0.06, f.levels[i]!], max: [q.x + q.l - f.ox - 0.06, q.y + q.w - f.oy - 0.06, f.levels[i]! + x.height] }, 'w')])},${str(q.name)},.ELEMENT.,.INTERNAL.,$)`);
+        pset(el, q.id, 'VED_Room', [['Use', q.use], ['Area_m2', q.l * q.w], ['HeatDemand_Wm2', q.demand], ['HeatDemandBasis', 'entered value, no heat load calculation']]);
+        return el;
+      });
+      if (spaces.length) e(`IFCRELAGGREGATES(${gid(`spaces|${x.id}`)},${oh},$,$,${levels[i]},${list(spaces)})`);
+      const own = groupsOfStorey.get(i);
+      if (own?.length) e(`IFCRELCONTAINEDINSPATIALSTRUCTURE(${gid(`contain|${x.id}`)},${oh},$,$,${list(own)},${levels[i]})`);
+    });
+  } else e(`IFCRELCONTAINEDINSPATIALSTRUCTURE(${gid('contain')},${oh},$,$,${list(elements)},${storey})`);
   for (const [k, ids] of systems) {
     const name = k ? design.circuits.find((c) => c.id === k)!.name : lang === 'de' ? 'Erzeugerkreis' : 'Generator circuit';
     const sys = e(`IFCDISTRIBUTIONSYSTEM(${gid(`sys|${k}`)},${oh},${str(name)},$,$,$,.HEATING.)`);

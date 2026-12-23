@@ -9,6 +9,7 @@ import { CONSUMER, fmt, issueText, KIND, nameOf } from '../i18n';
 import { partName } from '../products/registry';
 import { density } from '../core/fluid';
 import { useApp } from './context';
+import { HeaterFold, HouseFields, houseProps } from './House';
 import { ClearFold, DimList } from './Measure';
 import { Fold, ProductData } from './ProductData';
 import { Badge, Check, Num, Pick, Row, Text } from './fields';
@@ -30,11 +31,13 @@ function Content() {
   if (picked.length > 1) return <SelectionProps />;
   if (selected?.startsWith('circuit:')) return <CircuitProps id={selected.slice(8)} />;
   if (selected && sol.net.pipes.has(selected)) return <PipeProps id={selected} />;
+  const inHouse = selected && houseProps(sol.design, selected);
+  if (inHouse) return inHouse();
   if (selected && sol.net.components.has(selected)) return <CompProps id={selected} />;
   if (selected && sol.design.free?.some((x) => x.id === selected)) return <FreeProps id={selected} />;
   const f = sol.flows;
   return (
-    <div className="scroll"><Fold id="plant" title={t('Anlage', 'System')} open>
+    <div className="scroll">{sol.design.building && <HouseFields />}<Fold id="plant" title={t('Anlage', 'System')} open>
       <Row label={t('Gesamtleistung', 'Total load')}>{fmt(lang, f.totalKw)} kW</Row>
       <Row label={t('Erzeugerstrom', 'Generator flow')}>{fmt(lang, f.generatorMass, 0)} kg/h</Row>
       <Row label={t('Verbraucherstrom', 'Consumer flow')}>{fmt(lang, f.secondaryMass, 0)} kg/h</Row>
@@ -165,6 +168,7 @@ function CompProps({ id }: { id: string }) {
         </>}
         {c.kind === 'separator' && project.design.plant.decoupling === 'separator' && <Row label={t('Erforderlicher Durchmesser', 'Required diameter')}>{fmt(lang, sol.sizes.separatorD * 1000, 0)} mm <Badge q="estimate" /></Row>}
       </section>
+      {consumer && <HeaterFold id={id} />}
       <Operation id={id} />
       {canResist && <Fold id="ownvalues" title={t('Eigene Werte', 'Own values')} open>
         <div className="grid2">

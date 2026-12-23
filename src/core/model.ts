@@ -13,7 +13,9 @@ export interface Value {
 export type Kind =
   | 'generator' | 'separator' | 'headerS' | 'headerR'
   | 'shutoff' | 'strainer' | 'check' | 'mix3' | 'pump' | 'sensor' | 'balancing' | 'flowmeter'
-  | 'tee' | 'bypassTee' | 'consumer' | 'safety' | 'expansion';
+  | 'tee' | 'bypassTee' | 'consumer' | 'safety' | 'expansion'
+  /** Indoor unit of a split heat pump, control valve of one consumer, safety temperature limiter, air and dirt separator, vent, drain, pressure gauge. */
+  | 'indoor' | 'zoneValve' | 'limiter' | 'airSep' | 'vent' | 'drain' | 'gauge';
 
 export type Side = 's' | 'r'; // supply | return
 export type ConsumerType = 'radiator' | 'floor' | 'ahu' | 'fancoil' | 'dhw';
@@ -35,6 +37,23 @@ export interface ConsumerInput {
   branchLength: number;
   /** Consumer has its own balancing valve. */
   balancing: boolean;
+  /** Consumer has its own control valve: thermostatic valve at a radiator, zone valve at a floor heating manifold. */
+  valve?: boolean;
+  /** Where it stands in the building. Only then are its pipes routed. */
+  place?: Placement;
+}
+
+/** Place of a consumer in the building. Lengths in m, sizes in mm. */
+export interface Placement {
+  storey: string;
+  room: string;
+  /** Centre of the footprint in building coordinates; not used for floor heating, which covers the room. */
+  x: number; y: number;
+  turns: 0 | 1 | 2 | 3;
+  /** Length, depth and height until a product is assigned. */
+  size: P3;
+  /** Floor heating: distance between the pipes in mm. */
+  spacing?: number;
 }
 
 export interface CircuitInput {
@@ -48,6 +67,8 @@ export interface CircuitInput {
   supply: ChainItem[];
   ret: ChainItem[];
   consumers: ConsumerInput[];
+  /** Floor heating manifold in the building: middle of its back, on the wall. */
+  manifold?: { storey: string; x: number; y: number; turns: 0 | 1 | 2 | 3 };
 }
 
 export interface PlantInput {
@@ -61,6 +82,8 @@ export interface PlantInput {
   generatorDpKpa: number | null;
   decoupling: 'separator' | 'buffer';
   bufferLitres: number;
+  /** Hot water and heating never run at the same time: the generator covers the larger of both. */
+  dhwPriority?: boolean;
   supply: ChainItem[];
   ret: ChainItem[];
 }
@@ -78,6 +101,8 @@ export interface Rules {
   insulationMm: number;
   /** Minimum clear distance between insulated surfaces in mm. */
   clearanceMm: number;
+  /** Joints of the valves in the plant room. Absent = flanged. */
+  joints?: 'flanged' | 'threaded';
   /** Settings of the clash test; missing ones have the values of `CLASH`. */
   clash?: Partial<ClashRules>;
 }
@@ -245,6 +270,42 @@ export interface Group {
   parts?: string[];
 }
 
+export type RoomUse = 'plant' | 'storage' | 'laundry' | 'living' | 'dining' | 'kitchen' | 'study' | 'bedroom' | 'bath' | 'hall' | 'other';
+/** Rectangular room between wall axes. The corner x, y is the one next to the origin of the building. */
+export interface HouseRoom {
+  id: string; name: string; use: RoomUse; x: number; y: number; l: number; w: number;
+  /** Heat demand per floor area in W/m², entered by the engineer. Not a heat load calculation. */
+  demand: number;
+}
+export interface Opening { id: string; kind: 'door' | 'window'; /** Middle, on a wall axis. */ x: number; y: number; /** Wall runs in x or in y direction. */ dir: 0 | 1; width: number }
+export interface Storey {
+  id: string; name: string;
+  /** Clear height, m. */
+  height: number;
+  /** Floor build-up that holds pipes, and load-bearing slab under it, m. */
+  buildUp: number; slab: number;
+  rooms: HouseRoom[]; openings: Opening[];
+}
+export type ItemKind = 'washer' | 'dryer' | 'sink' | 'freezer' | 'shelf';
+/** Appliance without manufacturer data; its size is entered. */
+export interface Item { id: string; kind: ItemKind; name: string; storey: string; x: number; y: number; turns: 0 | 1 | 2 | 3; size: P3 }
+export interface Building {
+  /** Inner face of the outer walls, m. */
+  length: number; width: number;
+  outerWall: number; innerWall: number;
+  /** From bottom to top. */
+  storeys: Storey[];
+  /** First riser; the others follow in x direction. */
+  shaft?: { x: number; y: number };
+  /** Distance of the pipe axes below the ceiling of the plant storey, m. */
+  drop: number;
+  items: Item[];
+  /** Outdoor unit of a split heat pump, middle of its footprint. */
+  outdoor?: { x: number; y: number; turns: 0 | 1 | 2 | 3 };
+  /** Field devices are planned; those listed in `off` are left out. */
+  controls?: { off: string[] };
+}
+
 export interface Design {
   plant: PlantInput;
   circuits: CircuitInput[];
@@ -256,6 +317,8 @@ export interface Design {
   /** Absent in projects saved before version 0.4 and while there are none. */
   groups?: Group[];
   dimensions?: Dimension[];
+  /** Absent in projects that consist of the plant room only. */
+  building?: Building;
 }
 
 /** Dimension that stays in the model. Between two objects it follows them, between two points it is fixed. */

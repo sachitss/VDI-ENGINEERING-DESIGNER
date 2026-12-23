@@ -1,0 +1,75 @@
+import { area } from '../core/building';
+import { billOfMaterials } from '../core/bom';
+import { radiatorOutputs } from '../core/radiator';
+import type { Solution } from '../core/engine';
+import type { Project } from '../core/model';
+import { fmt, issueText, type Lang } from '../i18n';
+import type { Table } from './report';
+
+/** Summary of a project. Every number and every note comes from the current design. */
+export interface Overview { facts: [string, string][]; storeys: Table | null; remember: string[]; risks: string[]; next: string[] }
+
+export function overview(s: Solution, project: Pick<Project, 'revisions'>, lang: Lang): Overview {
+  const t = (de: string, en: string) => (lang === 'de' ? de : en);
+  const f = (x: number, d = 1) => fmt(lang, x, d);
+  const { design: d, flows, hyd, geo } = s;
+  const b = d.building;
+  const bom = billOfMaterials(s);
+  const sum = (group: string) => bom.filter((r) => r.group === group && r.kind !== 'loop').reduce((a, r) => a + r.qty, 0);
+  const heaters = d.circuits.flatMap((c) => c.consumers.map((u) => ({ c, u })));
+  const rads = heaters.filter((x) => x.c.type === 'radiator').length;
+  const zones = heaters.filter((x) => x.c.type === 'floor').length;
+  const count = (sev: string) => s.issues.filter((i) => i.severity === sev).length;
+  const passes = geo.house?.passes ?? [];
+  const loop = [...(geo.house?.loops.values() ?? [])].reduce((a, l) => a + l.length, 0);
+  const last = project.revisions[project.revisions.length - 1];
+  const known = [...s.net.components.keys()].filter((id) => d.overrides[id]?.product).length;
+  const facts: Overview['facts'] = [
+    ...(b ? [[t('Gebäude', 'Building'), `${b.storeys.length} ${t('Geschosse', 'storeys')}, ${b.storeys.reduce((a, x) => a + x.rooms.length, 0)} ${t('Räume', 'rooms')}, ${f(b.storeys.reduce((a, x) => a + x.rooms.reduce((q, r) => q + area(r), 0), 0), 0)} m²`] as [string, string]] : []),
+    [t('Wärmeerzeuger', 'Heat generator'), `${d.overrides.gen?.product ? `${d.overrides.gen.product.manufacturer} ${d.overrides.gen.product.name}` : d.plant.generatorName}, ${f(d.plant.generatorKw)} kW`],
+    [t('Bedarf', 'Demand'), `${f(flows.totalKw)} kW${d.plant.dhwPriority ? ` (${t('Vorrang Trinkwarmwasser', 'hot water priority')})` : ''}`],
+    [t('Heizflächen', 'Heaters'), `${rads} ${t('Heizkörper', 'radiators')}, ${zones} ${t('Fußbodenzonen', 'floor heating zones')}`],
+    [t('Heizkreise', 'Circuits'), d.circuits.map((c) => `${c.name} ${c.supplyT}/${c.returnT} °C`).join('; ')],
+    [t('Rohrleitungen', 'Pipes'), `${f(sum('pipe'), 0)} m, ${t('gedämmt', 'insulated')} ${f(sum('insulation'), 0)} m (${d.rules.insulationMm} mm)`],
+    ...(loop ? [[t('Heizrohr im Boden', 'Floor heating pipe'), `${f(loop, 0)} m`] as [string, string]] : []),
+    [t('Regelung', 'Controls'), s.devices.length ? `${s.devices.length} ${t('Feldgeräte', 'field devices')}` : t('nicht geplant', 'not planned')],
+    ...(passes.length ? [[t('Durchführungen', 'Penetrations'), `${passes.filter((p) => p.through !== 'floor').length} ${t('Wand', 'wall')}, ${passes.filter((p) => p.through === 'floor').length} ${t('Decke', 'floor')}`] as [string, string]] : []),
+    [t('Kollisionen', 'Clashes'), String(s.clashes.length)],
+    [t('Prüfung', 'Checks'), `${count('error')} ${t('Fehler', 'errors')}, ${count('warning')} ${t('Warnungen', 'warnings')}, ${count('info')} ${t('Hinweise', 'notes')}`],
+    [t('Stand', 'Status'), last ? `${t('Revision', 'Revision')} ${last.no}${last.approved ? `, ${t('freigegeben', 'approved')}` : ''}` : t('keine Revision gesichert', 'no revision saved')],
+  ];
+  const storeys: Table | null = b ? {
+    title: t('Geschosse', 'Storeys'), numeric: [1, 2, 3, 4, 5],
+    head: [t('Geschoss', 'Storey'), t('Räume', 'Rooms'), 'm²', 'kW', t('Heizkörper', 'Radiators'), t('Fußbodenzonen', 'Floor zones')],
+    rows: b.storeys.map((x) => { const own = heaters.filter((h) => h.u.place?.storey === x.id && h.c.type !== 'dhw'); return [x.name, String(x.rooms.length), f(x.rooms.reduce((a, r) => a + area(r), 0), 0), f(own.reduce((a, h) => a + h.u.loadKw, 0)), String(own.filter((h) => h.c.type === 'radiator').length), String(own.filter((h) => h.c.type === 'floor').length)]; }),
+  } : null;
+
+  const remember: string[] = [];
+  const risks: string[] = [];
+  if (b) remember.push(t('Der Wärmebedarf je Raum ist Fläche mal eingegebener Wert in W/m². Vor der Ausführung braucht das Haus eine Heizlastberechnung nach DIN EN 12831.', 'The demand of a room is its area times the entered W/m². Before construction the house needs a heat load calculation to EN 12831.'));
+  if (d.plant.dhwPriority) remember.push(t('Trinkwarmwasser hat Vorrang: Während der Speicher lädt, ruht die Heizung. Der Regler muss so eingestellt sein.', 'Hot water has priority: heating pauses while the tank is charged. The controller has to be set that way.'));
+  if (b?.outdoor) remember.push(t('Leitungen zur Außeneinheit führen durch die Außenwand: Frostschutz, dichte Einführung und Kondensatablauf planen. Abstände und Schutzzone stehen in der Montageanleitung des Herstellers.', 'Pipes to the outdoor unit pass the outer wall: plan frost protection, a tight wall entry and a condensate drain. Distances and the safety zone are in the manufacturer’s installation manual.'));
+  if (zones) remember.push(t('Der Sicherheitstemperaturwächter schaltet die Pumpe der Fußbodenheizung ab. Er muss unabhängig vom Regler verdrahtet sein.', 'The safety temperature limiter switches off the floor heating pump. It has to be wired independently of the controller.'));
+  if (rads || zones) remember.push(t('Nach der Montage den hydraulischen Abgleich mit den Werten der Tabelle „Abgleich“ einstellen und protokollieren.', 'After installation set the hydraulic balancing with the values of the table “Balancing” and keep a record.'));
+  remember.push(t('Vor dem Export eine Revision sichern. Sie bleibt unverändert, auch wenn sich Kataloge ändern.', 'Save a revision before you export. It stays unchanged even if catalogues change.'));
+
+  const missing = [...hyd.comps.values()].filter((c) => c.dp.value === null).length;
+  const place = [...geo.bodies].filter((x) => !x.detail && x.basis === 'placeholder').length;
+  if (missing) risks.push(t(`${missing} Druckverluste fehlen. Die Förderhöhe der betroffenen Pumpen ist nur ein Mindestwert.`, `${missing} pressure losses are missing. The head of the pumps concerned is only a minimum.`));
+  if (place) risks.push(t(`${place} Bauteile haben Platzhaltermaße (${known} haben ein Produkt). Eine bestandene Kollisionsprüfung gilt nur für die gezeigten Maße.`, `${place} components have placeholder sizes (${known} have a product). A clean clash test holds only for the sizes shown.`));
+  if (b?.items.length) risks.push(t('Waschmaschine, Trockner und andere Geräte haben eingegebene Maße, keine Herstellerdaten. Strom, Wasser und Abwasser sind nicht geplant.', 'Washing machine, dryer and other appliances have entered sizes, no manufacturer data. Power, water and drainage are not planned.'));
+  if (b?.controls) risks.push(t('Kabel sind ein Vorschlag. Querschnitt, Absicherung und Anschlussplan legt die Elektroplanung nach den Unterlagen des Reglers fest.', 'Cables are a proposal. The electrical design sets cross-section, fuses and terminals from the documents of the controller.'));
+  const rated = radiatorOutputs(d);
+  if (rated.size) remember.push(t(`Die Leistung von ${rated.size} Heizkörpern ist aus den Herstellerdaten auf die gewählten Temperaturen umgerechnet (Bad 24 °C, Flur und Nebenräume 15 °C, sonst 20 °C).`, `The output of ${rated.size} radiators is converted from the manufacturer’s data to the chosen temperatures (bathrooms 24 °C, halls and side rooms 15 °C, otherwise 20 °C).`));
+  if (rads > rated.size) risks.push(t('Die Leistung eines Heizkörpers bei der gewählten Temperatur ist nicht nachgerechnet. Datenblatt prüfen, besonders unter 50 °C Vorlauf.', 'The output of a radiator at the chosen temperature is not verified. Check the data sheet, above all below 50 °C supply.'));
+  if (b) risks.push(t('Wände und Decken sind vereinfacht. Tragwerk, Unterzüge und Treppen vor den Kernbohrungen mit den Bauplänen vergleichen.', 'Walls and slabs are simplified. Compare structure, beams and stairs with the building drawings before drilling.'));
+  for (const i of s.issues.filter((x) => x.severity === 'error').slice(0, 5)) risks.unshift(`${t('Offener Fehler', 'Open error')}: ${issueText(s, i, lang).title}`);
+
+  const next = [
+    ...(count('error') ? [t('Offene Fehler unter „Prüfung“ beheben.', 'Solve the open errors under “Checks”.')] : []),
+    ...(missing ? [t('Fehlende Druckverluste aus Datenblättern eintragen.', 'Enter the missing pressure losses from data sheets.')] : []),
+    ...(place ? [t('Platzhalter durch Produkte aus der Datenbank ersetzen und die Kollisionsprüfung wiederholen.', 'Replace placeholders with products of the database and repeat the clash test.')] : []),
+    t('Entwurf fachlich prüfen lassen. Dieses Programm ersetzt keine Planungsprüfung.', 'Have the design reviewed. This program does not replace an engineering review.'),
+  ];
+  return { facts, storeys, remember, risks, next };
+}

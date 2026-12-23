@@ -10,8 +10,12 @@ import { clashRules } from '../core/model';
 import type { Design, Kind, ProductSnapshot, Project } from '../core/model';
 import { layoutSchematic } from '../core/schematic';
 import { newProject } from '../core/template';
-import type { Lang } from '../i18n';
-import { schematicDxf } from '../io/dxf';
+import { emptyHouse, removeHouse } from '../core/building';
+import { completeDesign } from '../core/controls';
+import { KIND, nameOf, type Lang } from '../i18n';
+import { planDxf, schematicDxf } from '../io/dxf';
+import { dxf3d, meshes, obj, stl } from '../io/mesh';
+import { planSvg } from '../io/plan';
 import { exportIfc } from '../io/ifc';
 import { csv, reportHtml, tables } from '../io/report';
 import { schematicSvg } from '../io/schematicSvg';
@@ -23,7 +27,9 @@ import { openKit } from '../products/open';
 import { KitError, type KitErrorCode, type ProductDb } from '../products/types';
 import { BottomPanel, type BottomTab } from './BottomPanel';
 import { ClashFields, DimFields, GridFields } from './Measure';
-import { Ctx, DIM, VIS, type DimOptions, type Camera, type Placing, type Vis, type Form, type Snap, type Tool } from './context';
+import { Ctx, DIM, VIS, type DimOptions, type Camera, type Placing, type Vis, type Form, type DrawTool, type Drawing, type PlanShow, type Snap, type Tool } from './context';
+import { FloorPlan } from './FloorPlan';
+import { freeRoom, HeaterFields, ITEM_NAME, RoomFields, USE } from './House';
 import { InsertDialog } from './InsertDialog';
 import { LeftPanel, type LeftTab } from './LeftPanel';
 import { ProductView } from './ProductView';
@@ -34,7 +40,7 @@ import { SchematicView } from './Schematic';
 import { View3D } from './View3D';
 import { styles } from './ViewStyle';
 
-type View = 'schematic' | Camera;
+type View = 'schematic' | 'floor' | Camera;
 type Theme = 'light' | 'dark' | 'system';
 /** Narrowest and widest properties panel, px. */
 const WIDE = [280, 640] as const;
@@ -98,6 +104,14 @@ export function App() {
   const [tool, setToolState] = useState<Tool>(null);
   const [form, setFormState] = useState<Form>(null);
   const [snap, setSnap] = useState<Snap>({ objects: true, walls: true, grid: false, step: 0.1 });
+  const [storey, setStorey] = useState(0);
+  const [draw, setDrawState] = useState<DrawTool | null>(null);
+  const [drawing, setDrawingState] = useState<Omit<Drawing, 'fallback'>>({ use: 'living', name: '', length: 1000, height: 600, spacing: 0, door: 0.9, window: 1.2 });
+  const setDrawing = useCallback((p: Partial<Drawing>) => setDrawingState((x) => ({ ...x, ...p })), []);
+  const [planShow, setPlanShow] = useState<PlanShow>({ loops: true, pipes: true, devices: true, dims: true, items: true });
+  const goPlan = useCallback(() => setView('floor'), []);
+  const house = project.design.building;
+  useEffect(() => { if (!house) { setDrawState(null); setView((v) => (v === 'floor' ? 'schematic' : v)); } else setStorey((n) => Math.min(n, house.storeys.length - 1)); }, [house]);
   const [ghosts, setGhosts] = useState<Box[]>([]);
   useEffect(() => { if (!movable.length) { setFormState(null); setToolState((x) => (x === 'points' || x === 'mirror' ? null : x)); } }, [movable]);
 
@@ -196,8 +210,8 @@ export function App() {
     wanted.current = null;
   };
 
-  const download = (name: string, content: string, type: string) => save(`${project.name.replace(/[^\p{L}\p{N}_-]+/gu, '_')}${name}`, content, type);
-  const save = (name: string, content: string, type = 'application/json') => {
+  const download = (name: string, content: string | ArrayBuffer, type: string) => save(`${project.name.replace(/[^\p{L}\p{N}_-]+/gu, '_')}${name}`, content, type);
+  const save = (name: string, content: string | ArrayBuffer, type = 'application/json') => {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([content], { type }));
     a.download = name;
@@ -211,12 +225,18 @@ export function App() {
     [t('Schema SVG', 'Schematic SVG'), 'svg', () => download('.svg', schematicSvg(sol, layoutSchematic(sol), lang), 'image/svg+xml')],
     [t('Stückliste CSV', 'Bill of materials CSV'), 'bom', () => download('_bom.csv', csv(tables(sol, lang).bom, lang), 'text/csv')],
     [t('Teilstrecken CSV', 'Sections CSV'), 'sections', () => download('_sections.csv', csv(tables(sol, lang).sections, lang), 'text/csv')],
+    [t('Regelung CSV', 'Controls CSV'), 'controls', () => download('_controls.csv', csv(tables(sol, lang).controls, lang), 'text/csv')],
+    [t('Grundrisse DXF', 'Floor plans DXF'), 'plans', () => download('_plans.dxf', planDxf(sol, lang, house!.storeys.map((_, i) => i).filter((i) => house!.storeys[i]!.rooms.length)), 'image/vnd.dxf')],
+    [t('Grundriss SVG', 'Floor plan SVG'), 'plansvg', () => { const s = house!.storeys[storey]!; download(`_${s.name.replace(/[^\p{L}\p{N}]+/gu, '_')}.svg`, planSvg(sol, storey, lang, `${project.name}, ${s.name}`), 'image/svg+xml'); }],
+    [t('3D DXF', '3D DXF'), 'dxf3d', () => download('_3d.dxf', dxf3d(sol, meshes(sol, (id) => nameOf(sol, id, lang))), 'image/vnd.dxf')],
+    ['STL', 'stl', () => download('.stl', stl(meshes(sol, (id) => nameOf(sol, id, lang))), 'model/stl')],
+    ['OBJ', 'obj', () => download('.obj', obj(meshes(sol, (id) => nameOf(sol, id, lang))), 'model/obj')],
     [t('Projektdatei', 'Project file'), 'project', () => download('.ved.json', JSON.stringify(project, null, 1), 'application/json')],
   ];
   const openProject = async (f: File) => {
     try {
       const p = JSON.parse(await f.text()) as Project;
-      if (p.schema !== 1 || !p.design?.circuits?.length || !p.design.plant || !p.design.room) throw new Error();
+      if (p.schema !== 1 || !Array.isArray(p.design?.circuits) || (!p.design.circuits.length && !p.design.building) || !p.design.plant || !p.design.room) throw new Error();
       solve(p.design);
       if (stored === 'yes') await backUp('before').catch(() => undefined);
       load(p);
@@ -224,7 +244,7 @@ export function App() {
   };
 
   // ---- Commands: the ribbon, the quick access bar and the keyboard use the same list ----
-  const to3d = () => setView((v) => (v === 'schematic' ? 'persp' : v));
+  const to3d = () => setView((v) => (v === 'schematic' || v === 'floor' ? 'persp' : v));
   const detail = (d: Vis['detail']) => { setVis({ detail: d }); if (!shown) to3d(); };
   const cam = (id: Camera, icon: string, label: string, key?: string, big?: boolean): Command => ({ icon, label, key, big, on: view === id, run: () => { setView(id); setFit((n) => n + 1); } });
   const flag = (k: 'transparent' | 'colours' | 'ports' | 'insulation' | 'structure' | 'grid' | 'gridBack' | 'gridLeft' | 'envelopes' | 'spaces' | 'orbit' | 'spin', icon: string, label: string): Command => ({ icon, label, on: vis[k], run: () => { setVis({ [k]: !vis[k] }); to3d(); } });
@@ -232,9 +252,11 @@ export function App() {
   const panel = (k: keyof typeof panels, icon: string, label: string): Command => ({ icon, label, on: panels[k], run: () => setPanels({ ...panels, [k]: !panels[k] }) });
   const exporter = (id: string, big?: boolean): Command => { const [label, , run] = exporters.find((x) => x[1] === id)!; return { icon: 'export', label, run, big }; };
   const product = selected ? project.design.overrides[selected]?.product : undefined;
-  const removable = movable.length > 0 || (!!selected && !!sol.net.components.get(selected)?.chainItem);
+  const inHouse = house && picked.length ? picked.reduce<Design | null>((d, id) => (d ? removeHouse(d, id) : null), project.design) : null;
+  const removable = movable.length > 0 || !!inHouse || (!!selected && !!sol.net.components.get(selected)?.chainItem);
   /** Tools of the 3D view: only one is active, and it needs a view of the room. */
-  const setTool = (x: Tool) => { setToolState(x); if (x) { setPlacing(null); setArmed(null); setVis({ measure: false }); if (x !== 'window') to3d(); } };
+  const setTool = (x: Tool) => { setToolState(x); if (x) { setPlacing(null); setArmed(null); setVis({ measure: false }); setDrawState(null); if (x !== 'window') to3d(); } };
+  const setDraw = (x: DrawTool | null) => { setDrawState(x); if (x) { setToolState(null); setPlacing(null); setArmed(null); setView('floor'); } };
   const setForm = (x: Form) => { setFormState(x); if (x) { setToolState(null); setPanels((p) => ({ ...p, right: true })); to3d(); } };
   /** Places in the schematic or in 3D, whichever fits the product. */
   const place = (p: Placing | null) => {
@@ -255,10 +277,11 @@ export function App() {
     save: { icon: 'save', label: t('Projektdatei speichern', 'Save project file'), key: t('Strg+S', 'Ctrl+S'), run: exporters.find((x) => x[1] === 'project')![2] },
     undo: { icon: 'undo', label: t('Rückgängig', 'Undo'), key: t('Strg+Z', 'Ctrl+Z'), off: !undo.length && t('Nichts rückgängig zu machen', 'Nothing to undo'), run: () => step(undo, setUndo, setRedo) },
     redo: { icon: 'redo', label: t('Wiederholen', 'Redo'), key: t('Strg+Y', 'Ctrl+Y'), off: !redo.length && t('Nichts zu wiederholen', 'Nothing to redo'), run: () => step(redo, setRedo, setUndo) },
-    del: { icon: 'del', label: t('Löschen', 'Delete'), key: t('Entf', 'Del'), off: !removable && t('Zuerst ein Bauteil auf einer Leitung oder ein freies Produkt wählen', 'Select a component on a pipe or a free-standing product first'), run: () => { const d = movable.length ? removeAll(project.design, movable) : selected && removeItem(project.design, sol.net, selected); if (d) { change(d); select(null); } } },
+    del: { icon: 'del', label: t('Löschen', 'Delete'), key: t('Entf', 'Del'), off: !removable && t('Zuerst ein Bauteil auf einer Leitung oder ein freies Produkt wählen', 'Select a component on a pipe or a free-standing product first'), run: () => { const d = movable.length ? removeAll(project.design, movable) : inHouse ?? (selected && removeItem(project.design, sol.net, selected)); if (d) { change(d); select(null); } } },
+    floor: { icon: 'floor', label: t('Grundriss', 'Floor plan'), big: true, on: view === 'floor', off: !house && t('Zuerst ein neues Haus anlegen', 'Start a new house first'), run: () => setView('floor') },
     schema: { icon: 'schema', label: t('Schema', 'Schematic'), big: true, on: view === 'schematic', run: () => setView('schematic') },
     fit: { icon: 'fit', label: t('Alles zeigen', 'Fit all'), key: 'F', big: true, run: () => setFit((n) => n + 1) },
-    zoom: { icon: 'search', label: t('Auswahl zeigen', 'Zoom to selection'), key: 'Z', off: !picked.length && t('Zuerst ein Bauteil wählen', 'Select a component first'), run: () => { to3d(); setTimeout(() => setFocus((n) => n + 1), view === 'schematic' ? 80 : 0); } },
+    zoom: { icon: 'search', label: t('Auswahl zeigen', 'Zoom to selection'), key: 'Z', off: !picked.length && t('Zuerst ein Bauteil wählen', 'Select a component first'), run: () => { to3d(); setTimeout(() => setFocus((n) => n + 1), view === 'schematic' || view === 'floor' ? 80 : 0); } },
     symbol: { icon: 'symbol', label: t('Symbol', 'Symbol'), big: true, on: vis.detail === 'envelope', run: () => detail('envelope') },
     coarse: { icon: 'coarse', label: t('Grob [970.02]', 'Coarse [970.02]'), key: 'G', big: true, on: vis.detail === 'coarse', run: () => detail('coarse') },
     fine: { icon: 'fine', label: t('Fein [970.03]', 'Fine [970.03]'), key: 'D', big: true, on: vis.detail === 'fine', run: () => detail('fine') },
@@ -309,13 +332,38 @@ export function App() {
   const spaced: Command = { icon: 'gap', label: t('Fester Abstand', 'Fixed distance'), on: form === 'distance', off: none, hint: t('Auswahl in vorgegebenem Abstand zum ersten Objekt oder zur Wand anordnen', 'Place the selection at a given distance from the first object or a wall'), run: () => setForm(form === 'distance' ? null : 'distance') };
   const twin = selected && design.free?.find((x) => x.id === selected)?.product;
   const kin = selected ? sol.net.components.get(selected)?.kind : undefined;
+  // ---- Building: everything here works on the floor plan ----
+  const noHouse = !house && t('Zuerst ein neues Haus anlegen', 'Start a new house first');
+  const draws = (k: DrawTool, icon: string, label: string, hint: string, big?: boolean, off?: string | false): Command => ({ icon, label, hint, big, on: draw === k, off: noHouse || off, run: () => setDraw(draw === k ? null : k) });
+  const anyRoom = !house?.storeys.some((s) => s.rooms.length) && t('Zuerst Räume zeichnen', 'Draw rooms first');
+  const complete = () => {
+    const { design: d, added } = completeDesign(design);
+    const list = Object.entries(added).map(([k, n]) => `${n} × ${k === 'controls' ? t('Regelung mit Fühlern und Antrieben', 'control with sensors and actuators') : KIND[k as Kind][lang === 'de' ? 0 : 1]}`);
+    if (!list.length) { setToast({ text: t('Es fehlt nichts aus der üblichen Ausstattung.', 'Nothing of the usual equipment is missing.'), bad: false }); return; }
+    change(d);
+    setToast({ text: `${t('Ergänzt', 'Added')}:\n${list.join('\n')}\n${t('Vorhandenes blieb unverändert. Rückgängig mit Strg+Z.', 'Nothing existing was changed. Undo with Ctrl+Z.')}`, bad: false });
+  };
+  const fallback = freeRoom(house, USE[drawing.use][lang === 'de' ? 0 : 1]);
+  const building: RibbonTab = { id: 'building', label: t('Gebäude', 'Building'), groups: [
+    { label: t('Haus', 'House'), items: [
+      { icon: 'house', label: t('Neues Haus', 'New house'), big: true, hint: t('Neues Projekt mit Keller, Erdgeschoss und zwei Obergeschossen, noch ohne Räume', 'New project with a cellar, a ground floor and two upper floors, still without rooms'), run: () => { load({ ...newProject(t('Neues Haus', 'New house'), lang), design: emptyHouse(lang) }); setStorey(0); setVis({ only: 'house' }); setLeftTab('house'); setView('floor'); } }, c.floor] },
+    { label: t('Räume', 'Rooms'), fields: house && <RoomFields />, items: [draws('room', 'room', t('Raum zeichnen', 'Draw room'), t('Nutzung wählen, dann im Grundriss ein Rechteck aufziehen', 'Choose the use, then drag a rectangle in the floor plan'), true),
+      draws('door', 'door', t('Tür', 'Door'), t('Neben eine Wand klicken', 'Click next to a wall'), false, anyRoom), draws('window', 'pane', t('Fenster', 'Window'), t('Neben eine Außenwand klicken', 'Click next to an outer wall'), false, anyRoom)] },
+    { label: t('Heizung', 'Heating'), fields: house && <HeaterFields />, items: [
+      draws('radiator', 'p6', t('Heizkörper', 'Radiator'), t('Neben eine Wand klicken', 'Click next to a wall'), true, anyRoom), draws('floor', 'floorheat', t('Fußboden-Zone', 'Floor zone'), t('Räume anklicken, eine Zone je Raum', 'Click rooms, one zone per room'), true, anyRoom),
+      draws('manifold', 'manifold', t('Heizkreisverteiler', 'Manifold'), t('Verteiler der Fußbodenheizung an eine Wand', 'Floor heating manifold on a wall'), false, !design.circuits.some((x) => x.type === 'floor') && t('Zuerst Fußbodenzonen setzen', 'Set floor zones first')),
+      draws('dhw', 'p20', t('Warmwasserspeicher', 'Hot water tank'), t('Platz im Raum anklicken', 'Click a place in the room'), false, anyRoom), draws('shaft', 'shaft', t('Steigeschacht', 'Riser shaft'), t('Stelle der Steigleitungen, gleich auf allen Geschossen', 'Place of the risers, the same on all storeys'), false, anyRoom),
+      draws('outdoor', 'p22', t('Außeneinheit', 'Outdoor unit'), t('Wärmepumpe als Splitgerät: Außeneinheit neben das Haus, Inneneinheit in den Technikraum', 'Heat pump as split unit: outdoor unit beside the house, indoor unit in the plant room'), true, anyRoom)] },
+    { label: t('Geräte', 'Appliances'), items: (['washer', 'dryer', 'sink', 'freezer', 'shelf'] as const).map((k) => draws(k, k, ITEM_NAME[k][lang === 'de' ? 0 : 1], t('Neben eine Wand klicken', 'Click next to a wall'), false, anyRoom)) },
+    { label: t('Armaturen und Regelung', 'Valves and controls'), items: [{ icon: 'complete', label: t('Fehlendes ergänzen', 'Add what is missing'), big: true, off: (!design.circuits.length && t('Zuerst Heizflächen setzen', 'Set heaters first')), hint: t('Ergänzt übliche Armaturen, Sicherheitsteile, Antriebe, Fühler und Regler. Vorhandenes bleibt.', 'Adds the usual valves, safety parts, actuators, sensors and controllers. Nothing existing changes.'), run: complete }] },
+  ] };
   const steps = [0.01, 0.05, 0.1, 0.25, 0.5, 1];
   const modify: RibbonTab = { id: 'modify', label: t('Ändern', 'Modify'), groups: [
     { label: t('Auswahl', 'Selection'), items: [
       { icon: 'pointer', label: t('Klicken', 'Click'), big: true, on: !tool && !placing && !vis.measure, hint: t('Anklicken wählt, Strg+Klick nimmt dazu, Ziehen verschiebt die Auswahl', 'Click selects, Ctrl+click adds, dragging moves the selection'), run: () => { place(null); setToolState(null); setVis({ measure: false }); } },
       { icon: 'window', label: t('Fenster', 'Window'), on: tool === 'window', hint: t('Fenster aufziehen: nach rechts ganz Umschlossenes, nach links auch Berührtes', 'Drag a window: to the right for what is fully inside, to the left for what it touches'), run: () => setTool(tool === 'window' ? null : 'window') },
       { icon: 'all', label: t('Alle freien', 'All free'), off: !design.free?.length && t('Noch keine freien Produkte im Raum', 'No free products in the room yet'), run: () => pick(design.free!.map((x) => x.id)) },
-      { icon: 'same', label: t('Gleiche', 'Same product'), off: !twin && !kin && t('Zuerst ein Objekt wählen', 'Select one object first'), hint: t('Alle Objekte mit demselben Produkt oder derselben Bauteilart', 'All objects with the same product or component type'), run: () => { if (kin) pick([selected!, ...[...sol.net.components.values()].filter((x) => x.kind === kin && x.id !== selected).map((x) => x.id)]); if (twin) pick([selected!, ...design.free!.filter((x) => x.id !== selected && x.product.name === twin.name && x.product.articleNo === twin.articleNo && x.product.manufacturer === twin.manufacturer).map((x) => x.id)]); } },
+      { icon: 'same', label: t('Gleiche', 'Same product'), off: !twin && !kin && t('Zuerst ein Objekt wählen', 'Select one object first'), hint: t('Alle Objekte mit demselben Produkt oder derselben Bauteilart', 'All objects with the same product or component type'), run: () => { if (kin) { const type = (x: string | null | undefined) => design.circuits.find((c) => c.id === x)?.type; const own = type(sol.net.components.get(selected!)!.circuit); pick([selected!, ...[...sol.net.components.values()].filter((x) => x.kind === kin && x.id !== selected && (kin !== 'consumer' || type(x.circuit) === own)).map((x) => x.id)]); } if (twin) pick([selected!, ...design.free!.filter((x) => x.id !== selected && x.product.name === twin.name && x.product.articleNo === twin.articleNo && x.product.manufacturer === twin.manufacturer).map((x) => x.id)]); } },
       { icon: 'all', label: t('Alles', 'Everything'), hint: t('Alle freien Produkte und Bauteile der Anlage', 'All free products and plant components'), run: () => pick(everything()) },
       { icon: 'clear', label: t('Aufheben', 'Deselect'), off: !picked.length && t('Nichts gewählt', 'Nothing selected'), run: () => pick([]) }] },
     { label: t('Fang', 'Snap'), items: [catchTo('objects', 'magnet', t('Objekte', 'Objects')), catchTo('walls', 'wall', t('Wände', 'Walls')), catchTo('grid', 'grid', t('Raster', 'Grid'))], fields:
@@ -345,13 +393,14 @@ export function App() {
       { label: t('Datei', 'File'), items: [c.new, c.open, c.save,
         { icon: 'backup', label: t('Jetzt sichern', 'Back up now'), off: stored !== 'yes' && t('Hier kann nichts gespeichert werden', 'Nothing can be stored here'), run: () => { backUp('manual').then(() => setToast({ text: t('Sicherung angelegt.', 'Backup made.'), bad: false })).catch(() => setToast({ text: t('Die Sicherung hat nicht geklappt. Der Speicher ist voll oder gesperrt.', 'The backup failed. The storage is full or blocked.'), bad: true })); } },
         { icon: 'data', label: t('Sicherungen, Projekte', 'Backups, projects'), run: () => setSaving(true) }] }, { label: t('Bearbeiten', 'Edit'), items: [c.undo, c.redo, c.del] }, levels,
-      { label: t('Ansicht', 'View'), items: [c.schema, c.fit, ...cameras] }, { label: t('Darstellung', 'Display'), items: shades },
+      { label: t('Ansicht', 'View'), items: [c.schema, ...(house ? [c.floor] : []), c.fit, ...cameras] }, { label: t('Darstellung', 'Display'), items: shades },
     ] },
     { id: 'insert', label: t('Einfügen', 'Insert'), groups: [
       { label: t('Produkt', 'Product'), items: [c.data, c.insert] },
       ...GROUPS.map(([g, de, en]) => ({ label: `${t(de, en)}, VDI 3805 ${t('Blatt', 'part')}`, items: PARTS.filter((x) => x.group === g && (!x.rare || inDb.has(x.no))).map((x) => partButton(x.no, x[lang])) })),
       ...(other.length ? [{ label: t('Weitere Blätter', 'Other parts'), items: other.map((no) => ({ ...partButton(no, ''), icon: 'product' })) }] : []),
     ] },
+    building,
     modify,
     { id: 'vdi', label: 'VDI 3805', groups: [
       { label: t('Daten', 'Data'), items: [c.data,
@@ -364,9 +413,12 @@ export function App() {
       { label: t('Anzeigen', 'Show'), items: [flag('ports', 'ports', t('Anschlüsse [970.01]', 'Connections [970.01]')), flag('colours', 'colours', t('Herstellerfarben', 'Manufacturer colours'))] },
     ] },
     { id: 'io', label: t('Import / Export', 'Import / Export'), groups: [
-      { label: t('Öffnen', 'Open'), items: [c.data, { ...c.open, label: t('Projektdatei', 'Project file') }] },
+      { label: t('Öffnen', 'Open'), items: [c.data, { ...c.open, label: t('Projekt öffnen', 'Open project') }] },
       { label: t('Austausch', 'Exchange'), items: [exporter('ifc', true), exporter('dxf'), exporter('svg'), exporter('project')] },
-      { label: t('Auswertung', 'Reports'), items: [{ ...exporter('report', true), label: t('Bericht', 'Report') }, exporter('bom'), exporter('sections')] },
+      { label: t('CAD, 3D-Modell', 'CAD, 3D model'), items: [exporter('dxf3d', true), exporter('stl'), exporter('obj')] },
+      ...(house ? [{ label: t('CAD, Grundrisse', 'CAD, floor plans'), items: [exporter('plans', true), exporter('plansvg', true)] }] : []),
+      { label: t('Auswertung', 'Reports'), items: [{ ...exporter('report', true), label: t('Bericht', 'Report') }, exporter('bom'), exporter('sections'), ...(sol.devices.length ? [exporter('controls')] : []),
+        { icon: 'info', label: t('Zusammenfassung', 'Summary'), big: true, run: () => { setBottomTab('summary'); setPanels((p) => ({ ...p, bottom: true })); } }] },
     ] },
     { id: 'measure', label: t('Messen', 'Measure'), groups: [
       { label: t('Abstand', 'Distance'), items: [c.measure,
@@ -403,7 +455,7 @@ export function App() {
     const k = e.key.toLowerCase();
     if (mod && e.key === 'F1') { e.preventDefault(); setFolded(!folded); return; }
     if (mod && (k === 's' || k === 'o')) { e.preventDefault(); run(k === 's' ? c.save : c.open); return; }
-    if (e.key === 'Escape') { arm(null); setVis({ measure: false }); setHelp(null); setToolState(null); setFormState(null); }
+    if (e.key === 'Escape') { arm(null); setDrawState(null); setVis({ measure: false }); setHelp(null); setToolState(null); setFormState(null); }
     // A field without unsaved typing leaves undo to the design; the browser would only change the text of some field.
     if (mod && (k === 'z' || k === 'y') && !shown && !help && !saving && insert === null && (e.target as HTMLElement).closest('input[data-clean=true],select')) { e.preventDefault(); run(k === 'y' || e.shiftKey ? c.redo : c.undo); return; }
     if (e.altKey || (e.target as HTMLElement).closest('input:not([type=checkbox]):not([type=range]),select,textarea')) return;
@@ -416,7 +468,7 @@ export function App() {
     const upright = view === 'front' || view === 'back' || view === 'section' || view === 'left' || view === 'right';
     const side: Axis = view === 'left' || view === 'right' ? 1 : 0;
     const nudge = ({ ArrowLeft: [side, -1], ArrowRight: [side, 1], ArrowUp: upright ? [2, 1] : [1, -1], ArrowDown: upright ? [2, -1] : [1, 1], PageUp: [2, 1], PageDown: [2, -1] } as Record<string, [Axis, number]>)[e.key];
-    if (nudge && movable.length && view !== 'schematic' && !(e.target as HTMLElement).closest('[role=tablist],[role=separator],.scroll')) {
+    if (nudge && movable.length && view !== 'schematic' && view !== 'floor' && !(e.target as HTMLElement).closest('[role=tablist],[role=separator],.scroll')) {
       e.preventDefault();
       const by: Box['min'] = [0, 0, 0];
       by[nudge[0]] = nudge[1] * (nudge[0] === side && (view === 'back' || view === 'right') ? -1 : 1) * (e.shiftKey ? 0.01 : snap.step);
@@ -436,7 +488,7 @@ export function App() {
   const shortcuts = [c.open, c.save, c.undo, c.redo, c.del, c.insert, c.coarse, c.fine, c.fit, ...cameras, c.measure].filter((x) => x.key);
 
   return (
-    <Ctx.Provider value={{ lang, t, project, sol, selected, select, picked, pick, movable, tool, setTool, form, setForm, snap, ghosts, setGhosts, change, setProject: setProjectState, armed, arm: (k) => { arm(k); if (k) setView('schematic'); }, products, choice, choices, pickChoice, vis, setVis, show, placing, place, dim, setDim, addDims, look }}>
+    <Ctx.Provider value={{ lang, t, project, sol, selected, select, picked, pick, movable, tool, setTool, form, setForm, snap, ghosts, setGhosts, change, setProject: setProjectState, armed, arm: (k) => { arm(k); if (k) setView('schematic'); }, products, choice, choices, pickChoice, vis, setVis, show, placing, place, dim, setDim, addDims, look, storey, setStorey, goPlan, draw, setDraw, drawing: { ...drawing, fallback }, setDrawing, plan: planShow, setPlan: setPlanShow }}>
       <div className="app" style={{ '--left': panels.left ? '290px' : '26px', '--right': panels.right ? `${wide}px` : '26px', '--bottom': panels.bottom ? '230px' : '28px' } as React.CSSProperties} onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }} onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); void openDatabase(e.dataTransfer.files[0]!); } }}>
         <header className="top">
           <strong className="brand">VDI Engineering Designer</strong>
@@ -448,9 +500,9 @@ export function App() {
         {panels.left ? <LeftPanel onHide={() => fold('left')} onOpen={() => file.current!.click()} tab={leftTab} setTab={setLeftTab} /> : <button className="strip left" aria-label={t('Linkes Fenster ausklappen', 'Expand the left panel')} onClick={() => fold('left')}><i>»</i><span>{t('Anlage und Produkte', 'System and products')}</span></button>}
         <main>
           <nav className="tabs" role="tablist">
-            {([['schematic', t('Schema', 'Schematic')], ['persp', '3D'], ['iso', t('Isometrie', 'Isometric')], ['plan', t('Aufstellplan', 'Plan')], ['section', t('Schnitt', 'Section')]] as [View, string][]).map(([k, l]) => <button key={k} role="tab" aria-selected={view === k || (k === 'persp' && ['front', 'back', 'left', 'right', 'bottom'].includes(view))} onClick={() => setView(k)}>{l}</button>)}
+            {([['schematic', t('Schema', 'Schematic')], ...(house ? [['floor', t('Grundriss', 'Floor plan')]] : []), ['persp', '3D'], ['iso', t('Isometrie', 'Isometric')], ['plan', house ? t('Von oben', 'From above') : t('Aufstellplan', 'Plan')], ['section', t('Schnitt', 'Section')]] as [View, string][]).map(([k, l]) => <button key={k} role="tab" aria-selected={view === k || (k === 'persp' && ['front', 'back', 'left', 'right', 'bottom'].includes(view))} onClick={() => setView(k)}>{l}</button>)}
           </nav>
-          {view === 'schematic' ? <SchematicView key={project.id} fit={fit} /> : <View3D preset={view} fit={fit} focus={focus} />}
+          {view === 'schematic' ? <SchematicView key={project.id} fit={fit} /> : view === 'floor' ? (house && <FloorPlan key={project.id} fit={fit} />) : <View3D preset={view} fit={fit} focus={focus} />}
         </main>
         {panels.right && <div className="grip" role="separator" aria-orientation="vertical" tabIndex={0} aria-label={t('Breite der Eigenschaften', 'Width of the properties')} aria-valuenow={wide} aria-valuemin={WIDE[0]} aria-valuemax={WIDE[1]}
           onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)} onPointerMove={(e) => { if (e.currentTarget.hasPointerCapture(e.pointerId)) widen(innerWidth - e.clientX); }}

@@ -1,0 +1,226 @@
+import { addStorey, area, badRooms, copyRooms, editBuilding, editHeater, editItem, editRoom, editStorey, removeHouse, surface } from '../core/building';
+import { radiatorOutputs } from '../core/radiator';
+import { LOOP, USE_ORDER } from '../core/house';
+import { assignProduct } from '../core/edit';
+import { snapshotOf } from '../products/kit';
+import type { Building, Design, ItemKind, Opening, RoomUse } from '../core/model';
+import { DEVICE, fmt, nameOf, SIGNAL } from '../i18n';
+import { useApp } from './context';
+import { Badge, Check, Num, Pick, Row, Text } from './fields';
+import { Fold, ProductData } from './ProductData';
+
+export const USE: Record<RoomUse, [string, string]> = {
+  plant: ['Technikraum', 'Plant room'], storage: ['Lager', 'Storage'], laundry: ['Waschküche', 'Wash room'], living: ['Wohnzimmer', 'Living room'], dining: ['Esszimmer', 'Dining room'], kitchen: ['Küche', 'Kitchen'],
+  study: ['Arbeitszimmer', 'Study'], bedroom: ['Schlafzimmer', 'Bedroom'], bath: ['Bad', 'Bathroom'], hall: ['Flur', 'Hall'], other: ['Raum', 'Room'],
+};
+export const ITEM_NAME: Record<ItemKind, [string, string]> = { washer: ['Waschmaschine', 'Washing machine'], dryer: ['Trockner', 'Dryer'], sink: ['Waschbecken', 'Sink'], freezer: ['Gefrierschrank', 'Freezer'], shelf: ['Regal', 'Shelf'] };
+/** Names a new room and counts up when the name is taken. */
+export const freeRoom = (b: Building | undefined, name: string): string => { const taken = new Set(b?.storeys.flatMap((s) => s.rooms.map((r) => r.name))); if (!taken.has(name)) return name; for (let n = 2; ; n++) if (!taken.has(`${name} ${n}`)) return `${name} ${n}`; };
+
+/** Fields of the ribbon tab Building. */
+export function RoomFields() {
+  const { lang, t, drawing, setDrawing } = useApp();
+  const k = lang === 'de' ? 0 : 1;
+  return <div className="rfields two">
+    <label>{t('Nutzung', 'Use')} <select aria-label={t('Raumnutzung', 'Room use')} value={drawing.use} onChange={(e) => setDrawing({ use: e.target.value as RoomUse, name: '' })}>{USE_ORDER.map((u) => <option key={u} value={u}>{USE[u][k]}</option>)}</select></label>
+    <label>{t('Name', 'Name')} <input aria-label={t('Raumname', 'Room name')} value={drawing.name} placeholder={drawing.fallback} onChange={(e) => setDrawing({ name: e.target.value })} /></label>
+  </div>;
+}
+export function HeaterFields() {
+  const { lang, t, drawing, setDrawing } = useApp();
+  return <div className="rfields two">
+    <label>{t('Heizkörper L × H', 'Radiator L × H')} <select aria-label={t('Länge des Heizkörpers', 'Length of the radiator')} value={drawing.length} onChange={(e) => setDrawing({ length: Number(e.target.value) })}>{[400, 600, 800, 1000, 1200, 1400, 1600, 2000].map((v) => <option key={v} value={v}>{v}</option>)}</select> × <select aria-label={t('Höhe des Heizkörpers', 'Height of the radiator')} value={drawing.height} onChange={(e) => setDrawing({ height: Number(e.target.value) })}>{[300, 500, 600, 900, 1800].map((v) => <option key={v} value={v}>{v}</option>)}</select> mm</label>
+    <label>{t('Rohrabstand im Boden', 'Pipe spacing in the floor')} <select aria-label={t('Rohrabstand', 'Pipe spacing')} value={drawing.spacing} onChange={(e) => setDrawing({ spacing: Number(e.target.value) })}><option value={0}>{t('nach Raum', 'by room')}</option>{[50, 100, 150, 200, 250].map((v) => <option key={v} value={v}>{fmt(lang, v, 0)} mm</option>)}</select></label>
+  </div>;
+}
+
+/** Tab with the storeys, their rooms and what is in them. */
+export function HouseTab() {
+  const { sol, change, lang, t, select, selected, storey, setStorey, goPlan } = useApp();
+  const d = sol.design;
+  const b = d.building;
+  if (!b) return <section><p className="muted">{t('Dieses Projekt besteht nur aus dem Technikraum. Ein Haus mit Geschossen beginnt unter „Gebäude“, „Neues Haus“.', 'This project is a plant room only. A house with storeys starts under “Building”, “New house”.')}</p></section>;
+  const heaters = (room: string) => d.circuits.flatMap((c) => c.consumers.filter((u) => u.place?.room === room).map((u) => ({ id: `${c.id}.${u.id}`, c, u })));
+  return <>
+    {b.storeys.map((s, i) => [s, i] as const).reverse().map(([s, i]) => (
+      <Fold key={s.id} id={`storey-${i}`} title={s.name} note={`${fmt(lang, s.rooms.reduce((a, r) => a + area(r), 0), 0)} m²`} open>
+        <div className="addrow"><button className={storey === i ? 'primary' : ''} onClick={() => { setStorey(i); goPlan(); }}>{t('Grundriss', 'Floor plan')}</button>
+          {i > 0 && !s.rooms.length && b.storeys[i - 1]!.rooms.length > 0 && <button onClick={() => change(copyRooms(d, b.storeys[i - 1]!.id, s.id))}>{t('Räume von unten übernehmen', 'Copy rooms from below')}</button>}
+          <button className={selected === s.id ? 'on' : ''} onClick={() => select(s.id)}>{t('Höhen', 'Heights')}</button></div>
+        <ul className="tree">{s.rooms.map((r) => { const own = heaters(r.id); return <li key={r.id}><button className={selected === r.id ? 'on' : ''} onClick={() => { setStorey(i); select(r.id); goPlan(); }}><b>{r.name}</b><span>{fmt(lang, area(r), 1)} m²{own.length > 0 && ` · ${fmt(lang, own.reduce((a, x) => a + (x.c.type === 'dhw' ? 0 : x.u.loadKw * 1000), 0), 0)} W`}{own.some((x) => x.c.type === 'floor') && ` · ${t('Fußboden', 'floor')}`}{own.filter((x) => x.c.type === 'radiator').length > 0 && ` · ${own.filter((x) => x.c.type === 'radiator').length} ${t('HK', 'rad.')}`}</span></button></li>; })}</ul>
+      </Fold>
+    ))}
+    <section><div className="addrow"><button onClick={() => change(addStorey(d, `${b.storeys.length - 1}. ${t('Obergeschoss', 'floor')}`))}>+ {t('Geschoss', 'Storey')}</button></div></section>
+  </>;
+}
+
+const Head = ({ id }: { id: string }) => { const { sol, lang } = useApp(); return <h2>{nameOf(sol, id, lang)}</h2>; };
+function Remove({ id, label }: { id: string; label: string }) {
+  const { sol, change, select } = useApp();
+  return <button className="danger" onClick={() => { change(removeHouse(sol.design, id)); select(null); }}>{label}</button>;
+}
+
+/** Values of the house as a whole: shown when nothing is selected. */
+export function HouseFields() {
+  const { sol, change, t } = useApp();
+  const d = sol.design;
+  const b = d.building!;
+  const set = (p: Partial<Building>) => change(editBuilding(d, p));
+  return <Fold id="house" title={t('Haus', 'House')} open>
+    <div className="grid2">
+      <Num label={t('Länge innen', 'Inner length')} unit="m" value={b.length} min={3} max={60} onChange={(v) => set({ length: v! })} />
+      <Num label={t('Breite innen', 'Inner width')} unit="m" value={b.width} min={3} max={60} onChange={(v) => set({ width: v! })} />
+      <Num label={t('Außenwand', 'Outer wall')} unit="m" value={b.outerWall} min={0.1} max={1} onChange={(v) => set({ outerWall: v! })} />
+      <Num label={t('Innenwand', 'Inner wall')} unit="m" value={b.innerWall} min={0.05} max={0.5} onChange={(v) => set({ innerWall: v! })} />
+      <Num label={t('Rohre unter Decke', 'Pipes below ceiling')} unit="m" value={b.drop} min={0.05} max={1} onChange={(v) => set({ drop: v! })} />
+    </div>
+    <Check label={t('Trinkwarmwasser hat Vorrang vor der Heizung', 'Hot water has priority over heating')} checked={!!d.plant.dhwPriority} onChange={(dhwPriority) => change({ ...d, plant: { ...d.plant, dhwPriority } })} />
+    <Check label={t('Kompakte Gewindeverbindungen im Technikraum', 'Compact threaded joints in the plant room')} checked={d.rules.joints === 'threaded'} onChange={(on) => change({ ...d, rules: { ...d.rules, joints: on ? 'threaded' : undefined } })} />
+  </Fold>;
+}
+
+/** Places a heater, its size and its pipe. */
+export function HeaterFold({ id }: { id: string }) {
+  const { sol, change, t, lang, select, products } = useApp();
+  const d = sol.design;
+  const c = d.circuits.find((x) => id.startsWith(`${x.id}.`));
+  const u = c?.consumers.find((x) => `${c.id}.${x.id}` === id);
+  const p = u?.place;
+  if (!c || !u || !p) return null;
+  const loop = sol.geo.house?.loops.get(id);
+  const room = d.building!.storeys.flatMap((s) => s.rooms).find((r) => r.id === p.room);
+  const set = (patch: Parameters<typeof editHeater>[2]) => change(editHeater(d, id, patch));
+  const size = (k: 0 | 1 | 2, v: number) => { const s: [number, number, number] = [...p.size]; s[k] = v; set({ size: s }); };
+  const product = d.overrides[id]?.product;
+  const known = !!product;
+  // Another length of the range needs the database again, because the shape depends on it.
+  const lengths = product?.part === 6 ? product.data?.find((x) => x.record === '710.01')?.rows.map((r) => Number(r[0])).filter((x) => x > 0) ?? [] : [];
+  const source = products?.products.find((x) => product && x.key === product.key && x.name === product.name && x.manufacturer === product.manufacturer && x.source.productId === product.source.productId);
+  const relength = (v: number) => { const next = editHeater(d, id, { size: [v, p.size[1], p.size[2]] }); change(assignProduct(next ?? d, id, snapshotOf(source!, products!, v))); };
+  const out = radiatorOutputs(d).get(id);
+  return <Fold id="heater" title={t('Einbauort', 'Place')} open>
+    {room && <Row label={t('Raum', 'Room')}><button className="link" onClick={() => select(room.id)}>{room.name}</button></Row>}
+    {c.type === 'floor' ? <>
+      <Num label={t('Rohrabstand', 'Pipe spacing')} unit="mm" value={p.spacing} min={50} max={350} onChange={(v) => set({ spacing: v! })} />
+      {loop && <><Row label={t('Heizrohr', 'Pipe in the floor')}>{fmt(lang, loop.length, 0)} m, {LOOP.od} × {LOOP.wall} mm <Badge q="calculated" /></Row><Row label={t('Kreise', 'Loops')}>{loop.count}</Row></>}
+      {room && <Row label={t('Wärmestrom', 'Heat output')}>{fmt(lang, u.loadKw * 1000 / area(room), 0)} W/m²</Row>}
+    </> : <>
+      {!known && <div className="grid3">{([t('Länge', 'Length'), t('Tiefe', 'Depth'), t('Höhe', 'Height')]).map((l, k) => <Num key={k} label={l} unit="mm" value={p.size[k]} min={50} max={3000} onChange={(v) => size(k as 0 | 1 | 2, v!)} />)}</div>}
+      {lengths.length > 1 && (source ? <Pick label={t('Baulänge aus dem Katalog', 'Length in the catalogue')} value={String(product!.props.length?.value ?? '')} options={lengths.map((v) => [String(v), `${fmt(lang, v, 0)} mm`] as const)} onChange={(v) => relength(Number(v))} /> : <p className="muted">{t('Zum Ändern der Baulänge die Produktdatenbank öffnen.', 'Open the product database to change the length.')}</p>)}
+      <p className="muted">{known ? t('Maße aus dem zugeordneten Produkt.', 'Sizes from the assigned product.') : t('Eingegebene Maße, noch kein Produkt.', 'Entered sizes, no product yet.')}</p>
+    </>}
+    {out && <Row label={t(`Leistung bei ${c.supplyT}/${c.returnT}/${out.roomT} °C`, `Output at ${c.supplyT}/${c.returnT}/${out.roomT} °C`)}>{fmt(lang, out.gives, 0)} W <Badge q="calculated" /></Row>}
+    {c.type === 'radiator' && <Row label={t('Bedarf', 'Demand')}>{fmt(lang, u.loadKw * 1000, 0)} W</Row>}
+    {c.type !== 'dhw' && <>
+      <Check label={c.type === 'floor' ? t('Zonenventil mit Stellantrieb', 'Zone valve with actuator') : t('Thermostatventil', 'Thermostatic valve')} checked={!!u.valve} onChange={(valve) => change({ ...d, circuits: d.circuits.map((x) => (x.id === c.id ? { ...x, consumers: x.consumers.map((q) => (q.id === u.id ? { ...q, valve } : q)) } : x)) })} />
+      <p className="muted">{t('Die Leistung folgt aus Fläche und Wärmebedarf des Raums.', 'The output follows from the area and the heat demand of the room.')}</p></>}
+    <Remove id={id} label={t('Entfernen', 'Remove')} />
+  </Fold>;
+}
+
+/** Properties of rooms, storeys, openings, appliances, manifold, shaft and field devices. Null for anything else. */
+export function houseProps(d: Design, id: string): (() => React.ReactNode) | null {
+  const b = d.building;
+  if (!b) return null;
+  if (b.storeys.some((s) => s.rooms.some((r) => r.id === id))) return () => <RoomProps id={id} />;
+  if (b.storeys.some((s) => s.id === id)) return () => <StoreyProps id={id} />;
+  if (b.storeys.some((s) => s.openings.some((o) => o.id === id))) return () => <OpeningProps id={id} />;
+  if (b.items.some((i) => i.id === id)) return () => <ItemProps id={id} />;
+  if (id.startsWith('manifold:') || id === 'shaft' || id === 'outdoor') return () => <PlaceProps id={id} />;
+  if (id.startsWith('device:')) return () => <DeviceProps id={id} />;
+  return null;
+}
+
+function RoomProps({ id }: { id: string }) {
+  const { sol, change, t, lang, select } = useApp();
+  const k = lang === 'de' ? 0 : 1;
+  const d = sol.design;
+  const b = d.building!;
+  const s = b.storeys.find((x) => x.rooms.some((r) => r.id === id))!;
+  const r = s.rooms.find((x) => x.id === id)!;
+  const set = (p: Parameters<typeof editRoom>[2]) => change(editRoom(d, id, p));
+  const own = d.circuits.flatMap((c) => c.consumers.filter((u) => u.place?.room === id).map((u) => ({ id: `${c.id}.${u.id}`, name: `${u.name}, ${c.name}`, kw: u.loadKw })));
+  const net = (r.l - surface(b, r, 1) - surface(b, r, 3)) * (r.w - surface(b, r, 0) - surface(b, r, 2));
+  return <div className="scroll"><section>
+    <Head id={id} />
+    {badRooms(b, s).includes(id) && <div className="note error"><b>{t('Raum überschneidet sich', 'Room overlaps')}</b>{t('Maße ändern.', 'Change its size.')}</div>}
+    <Text label={t('Name', 'Name')} value={r.name} onChange={(name) => name.trim() && set({ name })} />
+    <Pick label={t('Nutzung', 'Use')} value={r.use} options={USE_ORDER.map((u) => [u, USE[u][k]] as const)} onChange={(use) => set({ use })} />
+    <div className="grid2">
+      {(['x', 'y', 'l', 'w'] as const).map((key) => <Num key={key} label={{ x: t('Abstand links', 'From the left'), y: t('Abstand oben', 'From the top'), l: t('Länge (Achse)', 'Length (axis)'), w: t('Breite (Achse)', 'Width (axis)') }[key]} unit="m" value={r[key]} max={60} onChange={(v) => set({ [key]: v! })} />)}
+      <Num label={t('Wärmebedarf', 'Heat demand')} unit="W/m²" value={r.demand} max={300} onChange={(v) => set({ demand: v! })} />
+    </div>
+    <Row label={t('Fläche, Achsmaß', 'Area, wall axes')}>{fmt(lang, area(r), 1)} m²</Row>
+    <Row label={t('Fläche, licht', 'Area, clear')}>{fmt(lang, net, 1)} m²</Row>
+    <Row label={t('Wärmebedarf', 'Heat demand')}>{fmt(lang, area(r) * r.demand, 0)} W <Badge q="estimate" /></Row>
+    <p className="muted">{t('Fläche mal eingegebener Wert. Das ersetzt keine Heizlastberechnung nach DIN EN 12831.', 'Area times the entered value. This does not replace a heat load calculation to EN 12831.')}</p>
+  </section>
+  <Fold id="roomheaters" title={t('Heizflächen', 'Heaters')} note={`${own.length}`} open>{own.map((x) => <Row key={x.id} label={x.name}><button className="link" onClick={() => select(x.id)}>{fmt(lang, x.kw * 1000, 0)} W</button></Row>)}{!own.length && <p className="muted">{t('Keine.', 'None.')}</p>}</Fold>
+  <section><Remove id={id} label={t('Raum mit Inhalt löschen', 'Delete room and contents')} /></section></div>;
+}
+
+function StoreyProps({ id }: { id: string }) {
+  const { sol, change, t } = useApp();
+  const s = sol.design.building!.storeys.find((x) => x.id === id)!;
+  const set = (p: Parameters<typeof editStorey>[2]) => change(editStorey(sol.design, id, p));
+  return <div className="scroll"><section><Head id={id} />
+    <Text label={t('Name', 'Name')} value={s.name} onChange={(name) => name.trim() && set({ name })} />
+    <div className="grid2">
+      <Num label={t('Raumhöhe', 'Room height')} unit="m" value={s.height} min={1.8} max={10} onChange={(v) => set({ height: v! })} />
+      <Num label={t('Fußbodenaufbau', 'Floor build-up')} unit="m" value={s.buildUp} min={0.05} max={0.6} onChange={(v) => set({ buildUp: v! })} />
+      <Num label={t('Rohdecke darunter', 'Slab below')} unit="m" value={s.slab} min={0.1} max={1} onChange={(v) => set({ slab: v! })} />
+    </div>
+    <p className="muted">{t('Im Fußbodenaufbau liegen die Verteilleitungen und das Heizrohr.', 'The distribution pipes and the floor heating pipe lie in the floor build-up.')}</p>
+  </section></div>;
+}
+
+function OpeningProps({ id }: { id: string }) {
+  const { sol, change, t } = useApp();
+  const d = sol.design;
+  const o = d.building!.storeys.flatMap((s) => s.openings).find((x) => x.id === id)!;
+  const set = (p: Partial<Opening>) => change(editBuilding(d, { storeys: d.building!.storeys.map((s) => ({ ...s, openings: s.openings.map((x) => (x.id === id ? { ...x, ...p } : x)) })) }));
+  return <div className="scroll"><section><Head id={id} />
+    <Num label={t('Breite', 'Width')} unit="m" value={o.width} min={0.4} max={6} onChange={(v) => set({ width: v! })} />
+    <Remove id={id} label={t('Löschen', 'Delete')} /></section></div>;
+}
+
+function ItemProps({ id }: { id: string }) {
+  const { sol, change, t } = useApp();
+  const i = sol.design.building!.items.find((x) => x.id === id)!;
+  const size = (k: 0 | 1 | 2, v: number) => { const s: [number, number, number] = [...i.size]; s[k] = v; change(editItem(sol.design, id, { size: s })); };
+  return <div className="scroll"><section><Head id={id} />
+    <Text label={t('Name', 'Name')} value={i.name} onChange={(name) => name.trim() && change(editItem(sol.design, id, { name }))} />
+    <div className="grid3">{[t('Breite', 'Width'), t('Tiefe', 'Depth'), t('Höhe', 'Height')].map((l, k) => <Num key={k} label={l} unit="mm" value={i.size[k]} min={50} max={4000} onChange={(v) => size(k as 0 | 1 | 2, v!)} />)}</div>
+    <p className="muted">{t('Eingegebene Maße, keine Herstellerdaten.', 'Entered sizes, no manufacturer data.')}</p>
+    <Remove id={id} label={t('Löschen', 'Delete')} /></section></div>;
+}
+
+function PlaceProps({ id }: { id: string }) {
+  const { sol, t, lang, select } = useApp();
+  const c = sol.design.circuits.find((x) => id === `manifold:${x.id}`);
+  const loops = c?.consumers.map((u) => sol.geo.house?.loops.get(`${c.id}.${u.id}`)?.count ?? 1).reduce((a, x) => a + x, 0);
+  return <div className="scroll"><section><Head id={id} />
+    {c && <><Row label={t('Zonen', 'Zones')}>{c.consumers.length}</Row><Row label={t('Heizkreise im Boden', 'Loops in the floor')}>{loops}</Row><Row label={t('Temperaturen', 'Temperatures')}>{fmt(lang, c.supplyT, 0)}/{fmt(lang, c.returnT, 0)} °C</Row><button className="link" onClick={() => select(`circuit:${c.id}`)}>{t('Heizkreis bearbeiten', 'Edit circuit')}</button></>}
+    {id === 'shaft' && <p className="muted">{t('Alle Steigleitungen stehen hier nebeneinander. Zum Verschieben im Grundriss ziehen; die Leitungen werden neu geführt.', 'All risers stand here side by side. Drag it in the floor plan to move it; the pipes are routed again.')}</p>}
+    <Remove id={id} label={t('Löschen', 'Delete')} /></section></div>;
+}
+
+function DeviceProps({ id }: { id: string }) {
+  const { sol, t, lang, select, change } = useApp();
+  const k = lang === 'de' ? 0 : 1;
+  const v = sol.devices.find((x) => x.id === id);
+  if (!v) return null;
+  const product = sol.design.overrides[id]?.product;
+  return <div className="scroll"><section><Head id={id} />
+    <Row label={t('Kennzeichen', 'Tag')}>{v.tag}</Row>
+    <Row label={t('Gerät', 'Device')}>{DEVICE[v.kind][k]}</Row>
+    <Row label={t('Gehört zu', 'Belongs to')}><button className="link" onClick={() => select(v.on)}>{nameOf(sol, v.on, lang)}</button></Row>
+    {v.room && <Row label={t('Raum', 'Room')}>{nameOf(sol, v.room, lang)}</Row>}
+    <Row label="Signal">{SIGNAL[v.signal][k]}</Row>
+    {v.to && <Row label={t('Regler', 'Controller')}>{v.to}</Row>}
+    {v.cable && <Row label={t('Kabel, Vorschlag', 'Cable, proposal')}>{v.cable}</Row>}
+    <p className="muted">{t('Der Kabelvorschlag ersetzt keine Elektroplanung.', 'The cable proposal does not replace an electrical design.')}</p>
+    <Remove id={id} label={t('Nicht planen', 'Leave out')} />
+  </section>
+  {product && <><Fold id="product" title={t('Produkt', 'Product')} open><p>{product.manufacturer} {product.name} {product.articleNo}</p><button onClick={() => { const { [id]: o, ...rest } = sol.design.overrides; const { product: _, ...keep } = o!; change({ ...sol.design, overrides: Object.keys(keep).length ? { ...rest, [id]: keep } : rest }); }}>{t('Zuordnung lösen', 'Unassign')}</button></Fold><ProductData product={product} /></>}</div>;
+}

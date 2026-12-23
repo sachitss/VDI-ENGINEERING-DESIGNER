@@ -1,19 +1,23 @@
 import { G } from './fluid';
 import type { FlowResult } from './flows';
 import type { Geometry } from './geometry';
+import { LOOP } from './house';
 import type { Component, Design, Network, Quality, Value } from './model';
 import { KVS_SERIES, ROUGHNESS } from './pipes';
 import { flowState, type FlowState, type Sizes } from './sizing';
 
 /** Generic loss coefficients. They are estimates until a product or a user value replaces them. */
 export const GENERIC_ZETA: Partial<Record<Component['kind'], number>> = {
-  shutoff: 0.2, strainer: 4, check: 3.5, sensor: 0.1, safety: 0, expansion: 0, bypassTee: 0.3, separator: 1.5, headerS: 1, headerR: 1,
+  shutoff: 0.2, strainer: 4, check: 3.5, sensor: 0.1, safety: 0, expansion: 0, bypassTee: 0.3, limiter: 0, vent: 0, drain: 0, gauge: 0, airSep: 2, separator: 1.5, headerS: 1, headerR: 1,
 };
 export const ELBOW_ZETA = 0.5;
 export const TEE_ZETA = { run: 0.3, branch: 1.3 };
 /** Minimum pressure drop at a fully open balancing valve so that its flow can be measured. */
 export const BALANCING_MIN_KPA = 3;
 export const MIXING_MIN_KPA = 3;
+
+/** Control valve of a single consumer: common design value until a product or a kvs is given. */
+export const ZONE_VALVE_KPA = 4;
 
 export const DARCY = 'Darcy-Weisbach, Colebrook-White';
 
@@ -42,6 +46,19 @@ export const worst = (qs: Quality[]): Quality => qs.reduce((a, b) => (rank.index
 /** kPa for a flow in m³/h through a valve with the given kv. */
 export const kvLoss = (v: number, kv: number, rho: number): number => (kv > 0 ? 100 * (v / kv) ** 2 * (rho / 1000) : Infinity);
 export const kvFor = (v: number, dpKpa: number, rho: number): number => v * Math.sqrt((100 / dpKpa) * (rho / 1000));
+
+/** Loss of the heating pipes in the floor: friction only, from the length that the area and the pipe spacing give. */
+function loopLoss(design: Design, geo: Geometry, id: string, s: { mass: number; t: number }): Value | null {
+  const loop = geo.house?.loops.get(id);
+  if (loop) {
+    const f = flowState(s.mass / loop.count, s.t, LOOP.id, LOOP.roughness);
+    return { value: (f.gradient * loop.length) / loop.count / 1000, quality: 'calculated', source: DARCY };
+  }
+  // A radiator or a tank in the building without product data: a small generic loss, marked as an estimate.
+  const u = design.circuits.find((c) => id.startsWith(`${c.id}.`));
+  const p = u?.consumers.find((x) => `${u.id}.${x.id}` === id)?.place;
+  return p && u!.type === 'radiator' ? { value: 1, quality: 'estimate', source: 'generic' } : null;
+}
 
 export function solveHydraulics(design: Design, net: Network, flows: FlowResult, sizes: Sizes, geo: Geometry): Hydraulics {
   const { rules, overrides, plant, circuits } = design;
@@ -88,9 +105,11 @@ export function solveHydraulics(design: Design, net: Network, flows: FlowResult,
     else if (c.kind === 'generator') comps.set(c.id, { ...base, zeta: null, kvs: null, dp: plant.generatorDpKpa === null ? missing('generatorDp') : { value: plant.generatorDpKpa, quality: 'input', source: 'user' } });
     else if (c.kind === 'consumer') {
       const u = circuits.find((x) => x.id === c.circuit)!.consumers.find((x) => x.id === c.consumer)!;
-      comps.set(c.id, { ...base, zeta: null, kvs: null, dp: u.dpKpa === null ? missing('consumerDp') : { value: u.dpKpa, quality: 'input', source: 'user' } });
+      comps.set(c.id, { ...base, zeta: null, kvs: null, dp: u.dpKpa === null ? loopLoss(design, geo, c.id, s) ?? missing('consumerDp') : { value: u.dpKpa, quality: 'input', source: 'user' } });
     } else if (c.kind === 'balancing') comps.set(c.id, { ...base, zeta: null, kvs: null, dp: { value: BALANCING_MIN_KPA, quality: 'estimate', source: 'measuring minimum' } });
     else if (c.kind === 'flowmeter') comps.set(c.id, { ...base, zeta: null, kvs: null, dp: missing('kvs') });
+    else if (c.kind === 'zoneValve') comps.set(c.id, { ...base, zeta: null, kvs: { value: s.volume > 0 ? kvFor(s.volume, ZONE_VALVE_KPA, s.rho) : null, quality: 'estimate', source: 'design value' }, dp: { value: ZONE_VALVE_KPA, quality: 'estimate', source: 'design value' } });
+    else if (c.kind === 'indoor') comps.set(c.id, { ...base, zeta: null, kvs: null, dp: missing('indoorDp') });
     else if (c.kind === 'pump') comps.set(c.id, { ...base, zeta: null, kvs: null, dp: { value: 0, quality: 'calculated', source: 'pressure source' } });
     else if (c.kind === 'tee') comps.set(c.id, byZeta(TEE_ZETA.run, 'estimate', 'generic ζ'));
     else if (c.kind === 'mix3') comps.set(c.id, { ...base, zeta: null, kvs: null, dp: missing('kvs') }); // sized below

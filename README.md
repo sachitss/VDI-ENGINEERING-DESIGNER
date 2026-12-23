@@ -1,7 +1,7 @@
 # VDI Engineering Designer
 
 Design tool for building services that works with real VDI 3805 manufacturer products.
-Version 0.3 covers the first system: heating distributors (Verteiler) with plant room, from product selection to calculation, 3D, clash check, IFC and bill of materials. The interface is in German and English.
+It covers heating distributors (Verteiler) in a plant room and, since version 0.7, the heating of a whole house: floor plans, floor heating, radiators, automatic pipe routes, valves and controls, 3D, clash check, IFC, CAD exports and bill of materials. The interface is in German and English.
 
 Products come from the **VDI DMS Kit** (MS Access). The kit imports, stores and maintains the catalogues; this application opens its database read-only.
 
@@ -33,6 +33,9 @@ Products come from the **VDI DMS Kit** (MS Access). The kit imports, stores and 
 13. **Clash test**: hard (overlap, with tolerance), soft (minimum distance) and clear space, each can be switched off; pairs can have their own distance. The settings change only the test, never the plant. It works on envelopes, not on the exact shape.
 14. **Display and orbit**: icons in every 3D view for shaded, shaded with edges, wireframe, facets, outlines and hidden line; orbit turns any view, also the plan, and never moves products.
 15. **Panels**: the left, right and bottom panels and their sections fold; the state is kept in the browser.
+16. **Building** (ribbon): *New house* starts with four storeys. Drag rooms on the floor plan, place doors, windows, radiators, floor heating zones, manifold, tank, riser shaft, outdoor unit and appliances. Pipes find their way by themselves: below the ceiling in the plant storey, in the floor build-up on the others, risers in the shaft. *Add what is missing* adds the usual valves, safety parts, actuators, sensors and controllers and lists them; it never changes what exists.
+17. **Summary**: project overview, points to remember, potential error sources and next steps, all taken from the current design; also part of the report.
+18. **CAD**: floor plans as DXF and SVG, the model as 3D DXF, STL, OBJ and IFC4 with storeys, rooms, walls and field devices. DWG is not written; CAD programs open the DXF and save it as DWG.
 
 Radiators (part 6) are mostly described by formulas; they are inserted as a box from the stated height, depth and the length you choose.
 
@@ -45,6 +48,8 @@ Geometry limits: blocks whose size comes from a manufacturer formula and some tr
 - Pump curves are not in the kit's tables, so a pump product is not checked against the duty point. The required flow and head are shown.
 - Components without a product have standard or placeholder dimensions; the clash check says how many.
 - Angle valves and other shapes without two opposite connections get no installed length from the database.
+- Heat demand of a room is area times an entered value, not a heat load calculation to EN 12831. The output of a radiator at the chosen temperature is not checked.
+- Rooms are rectangles; stairs, sloped roofs and curved walls are not modelled. Drinking water, waste water and electrical installation are not planned; cables are a proposal.
 - Other disciplines (ventilation, sanitary, cooling, electrical, fire protection) are planned, see [docs/architecture.md](docs/architecture.md).
 
 Do not commit kit databases, VDI 3805 catalogues or guideline texts here; `.gitignore` excludes them.

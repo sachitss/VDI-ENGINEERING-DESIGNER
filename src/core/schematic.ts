@@ -26,6 +26,13 @@ export function symbol(kind: Kind, type?: ConsumerType): Prim[] {
     case 'flowmeter': return [{ t: 'circle', c: [0, 0], r: 11, fill: true }, { t: 'text', at: [0, 0], text: 'F', size: 10 }];
     case 'safety': return [{ t: 'poly', pts: [[0, 0], [0, -8]] }, { t: 'poly', pts: [[0, -8], [-6, -19], [6, -19]], close: true, fill: true }, { t: 'poly', pts: [[0, -8], [11, -14], [11, -2]], close: true, fill: true }];
     case 'expansion': return [{ t: 'poly', pts: [[0, 0], [0, 10]] }, { t: 'circle', c: [0, 21], r: 11, fill: true }, { t: 'poly', pts: [[-11, 21], [11, 21]] }];
+    case 'indoor': return [{ t: 'poly', pts: [[-13, -20], [13, -20], [13, 20], [-13, 20]], close: true, fill: true }, { t: 'text', at: [0, 0], text: 'IE', size: 11 }];
+    case 'zoneValve': return [...bow, { t: 'poly', pts: [[0, 0], [0, -9]] }, { t: 'poly', pts: [[-5, -9], [5, -9], [5, -15], [-5, -15]], close: true, fill: true }];
+    case 'limiter': return [{ t: 'poly', pts: [[0, 0], [0, -8]] }, { t: 'circle', c: [0, -15], r: 7, fill: true }, { t: 'text', at: [0, -15], text: 'TW', size: 7 }];
+    case 'gauge': return [{ t: 'poly', pts: [[0, 0], [0, -8]] }, { t: 'circle', c: [0, -15], r: 7, fill: true }, { t: 'text', at: [0, -15], text: 'P', size: 9 }];
+    case 'airSep': return [{ t: 'poly', pts: [[-7, -12], [7, -12], [7, 12], [-7, 12]], close: true, fill: true }, { t: 'circle', c: [0, -5], r: 2 }, { t: 'poly', pts: [[-4, 7], [4, 7]] }];
+    case 'vent': return [{ t: 'poly', pts: [[0, 0], [0, -8]] }, { t: 'poly', pts: [[-4, -8], [4, -8], [4, -17], [-4, -17]], close: true, fill: true }];
+    case 'drain': return [{ t: 'poly', pts: [[0, 0], [0, 7]] }, { t: 'poly', pts: [[-5, 7], [5, 17], [-5, 17], [5, 7]], close: true, fill: true }];
     case 'tee': case 'bypassTee': return [{ t: 'circle', c: [0, 0], r: 2.6, fill: true }];
     case 'consumer': return consumer(type ?? 'radiator');
     default: return [];
@@ -116,6 +123,7 @@ export function layoutSchematic(s: Solution): Schematic {
       ports.set(`${id}|in`, [cx, y - 9]);
       ports.set(`${id}|out`, [cx, y + 9]);
       if (u.balancing) place(`${id}.bal`, cx - 26, y + 9, 180);
+      if (u.valve) place(`${id}.cv`, cx - 18, y - 9, 0);
       if (i < n - 1) place(`${c.id}.ts${i}`, xs, y - 9, 0);
       if (net.components.has(`${c.id}.tr${i}`)) place(`${c.id}.tr${i}`, xr, y + 9, 0);
     });

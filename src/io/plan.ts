@@ -1,0 +1,165 @@
+import { ALONG, area, FACE, frameOf, wallPieces } from '../core/building';
+import type { Solution } from '../core/engine';
+import { heaterSize, LOOP, unitSize } from '../core/house';
+import type { ItemKind } from '../core/model';
+import { DEVICE, fmt, nameOf, type Lang } from '../i18n';
+
+/** Floor plan of one storey as simple shapes: the screen, SVG and DXF draw the same list. Metres, y downwards. */
+export type Layer = 'WALL' | 'GLASS' | 'DOOR' | 'ROOM' | 'HEATER' | 'LOOP' | 'SUPPLY' | 'RETURN' | 'EQUIPMENT' | 'DEVICE' | 'SHAFT' | 'DIM';
+export type P2 = [number, number];
+export type Shape2 = { layer: Layer; id?: string } & (
+  | { t: 'poly'; pts: P2[]; close?: boolean; fill?: boolean; width?: number }
+  | { t: 'arc'; c: P2; r: number; from: P2; to: P2 }
+  | { t: 'circle'; c: P2; r: number; fill?: boolean }
+  | { t: 'text'; at: P2; text: string; size: number; bold?: boolean });
+export interface Plan { shapes: Shape2[]; min: P2; max: P2 }
+
+const ITEM: Record<ItemKind, string> = { washer: 'WM', dryer: 'TR', sink: '', freezer: 'GS', shelf: '' };
+
+export function planOf(s: Solution, storey: number, lang: Lang, o: { loops?: boolean; pipes?: boolean; devices?: boolean; dims?: boolean; items?: boolean } = {}): Plan {
+  const { loops = true, pipes = true, devices = true, dims = true, items = true } = o;
+  const d = s.design;
+  const b = d.building!;
+  const st = b.storeys[storey]!;
+  const f = frameOf(b);
+  const z0 = f.levels[storey]!;
+  const out: Shape2[] = [];
+  const box = (layer: Layer, x0: number, y0: number, x1: number, y1: number, id?: string, fill = true) => out.push({ layer, t: 'poly', close: true, fill, pts: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], ...(id && { id }) });
+  const text = (layer: Layer, at: P2, t: string, size: number, bold = false, id?: string) => out.push({ layer, t: 'text', at, text: t, size, ...(bold && { bold }), ...(id && { id }) });
+  /** Rectangle with its back towards −face. */
+  const turned = (x: number, y: number, l: number, w: number, turns: number): [number, number, number, number] => { const [a, c] = turns % 2 ? [w / 2, l / 2] : [l / 2, w / 2]; return [x - a, y - c, x + a, y + c]; };
+
+  for (const r of st.rooms) box('ROOM', r.x, r.y, r.x + r.l, r.y + r.w, r.id);
+  if (loops) for (const c of d.circuits) for (const u of c.consumers) {
+    const loop = s.geo.house?.loops.get(`${c.id}.${u.id}`);
+    if (loop && u.place?.storey === st.id) out.push({ layer: 'LOOP', t: 'poly', id: `${c.id}.${u.id}`, pts: loop.line.map((p) => [p[0] + f.ox, p[1] + f.oy]), width: LOOP.od / 1000 });
+  }
+  for (const w of wallPieces(b, st)) {
+    if (w.glass) { box('GLASS', w.min[0], w.min[1], w.max[0], w.max[1]); continue; }
+    if (w.min[2] < 1 && w.max[2] > 1.2) box('WALL', w.min[0], w.min[1], w.max[0], w.max[1]);
+    // Under a window the wall is seen from above.
+    else if (w.min[2] < 0.01) box('WALL', w.min[0], w.min[1], w.max[0], w.max[1], undefined, false);
+  }
+  for (const x of st.openings) {
+    const h = x.width / 2;
+    if (x.kind === 'window') { box('GLASS', x.dir ? x.x - 0.06 : x.x - h, x.dir ? x.y - h : x.y - 0.06, x.dir ? x.x + 0.06 : x.x + h, x.dir ? x.y + h : x.y + 0.06, x.id); continue; }
+    const hinge: P2 = x.dir ? [x.x, x.y - h] : [x.x - h, x.y];
+    const shut: P2 = x.dir ? [x.x, x.y + h] : [x.x + h, x.y];
+    const far = x.dir ? (x.x > b.length - 0.5 ? -1 : 1) : (x.y > b.width - 0.5 ? -1 : 1);
+    const open: P2 = x.dir ? [x.x + far * x.width, x.y - h] : [x.x - h, x.y + far * x.width];
+    out.push({ layer: 'DOOR', t: 'poly', pts: [hinge, open], id: x.id }, { layer: 'DOOR', t: 'arc', c: hinge, r: x.width, from: open, to: shut, id: x.id });
+  }
+
+  for (const v of s.geo.bodies) {
+    const low = v.shape.type === 'box' ? v.shape.min[2] : Math.min(v.shape.a[2], v.shape.b[2]);
+    if (low < z0 - (storey === f.plant ? 0.05 : st.buildUp) || low > z0 + st.height || v.comp.startsWith('manifold:')) continue;
+    if (v.detail || v.comp === 'gen' || !s.net.components.has(v.comp) || (s.net.components.get(v.comp)!.kind === 'consumer')) continue;
+    const q = v.shape;
+    const [x0, y0, x1, y1] = q.type === 'box' ? [q.min[0], q.min[1], q.max[0], q.max[1]] : Math.abs(q.a[2] - q.b[2]) > 0.02 ? [q.a[0] - q.r, q.a[1] - q.r, q.a[0] + q.r, q.a[1] + q.r] : [Math.min(q.a[0], q.b[0]) - (q.a[0] === q.b[0] ? q.r : 0), Math.min(q.a[1], q.b[1]) - (q.a[1] === q.b[1] ? q.r : 0), Math.max(q.a[0], q.b[0]) + (q.a[0] === q.b[0] ? q.r : 0), Math.max(q.a[1], q.b[1]) + (q.a[1] === q.b[1] ? q.r : 0)];
+    if (q.type === 'cyl' && Math.abs(q.a[2] - q.b[2]) > 0.02) out.push({ layer: 'EQUIPMENT', t: 'circle', c: [q.a[0] + f.ox, q.a[1] + f.oy], r: q.r, fill: true, id: v.comp });
+    else box('EQUIPMENT', x0 + f.ox, y0 + f.oy, x1 + f.ox, y1 + f.oy, v.comp);
+  }
+  if (b.outdoor && storey === f.plant + 1) {
+    const g = s.geo.bodies.find((x) => x.comp === 'gen')?.shape;
+    if (g?.type === 'box') { box('EQUIPMENT', g.min[0] + f.ox, g.min[1] + f.oy, g.max[0] + f.ox, g.max[1] + f.oy, 'gen'); text('EQUIPMENT', [b.outdoor.x, b.outdoor.y], lang === 'de' ? 'AE' : 'OU', 0.22, true, 'gen'); }
+    else { const [l, w] = unitSize(d.overrides.gen?.product, 'outdoor') ?? [1100, 800]; box('EQUIPMENT', ...turned(b.outdoor.x, b.outdoor.y, l / 1000, w / 1000, b.outdoor.turns), 'outdoor'); }
+  }
+  if (items) for (const i of b.items) if (i.storey === st.id) { box('EQUIPMENT', ...turned(i.x, i.y, i.size[0] / 1000, i.size[1] / 1000, i.turns), i.id); if (ITEM[i.kind]) { out.push({ layer: 'EQUIPMENT', t: 'circle', c: [i.x, i.y], r: 0.2, id: i.id }); text('EQUIPMENT', [i.x, i.y], ITEM[i.kind], 0.16, false, i.id); } }
+
+  for (const v of s.geo.free) if (v.shape.type === 'box' && v.shape.min[2] > z0 - 0.05 && v.shape.min[2] < z0 + st.height) box('EQUIPMENT', v.shape.min[0] + f.ox, v.shape.min[1] + f.oy, v.shape.max[0] + f.ox, v.shape.max[1] + f.oy, v.comp);
+  for (const c of d.circuits) {
+    if (c.manifold?.storey === st.id) {
+      const q = s.geo.bodies.find((x) => x.comp === `manifold:${c.id}`)?.shape;
+      if (q?.type === 'box') box('EQUIPMENT', q.min[0] + f.ox, q.min[1] + f.oy, q.max[0] + f.ox, q.max[1] + f.oy, `manifold:${c.id}`);
+    }
+    for (const u of c.consumers) {
+      const p = u.place;
+      if (p?.storey !== st.id || c.type === 'floor') continue;
+      const id = `${c.id}.${u.id}`;
+      const { size } = heaterSize(p, d.overrides[id]?.product);
+      if (c.type === 'dhw') { out.push({ layer: 'HEATER', t: 'circle', c: [p.x, p.y], r: Math.min(size[0], size[1]) / 2000, fill: true, id }); text('HEATER', [p.x, p.y], lang === 'de' ? 'TWW' : 'DHW', 0.16, false, id); }
+      else {
+        box('HEATER', ...turned(p.x, p.y, size[0] / 1000, size[1] / 1000, p.turns), id);
+        const n = FACE[p.turns]!;
+        if (dims) text('DIM', [p.x + n[0] * 0.24, p.y + n[1] * 0.2], `${fmt(lang, u.loadKw * 1000, 0)} W`, 0.13);
+      }
+    }
+  }
+  if (pipes) {
+    const low = storey === f.plant ? z0 - 0.02 : z0 - st.buildUp - 0.01;
+    for (const [id, r] of s.geo.routes) {
+      const p = s.net.pipes.get(id);
+      if (!p) continue;
+      const od = s.sizes.pipes.get(id)!.size.od / 1000;
+      const layer = p.side === 's' ? 'SUPPLY' : 'RETURN';
+      let run: P2[] = [];
+      const flush = () => { if (run.length > 1) out.push({ layer, t: 'poly', pts: run, id, width: od }); run = []; };
+      for (let i = 1; i < r.length; i++) {
+        const [a, c] = [r[i - 1]!, r[i]!];
+        const flat = Math.abs(a[2] - c[2]) < 0.01;
+        if (flat && a[2] > low && a[2] < z0 + st.height + 0.01) { if (!run.length) run.push([a[0] + f.ox, a[1] + f.oy]); run.push([c[0] + f.ox, c[1] + f.oy]); continue; }
+        if (!flat && Math.min(a[2], c[2]) < z0 && Math.max(a[2], c[2]) > z0 + st.height) { flush(); out.push({ layer, t: 'circle', c: [a[0] + f.ox, a[1] + f.oy], r: od, id, fill: true }); }
+        else if (!flat && run.length === 0 && Math.abs(a[2] - c[2]) > 1 && Math.max(a[2], c[2]) > low && Math.min(a[2], c[2]) < z0 + st.height) out.push({ layer, t: 'circle', c: [a[0] + f.ox, a[1] + f.oy], r: od, id });
+      }
+      flush();
+    }
+  }
+  if (b.shaft) box('SHAFT', b.shaft.x - 0.06, b.shaft.y - 0.1, b.shaft.x + 0.06 + 0.1 * lanes(s), b.shaft.y + 0.2, 'shaft', false);
+  if (devices) for (const v of s.devices) {
+    if (!v.at || v.kind === 'pipeSensor' || v.kind === 'pumpControl' || v.kind === 'motor' || v.kind === 'limiter' || v.kind === 'pressureSensor' || v.kind === 'heatMeter' || v.kind === 'actuator' || v.kind === 'head') continue;
+    const here = v.storey ? v.storey === st.id : v.kind === 'outdoorSensor' && storey === f.plant + 1;
+    if (!here) continue;
+    const at: P2 = [v.at[0] + f.ox, v.at[1] + f.oy];
+    out.push({ layer: 'DEVICE', t: 'circle', c: at, r: 0.1, fill: true, id: v.id });
+    text('DEVICE', [at[0], at[1] - 0.17], v.tag, 0.12, false, v.id);
+  }
+  // Names last, so that nothing covers them.
+  for (const r of st.rooms) {
+    const [x, y] = [r.x + r.l / 2, r.y + r.w / 2];
+    const small = Math.min(1, r.l / (r.name.length * 0.135));
+    text('ROOM', [x, y - 0.12], r.name, 0.22 * small, true, r.id);
+    if (dims) text('ROOM', [x, y + 0.14], `${fmt(lang, area(r), 1)} m²`, 0.17 * Math.min(1, small * 1.2), false, r.id);
+  }
+  const o1 = b.outerWall;
+  if (dims) {
+    const y = -o1 - 0.55;
+    const x = -o1 - 0.55;
+    out.push({ layer: 'DIM', t: 'poly', pts: [[0, y], [b.length, y]] }, { layer: 'DIM', t: 'poly', pts: [[x, 0], [x, b.width]] });
+    for (const v of [0, b.length]) out.push({ layer: 'DIM', t: 'poly', pts: [[v - 0.07, y + 0.07], [v + 0.07, y - 0.07]] });
+    for (const v of [0, b.width]) out.push({ layer: 'DIM', t: 'poly', pts: [[x - 0.07, v + 0.07], [x + 0.07, v - 0.07]] });
+    text('DIM', [b.length / 2, y - 0.17], `${fmt(lang, b.length, 2)} m`, 0.2); text('DIM', [x - 0.45, b.width / 2], `${fmt(lang, b.width, 2)} m`, 0.2);
+  }
+  const e = 1.35 + o1;
+  const min: P2 = [-e, -e]; const max: P2 = [b.length + e - 0.6, b.width + e - 0.6];
+  if (b.outdoor && storey === f.plant + 1) { min[0] = Math.min(min[0], b.outdoor.x - 1); min[1] = Math.min(min[1], b.outdoor.y - 1); max[0] = Math.max(max[0], b.outdoor.x + 1); max[1] = Math.max(max[1], b.outdoor.y + 1); }
+  return { shapes: out, min, max };
+}
+const lanes = (s: Solution) => { const n = s.design.building!.storeys.length; return Math.max(1, new Set((s.geo.house?.passes ?? []).filter((p) => p.through === 'floor').map((p) => p.pipe)).size, n ? 1 : 0); };
+export const alongOf = (turns: number) => ALONG[turns]!;
+
+const INK: Record<Layer, [stroke: string, fill: string, width: number, colour: number]> = {
+  WALL: ['#37474f', '#5f7078', 0.015, 7], GLASS: ['#4a90b8', '#cfe6f2', 0.012, 4], DOOR: ['#78909c', 'none', 0.015, 8], ROOM: ['none', '#fbfcfc', 0, 9], HEATER: ['#9a3412', '#f6c9ae', 0.015, 30],
+  LOOP: ['#e8a27c', 'none', 0.02, 31], SUPPLY: ['#c8402f', '#c8402f', 0.03, 1], RETURN: ['#2f69b3', '#2f69b3', 0.03, 5], EQUIPMENT: ['#455a64', '#d9e2e5', 0.015, 3], DEVICE: ['#5b3f9e', '#e5dcf7', 0.015, 6], SHAFT: ['#8d6e63', 'none', 0.02, 34], DIM: ['#607d8b', 'none', 0.01, 8],
+};
+export const LAYERS = Object.keys(INK) as Layer[];
+export const colourOf = (l: Layer): number => INK[l][3];
+const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+
+export function shapeSvg(x: Shape2): string {
+  const [stroke, fill, w] = INK[x.layer];
+  if (x.t === 'text') return `<text paint-order="stroke" stroke="#fff" stroke-width="${(x.size * 0.22).toFixed(3)}" stroke-linejoin="round" x="${x.at[0].toFixed(3)}" y="${x.at[1].toFixed(3)}" font-size="${x.size.toFixed(3)}" text-anchor="middle" dominant-baseline="central"${x.bold ? ' font-weight="600"' : ''} fill="${x.layer === 'ROOM' ? '#263238' : stroke}">${esc(x.text)}</text>`;
+  const style = `stroke="${stroke}" stroke-width="${x.t === 'poly' && x.width ? Math.max(w, x.width).toFixed(3) : w}"`;
+  if (x.t === 'circle') return `<circle cx="${x.c[0].toFixed(3)}" cy="${x.c[1].toFixed(3)}" r="${x.r.toFixed(3)}" fill="${x.fill ? fill : 'none'}" ${style}/>`;
+  if (x.t === 'arc') return `<path d="M${x.from.join(' ')}A${x.r} ${x.r} 0 0 ${(x.from[0] - x.c[0]) * (x.to[1] - x.c[1]) - (x.from[1] - x.c[1]) * (x.to[0] - x.c[0]) > 0 ? 1 : 0} ${x.to.join(' ')}" fill="none" ${style} stroke-dasharray="0.06 0.05"/>`;
+  return `<${x.close ? 'polygon' : 'polyline'} points="${x.pts.map((p) => p.map((v) => v.toFixed(3)).join(',')).join(' ')}" fill="${x.close && x.fill !== false ? fill : 'none'}" ${style} stroke-linejoin="round"/>`;
+}
+
+/** Drawing to print, 1 unit = 1 m. */
+export function planSvg(s: Solution, storey: number, lang: Lang, title: string): string {
+  const p = planOf(s, storey, lang);
+  const [x, y, w, h] = [p.min[0], p.min[1] - 0.7, p.max[0] - p.min[0], p.max[1] - p.min[1] + 0.7];
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${x} ${y} ${w} ${h}" width="${(w * 20).toFixed(0)}mm" height="${(h * 20).toFixed(0)}mm" font-family="system-ui,Arial,sans-serif"><title>${esc(title)}</title><rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#fff"/>${p.shapes.map(shapeSvg).join('')}<text x="${x + 0.2}" y="${y + 0.4}" font-size="0.32" font-weight="600" fill="#263238">${esc(title)}</text></svg>`;
+}
+
+/** Name of a device for lists and tooltips. */
+export const deviceTitle = (s: Solution, id: string, lang: Lang): string => { const v = s.devices.find((x) => x.id === id); return v ? `${v.tag} ${DEVICE[v.kind][lang === 'de' ? 0 : 1]}, ${nameOf(s, v.on, lang)}` : nameOf(s, id, lang); };
