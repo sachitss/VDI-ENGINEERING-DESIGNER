@@ -32,6 +32,7 @@ import { Properties } from './Properties';
 import { Ribbon, type Command, type RibbonTab } from './Ribbon';
 import { SchematicView } from './Schematic';
 import { View3D } from './View3D';
+import { styles } from './ViewStyle';
 
 type View = 'schematic' | Camera;
 type Theme = 'light' | 'dark' | 'system';
@@ -226,7 +227,7 @@ export function App() {
   const to3d = () => setView((v) => (v === 'schematic' ? 'persp' : v));
   const detail = (d: Vis['detail']) => { setVis({ detail: d }); if (!shown) to3d(); };
   const cam = (id: Camera, icon: string, label: string, key?: string, big?: boolean): Command => ({ icon, label, key, big, on: view === id, run: () => { setView(id); setFit((n) => n + 1); } });
-  const flag = (k: 'transparent' | 'colours' | 'ports' | 'insulation' | 'structure' | 'grid' | 'gridBack' | 'gridLeft' | 'envelopes' | 'spaces', icon: string, label: string): Command => ({ icon, label, on: vis[k], run: () => { setVis({ [k]: !vis[k] }); to3d(); } });
+  const flag = (k: 'transparent' | 'colours' | 'ports' | 'insulation' | 'structure' | 'grid' | 'gridBack' | 'gridLeft' | 'envelopes' | 'spaces' | 'orbit' | 'spin', icon: string, label: string): Command => ({ icon, label, on: vis[k], run: () => { setVis({ [k]: !vis[k] }); to3d(); } });
   const shade = (k: Vis['shade'], icon: string, label: string): Command => ({ icon, label, on: vis.shade === k, run: () => { setVis({ shade: k }); to3d(); } });
   const panel = (k: keyof typeof panels, icon: string, label: string): Command => ({ icon, label, on: panels[k], run: () => setPanels({ ...panels, [k]: !panels[k] }) });
   const exporter = (id: string, big?: boolean): Command => { const [label, , run] = exporters.find((x) => x[1] === id)!; return { icon: 'export', label, run, big }; };
@@ -267,7 +268,7 @@ export function App() {
     language: { icon: 'lang', label: lang === 'de' ? 'English' : 'Deutsch', big: true, run: () => setLang(lang === 'de' ? 'en' : 'de') },
   } satisfies Record<string, Command>;
   const cameras = [cam('front', 'front', t('Vorne', 'Front'), '1'), cam('back', 'back', t('Hinten', 'Back'), '2'), cam('left', 'left', t('Links', 'Left'), '3'), cam('right', 'right', t('Rechts', 'Right'), '4'), cam('plan', 'top', t('Oben', 'Top'), '5'), cam('bottom', 'bottom', t('Unten', 'Bottom'), '6'), cam('iso', 'iso', t('Isometrie', 'Isometric'), '7'), cam('section', 'section', t('Schnitt', 'Section')), c.zoom, cam('persp', 'persp', t('Perspektive', 'Perspective'), 'P', true)];
-  const shades = [shade('wire', 'wire', t('Drahtgitter', 'Wireframe')), shade('plain', 'plain', t('Schattiert', 'Shaded')), shade('edges', 'edges', t('Schattiert + Kanten', 'Shaded + edges')), flag('transparent', 'glass', t('Transparenz', 'Transparency'))];
+  const shades = [...styles(t).map(([k, label]) => shade(k, k, label)), flag('transparent', 'glass', t('Transparenz', 'Transparency'))];
   const inDb = useMemo(() => { const m = new Map<number, number>(); for (const x of products?.products ?? []) m.set(x.part, (m.get(x.part) ?? 0) + 1); return m; }, [products]);
   const partButton = (no: number, name: string): Command => { const n = inDb.get(no); return {
     icon: `p${no}`, label: `${no}  ${name}`,
@@ -388,6 +389,7 @@ export function App() {
     ] },
     { id: 'view', label: t('Ansicht', 'View'), groups: [
       { label: t('Kamera', 'Camera'), items: [c.fit, ...cameras] }, { label: t('Visualisierung', 'Visual style'), items: shades },
+      { label: t('Drehen', 'Turn'), items: [flag('orbit', 'orbit', 'Orbit'), flag('spin', 'spin', t('Automatisch', 'Automatic'))] },
       { label: t('Anzeigen', 'Show'), items: [flag('insulation', 'insulation', t('Dämmung', 'Insulation')), flag('structure', 'structure', t('Baukörper', 'Structure')), flag('grid', 'grid', t('Messraster', 'Measuring grid'))] },
       { label: t('Fenster', 'Panels'), items: [panel('left', 'pleft', t('Anlage und Produkte', 'System and products')), panel('right', 'pright', t('Eigenschaften', 'Properties')), panel('bottom', 'pbottom', t('Unteres Fenster', 'Bottom panel'))] },
       themeGroup,

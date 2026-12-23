@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { LDrawConditionalLineMaterial } from 'three/addons/materials/LDrawConditionalLineMaterial.js';
+import type { Vis } from './context';
 import type { FreeProduct, ProductShape, ProductSnapshot, ShapeLevel, Solid } from '../core/model';
 
 export type Detail = 'envelope' | 'coarse' | 'fine';
@@ -147,6 +149,91 @@ export function edgesOf(g: THREE.BufferGeometry): THREE.BufferGeometry {
   let e = edgeCache.get(g);
   if (!e) edgeCache.set(g, e = new THREE.EdgesGeometry(g, 30));
   return e;
+}
+
+type Shade = Vis['shade'];
+/** Styles drawn with lines only. The bodies stay in the scene without colour, so that they can be clicked and, for hidden lines, cover what is behind them. */
+export const lineStyle = (s: Shade) => s === 'wire' || s === 'outline' || s === 'hidden';
+
+/** Material of a body in the chosen style. */
+export function bodyMaterial(colour: number, vis: Pick<Vis, 'shade' | 'transparent'>): THREE.MeshStandardMaterial {
+  const lines = lineStyle(vis.shade);
+  const m = new THREE.MeshStandardMaterial({
+    color: colour, roughness: 0.55, metalness: 0.15, side: THREE.DoubleSide, wireframe: vis.shade === 'facets', polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
+    ...(lines ? { colorWrite: false, depthWrite: vis.shade === 'hidden' } : vis.transparent && { transparent: true, opacity: 0.35, depthWrite: false }),
+  });
+  m.userData.lines = lines;
+  return m;
+}
+
+const contourCache = new WeakMap<THREE.BufferGeometry, Map<boolean, THREE.BufferGeometry>>();
+/**
+ * Edges that may be part of the contour. The material draws each one only while both neighbouring faces lie on the same side of it in the picture.
+ * `all` takes every edge, otherwise only those too flat for `edgesOf`, i.e. the sides of round bodies.
+ */
+export function contourOf(g: THREE.BufferGeometry, all: boolean): THREE.BufferGeometry {
+  const known = contourCache.get(g) ?? new Map<boolean, THREE.BufferGeometry>();
+  contourCache.set(g, known);
+  const done = known.get(all);
+  if (done) return done;
+  const pos = g.getAttribute('position');
+  const index = g.index;
+  const n = index ? index.count : pos.count;
+  g.computeBoundingSphere();
+  const grid = Math.max(1e-9, g.boundingSphere!.radius * 1e-5);
+  const ids = new Map<string, number>();
+  const pts: number[] = [];
+  const idOf = (i: number) => {
+    const [x, y, z] = [pos.getX(i), pos.getY(i), pos.getZ(i)];
+    const k = `${Math.round(x / grid)},${Math.round(y / grid)},${Math.round(z / grid)}`;
+    let id = ids.get(k);
+    if (id === undefined) { ids.set(k, id = pts.length / 3); pts.push(x, y, z); }
+    return id;
+  };
+  const P = (i: number, v: THREE.Vector3) => v.set(pts[i * 3]!, pts[i * 3 + 1]!, pts[i * 3 + 2]!);
+  const [u, v, w] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  const open = new Map<number, { third: number; normal: THREE.Vector3 }>();
+  const [position, control0, control1, direction]: number[][] = [[], [], [], []];
+  const add = (a: number, b: number, c: number, d: number) => {
+    P(a, u); P(b, v);
+    position!.push(u.x, u.y, u.z, v.x, v.y, v.z);
+    for (let i = 0; i < 2; i++) { direction!.push(v.x - u.x, v.y - u.y, v.z - u.z); for (const [to, k] of [[control0!, c], [control1!, d]] as const) to.push(pts[k * 3]!, pts[k * 3 + 1]!, pts[k * 3 + 2]!); }
+  };
+  const sharp = Math.cos(THREE.MathUtils.degToRad(30));
+  for (let i = 0; i < n; i += 3) {
+    const t = [0, 1, 2].map((k) => idOf(index ? index.getX(i + k) : i + k));
+    if (t[0] === t[1] || t[1] === t[2] || t[2] === t[0]) continue;
+    P(t[0]!, u); P(t[1]!, v); P(t[2]!, w);
+    const normal = v.clone().sub(u).cross(w.clone().sub(u)).normalize();
+    for (let k = 0; k < 3; k++) {
+      const [a, b, third] = [t[k]!, t[(k + 1) % 3]!, t[(k + 2) % 3]!];
+      const key = Math.min(a, b) * 2 ** 26 + Math.max(a, b);
+      const other = open.get(key);
+      if (!other) { open.set(key, { third, normal }); continue; }
+      open.delete(key);
+      const dot = Math.abs(other.normal.dot(normal));
+      if (dot < 0.99999 && (all || dot > sharp)) add(a, b, third, other.third);
+    }
+  }
+  // An edge with one face only is always part of the contour.
+  if (all) for (const [key, { third }] of open) add(Math.floor(key / 2 ** 26), key % 2 ** 26, third, third);
+  const out = new THREE.BufferGeometry();
+  for (const [name, list] of Object.entries({ position, control0, control1, direction })) out.setAttribute(name, new THREE.Float32BufferAttribute(list!, 3));
+  known.set(all, out);
+  return out;
+}
+
+/** Lines of a body in the chosen style, drawn after all bodies. */
+export function linesOf(g: THREE.BufferGeometry, shade: Shade, colour: THREE.ColorRepresentation, opacity = 1): THREE.LineSegments[] {
+  const out: THREE.LineSegments[] = [];
+  if (shade === 'edges' || shade === 'wire' || shade === 'hidden') out.push(new THREE.LineSegments(edgesOf(g), new THREE.LineBasicMaterial({ color: colour, ...(opacity < 1 && { transparent: true, opacity }) })));
+  if (lineStyle(shade)) {
+    const m = new LDrawConditionalLineMaterial({ clipping: true });
+    (m.uniforms.diffuse!.value as THREE.Color).set(colour);
+    out.push(new THREE.LineSegments(contourOf(g, shade === 'outline'), m));
+  }
+  for (const l of out) { l.renderOrder = 1; l.raycast = () => {}; }
+  return out;
 }
 
 /** Product coordinates (mm, z up) to a view standing upright with its front (−y) towards the viewer. */

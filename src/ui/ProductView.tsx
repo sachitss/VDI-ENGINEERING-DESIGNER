@@ -5,7 +5,8 @@ import type { ProductSnapshot } from '../core/model';
 import { useApp, type Vis } from './context';
 import { DetailSwitch } from './DetailSwitch';
 import { Row } from './fields';
-import { edgesOf, levelGeometry, pickLevel, portMarks, UPRIGHT } from './solids';
+import { bodyMaterial, levelGeometry, linesOf, lineStyle, pickLevel, portMarks, UPRIGHT } from './solids';
+import { turning, useInk, ViewStyle } from './ViewStyle';
 
 const levelOf = (product: ProductSnapshot, vis: Vis) => pickLevel(product.shape, vis.detail === 'envelope' ? 'coarse' : vis.detail);
 
@@ -13,7 +14,10 @@ const levelOf = (product: ProductSnapshot, vis: Vis) => pickLevel(product.shape,
 export function ProductCanvas({ product }: { product: ProductSnapshot }) {
   const { t, vis, setVis } = useApp();
   const host = useRef<HTMLDivElement>(null);
-  const api = useRef<{ root: THREE.Group; render: () => void; fit: () => void } | null>(null);
+  const api = useRef<{ root: THREE.Group; render: () => void; fit: () => void; controls: OrbitControls } | null>(null);
+  const ink = useInk();
+  const [orbit, setOrbit] = useState(true);
+  const [spin, setSpin] = useState(false);
   const [failed, setFailed] = useState(false);
   const shape = product.shape;
   const picked = levelOf(product, vis);
@@ -39,7 +43,7 @@ export function ProductCanvas({ product }: { product: ProductSnapshot }) {
       const box = new THREE.Box3().setFromObject(root);
       if (box.isEmpty()) return;
       const ball = box.getBoundingSphere(new THREE.Sphere());
-      const d = (ball.radius * 1.08) / Math.sin(THREE.MathUtils.degToRad(17.5)) / Math.min(1, camera.aspect);
+      const d = (ball.radius * 1.25) / Math.sin(THREE.MathUtils.degToRad(17.5)) / Math.min(1, camera.aspect);
       camera.near = d / 100; camera.far = d * 20; camera.updateProjectionMatrix();
       controls.target.copy(ball.center);
       camera.position.copy(ball.center).add(new THREE.Vector3(0.62, 0.45, 1).normalize().multiplyScalar(d));
@@ -48,10 +52,12 @@ export function ProductCanvas({ product }: { product: ProductSnapshot }) {
     };
     const ro = new ResizeObserver(() => { const [w, h] = [Math.max(1, el.clientWidth), Math.max(1, el.clientHeight)]; renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix(); render(); });
     ro.observe(el);
-    api.current = { root, render, fit };
+    api.current = { root, render, fit, controls };
     return () => { ro.disconnect(); cancelAnimationFrame(queued); controls.dispose(); renderer.dispose(); renderer.domElement.remove(); api.current = null; };
   }, []);
 
+  useEffect(() => { const c = api.current?.controls; if (c) { c.mouseButtons.LEFT = orbit ? THREE.MOUSE.ROTATE : THREE.MOUSE.PAN; c.touches.ONE = orbit ? THREE.TOUCH.ROTATE : THREE.TOUCH.PAN; } }, [orbit]);
+  useEffect(() => (spin && api.current ? turning(api.current.controls) : undefined), [spin]);
   const first = useRef(true);
   useEffect(() => { first.current = true; }, [product]);
   useEffect(() => {
@@ -59,17 +65,17 @@ export function ProductCanvas({ product }: { product: ProductSnapshot }) {
     if (!a) return;
     a.root.clear();
     if (picked) for (const [rgb, g] of levelGeometry(picked.level)) {
-      a.root.add(new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: vis.colours ? rgb : 0x9aa7ad, roughness: 0.55, metalness: 0.15, side: THREE.DoubleSide, wireframe: vis.shade === 'wire', polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1, ...(vis.transparent ? { transparent: true, opacity: 0.35, depthWrite: false } : {}) })));
-      if (vis.shade === 'edges') a.root.add(new THREE.LineSegments(edgesOf(g), new THREE.LineBasicMaterial({ color: 0x24333a })));
+      a.root.add(new THREE.Mesh(g, bodyMaterial(vis.colours ? rgb : 0x9aa7ad, vis)), ...linesOf(g, vis.shade, lineStyle(vis.shade) ? ink : 0x24333a));
     }
     if (vis.ports && shape) a.root.add(portMarks(shape));
     if (first.current) { first.current = false; a.fit(); }
     a.render();
-  }, [picked?.level, shape, vis]);
+  }, [picked?.level, shape, vis, ink]);
   return (
     <div className="pcanvas"><div ref={host} className="three" aria-label={t('Produktgeometrie', 'Product geometry')} />
       {failed && <div className="empty">{t('Dieser Browser stellt kein WebGL bereit.', 'This browser does not provide WebGL.')}</div>}
       <div className="canvas-tools"><label><input type="checkbox" checked={vis.ports} onChange={(e) => setVis({ ports: e.target.checked })} /> {t('Anschlüsse', 'Connections')}</label><button onClick={() => api.current?.fit()}>{t('Einpassen', 'Fit')}</button></div>
+      <ViewStyle orbit={orbit} setOrbit={setOrbit} spin={spin} setSpin={setSpin} />
     </div>
   );
 }

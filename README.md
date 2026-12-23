@@ -31,7 +31,8 @@ Products come from the **VDI DMS Kit** (MS Access). The kit imports, stores and 
 11. **Auto save and backup** (ribbon Home, or the save state in the title bar): every change is stored in the browser. When something has changed, a copy is made every 10 minutes (adjustable); 20 copies per project and one per day for 14 days are kept, copies made by hand until you delete them. In Edge and Chrome copies can also go to a folder. All projects can be moved to another computer in one archive file.
 12. **Measure** (ribbon): point to point or object to object, also to walls and the floor; dimensions stay in the project and follow their objects. *Fixed distance* places the selection at a given distance from the first object or a wall. Measuring grid on floor and walls, envelopes, and clear spaces from VDI 3805 records 970.11 to 970.14 or entered by hand.
 13. **Clash test**: hard (overlap, with tolerance), soft (minimum distance) and clear space, each can be switched off; pairs can have their own distance. The settings change only the test, never the plant. It works on envelopes, not on the exact shape.
-14. **Panels**: the left, right and bottom panels and their sections fold; the state is kept in the browser.
+14. **Display and orbit**: icons in every 3D view for shaded, shaded with edges, wireframe, facets, outlines and hidden line; orbit turns any view, also the plan, and never moves products.
+15. **Panels**: the left, right and bottom panels and their sections fold; the state is kept in the browser.
 
 Radiators (part 6) are mostly described by formulas; they are inserted as a box from the stated height, depth and the length you choose.
 

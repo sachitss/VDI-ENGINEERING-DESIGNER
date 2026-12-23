@@ -14,7 +14,12 @@ export type Camera = 'persp' | 'iso' | 'front' | 'back' | 'left' | 'right' | 'pl
 export interface Vis {
   /** envelope = simplified symbols, coarse = VDI 3805 record 970.02, fine = record 970.03. */
   detail: Detail;
-  shade: 'wire' | 'plain' | 'edges';
+  /** wire = edges and contours, see-through; facets = every triangle; outline = contours only; hidden = edges and contours without the covered ones. */
+  shade: 'plain' | 'edges' | 'wire' | 'facets' | 'outline' | 'hidden';
+  /** Dragging always turns the 3D view, also in the plan, and never moves products. */
+  orbit: boolean;
+  /** The view turns by itself. */
+  spin: boolean;
   transparent: boolean;
   /** Colours of the manufacturer instead of colours by component type. */
   colours: boolean;
@@ -33,7 +38,7 @@ export interface Vis {
   spaces: boolean;
   measure: boolean;
 }
-export const VIS: Vis = { detail: 'coarse', shade: 'edges', transparent: false, colours: true, ports: false, insulation: false, structure: true, grid: false, gridBack: false, gridLeft: false, gridStep: 0.5, envelopes: false, spaces: false, measure: false };
+export const VIS: Vis = { detail: 'coarse', shade: 'edges', orbit: false, spin: false, transparent: false, colours: true, ports: false, insulation: false, structure: true, grid: false, gridBack: false, gridLeft: false, gridStep: 0.5, envelopes: false, spaces: false, measure: false };
 
 /** How dimensions are written. Kept on this computer, not in the project. */
 export interface DimOptions { show: boolean; /** Measured distances stay as dimensions. */ keep: boolean; unit: 'mm' | 'cm' | 'm'; decimals: number; mode: 'clear' | 'centre'; lines: 'axes' | 'direct' | 'both'; large: boolean }

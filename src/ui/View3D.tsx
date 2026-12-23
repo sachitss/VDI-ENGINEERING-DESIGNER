@@ -13,8 +13,9 @@ import { fullName, type Dimension, type FreeProduct, type ShapeLevel } from '../
 import { nameOf } from '../i18n';
 import { useApp, type Camera, type Placing, type Vis } from './context';
 import { dimLines, dimText, SPACE_COLOUR, spaceName } from './Measure';
+import { turning, useInk, ViewStyle } from './ViewStyle';
 import { DetailSwitch } from './DetailSwitch';
-import { edgesOf, inlineMatrix, levelGeometry, pickLevel, portMarks, UPRIGHT } from './solids';
+import { bodyMaterial, inlineMatrix, linesOf, lineStyle, levelGeometry, pickLevel, portMarks, UPRIGHT } from './solids';
 
 /** Engine coordinates are z-up; three.js is y-up. */
 const V = (p: Vec3) => new THREE.Vector3(p[0], p[2], p[1]);
@@ -101,18 +102,21 @@ export function detailCount(sol: Solution, detail: Vis['detail']): { shown: numb
   return out;
 }
 
-function buildScene(sol: Solution, vis: Vis): THREE.Group {
+function buildScene(sol: Solution, vis: Vis, ink: string): THREE.Group {
   const g = new THREE.Group();
-  const mat = (c: number, o: Partial<THREE.MeshStandardMaterialParameters> = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.55, metalness: 0.15, side: THREE.DoubleSide, wireframe: vis.shade === 'wire', ...(vis.transparent ? { transparent: true, opacity: 0.35, depthWrite: false } : {}), polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1, ...o });
+  const drawn = lineStyle(vis.shade);
+  const mat = (c: number, o: Partial<THREE.MeshStandardMaterialParameters> = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.55, metalness: 0.15, side: THREE.DoubleSide, wireframe: vis.shade === 'facets', ...(vis.transparent ? { transparent: true, opacity: 0.35, depthWrite: false } : {}), polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1, ...o });
   for (const [id, pts] of sol.geo.routes) {
     const p = sol.net.pipes.get(id);
     if (!p || pts.length < 2) continue;
     const r = sol.sizes.pipes.get(id)!.size.od / 2000;
     const n = Math.max(2, (pts.length - 1) * 14);
     const curve = pipeCurve(pts, r * 2);
-    const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, n, r, 18), mat(COLOURS[p.side]!));
+    const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, n, r, 18), bodyMaterial(COLOURS[p.side]!, vis));
     tube.userData.id = id;
     g.add(tube);
+    // In the line styles pipes keep the colour of supply and return.
+    if (drawn) g.add(...linesOf(tube.geometry, vis.shade, COLOURS[p.side]!));
     if (vis.insulation && sol.design.rules.insulationMm) {
       const t = new THREE.Mesh(new THREE.TubeGeometry(curve, n, r + sol.design.rules.insulationMm / 1000, 18), mat(0xdfe5e7, { transparent: true, opacity: 0.35, depthWrite: false }));
       t.userData.ghost = true;
@@ -128,10 +132,10 @@ function buildScene(sol: Solution, vis: Vis): THREE.Group {
     const part = new THREE.Group();
     part.applyMatrix4(p.matrix);
     for (const [rgb, geometry] of levelGeometry(p.level)) {
-      const m = new THREE.Mesh(geometry, mat(vis.colours ? rgb : c.colour ?? 0x888888));
+      const m = new THREE.Mesh(geometry, bodyMaterial(vis.colours ? rgb : c.colour ?? 0x888888, vis));
       m.userData = { id: c.id, shared: true };
       part.add(m);
-      if (vis.shade === 'edges') { const e = new THREE.LineSegments(edgesOf(geometry), new THREE.LineBasicMaterial({ color: 0x24333a, transparent: true, opacity: 0.55 })); e.userData = { shared: true }; part.add(e); }
+      for (const e of linesOf(geometry, vis.shade, drawn ? ink : 0x24333a, drawn ? 1 : 0.55)) { e.userData = { shared: true }; part.add(e); }
     }
     if (vis.ports) part.add(portMarks(c.shape!));
     g.add(part);
@@ -140,11 +144,10 @@ function buildScene(sol: Solution, vis: Vis): THREE.Group {
     if (real.has(b.comp)) continue;
     const c = sol.net.components.get(b.comp);
     const colour = !c ? FREE_COLOUR : c.kind === 'headerS' ? COLOURS.s! : c.kind === 'headerR' ? COLOURS.r! : COLOURS[c.kind] ?? 0x888888;
-    const m = mesh(b.shape, mat(colour));
+    const m = mesh(b.shape, bodyMaterial(colour, vis));
     m.userData.id = b.comp;
     g.add(m);
-    if (vis.shade === 'edges' && (b.shape.type === 'box' || c?.kind === 'separator')) {
-      const e = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry, 30), new THREE.LineBasicMaterial({ color: 0x24333a }));
+    if (drawn || b.shape.type === 'box' || c?.kind === 'separator') for (const e of linesOf(m.geometry, vis.shade, drawn ? (c?.kind.startsWith('header') ? colour : ink) : 0x24333a)) {
       e.position.copy(m.position); e.quaternion.copy(m.quaternion);
       g.add(e);
     }
@@ -175,7 +178,7 @@ function buildScene(sol: Solution, vis: Vis): THREE.Group {
   if (vis.structure) {
     const wall = mat(0xc9d1d3, { wireframe: false, transparent: true, opacity: 0.28, depthWrite: false });
     const box = (min: Vec3, max: Vec3, id?: string, m: THREE.Material = wall, face?: string) => { const x = mesh({ type: 'box', min, max }, m); if (id) x.userData.id = id; else x.userData = { ghost: true, face }; g.add(x); };
-    box([-0.2, -0.2, -0.15], [room.length + 0.2, room.width, 0], undefined, mat(0xb9c3c6), 'room:floor');
+    box([-0.2, -0.2, -0.15], [room.length + 0.2, room.width, 0], undefined, mat(0xb9c3c6, { wireframe: false }), 'room:floor');
     box([-0.2, -0.2, 0], [room.length + 0.2, 0, room.height], undefined, wall, 'room:back');
     box([-0.2, 0, 0], [0, room.width, room.height], undefined, wall, 'room:left');
     // The ceiling is only outlined so that it does not cover the plant.
@@ -192,13 +195,14 @@ function buildScene(sol: Solution, vis: Vis): THREE.Group {
 }
 
 export function View3D({ preset, fit, focus }: { preset: Camera; fit: number; focus: number }) {
-  const { sol, select, selected, picked, pick, movable, tool, setTool, snap, ghosts, lang, t, vis, placing, place, change, dim } = useApp();
+  const { sol, select, selected, picked, pick, movable, tool, setTool, snap, ghosts, lang, t, vis, placing, place, change, dim, setVis } = useApp();
+  const ink = useInk();
   const host = useRef<HTMLDivElement>(null);
   const tags = useRef<HTMLDivElement>(null);
   /** First object of object to object, and a distance that is not kept. */
   const [first, setFirst] = useState<string | null>(null);
   const [temp, setTemp] = useState<Omit<Dimension, 'id'> | null>(null);
-  const api = useRef<{ scene: THREE.Scene; render: () => void; view: (p: Camera) => void; focus: (ids: string[]) => void; group: THREE.Group | null; clip: THREE.Plane; ghost: () => void; tag: (key: string, list: { at: Vec3; text: string; kind: string }[]) => void } | null>(null);
+  const api = useRef<{ scene: THREE.Scene; render: () => void; view: (p: Camera) => void; focus: (ids: string[]) => void; steer: () => void; controls: () => OrbitControls<THREE.PerspectiveCamera | THREE.OrthographicCamera>; group: THREE.Group | null; clip: THREE.Plane; ghost: () => void; tag: (key: string, list: { at: Vec3; text: string; kind: string }[]) => void } | null>(null);
   const [points, setPoints] = useState<THREE.Vector3[]>([]);
   const [cut, setCut] = useState(0.9);
   const [failed, setFailed] = useState(false);
@@ -207,7 +211,7 @@ export function View3D({ preset, fit, focus }: { preset: Camera; fit: number; fo
   const [way, setWay] = useState<Vec3 | null>(null);
   const [from, setFrom] = useState<Vec3 | null>(null);
   const spot = placing?.mode === 'room' ? placing : null;
-  const state = { sol, select, preset, measure: vis.measure, picked, pick, movable, tool, setTool, snap, from, spot, change, place, dim, first, points };
+  const state = { sol, select, preset, measure: vis.measure, picked, pick, movable, tool, setTool, snap, from, spot, change, place, dim, first, points, orbit: vis.orbit };
   const live = useRef(state);
   live.current = state;
 
@@ -244,6 +248,12 @@ export function View3D({ preset, fit, focus }: { preset: Camera; fit: number; fo
       ortho.left = -k * w / h; ortho.right = k * w / h; ortho.top = k; ortho.bottom = -k; ortho.updateProjectionMatrix();
       render();
     };
+    /** Plan and section are fixed to their direction, unless orbit is on. */
+    const steer = () => {
+      const { preset: p, orbit } = live.current;
+      controls.enableRotate = orbit || (p !== 'plan' && p !== 'section');
+      controls.mouseButtons.LEFT = controls.enableRotate ? THREE.MOUSE.ROTATE : THREE.MOUSE.PAN;
+    };
     const view = (p: Camera) => {
       const { geo: { top, ...geo }, design: { room, free } } = live.current.sol;
       // The plan and rooms with free products are shown whole, otherwise only the plant.
@@ -260,8 +270,7 @@ export function View3D({ preset, fit, focus }: { preset: Camera; fit: number; fo
       controls.dispose();
       controls = new OrbitControls<THREE.PerspectiveCamera | THREE.OrthographicCamera>(camera, renderer.domElement);
       controls.target.copy(target);
-      controls.enableRotate = p !== 'plan' && p !== 'section';
-      if (!controls.enableRotate) controls.mouseButtons.LEFT = THREE.MOUSE.PAN;
+      steer();
       ortho.zoom = 1;
       controls.addEventListener('change', render);
       controls.update();
@@ -281,7 +290,7 @@ export function View3D({ preset, fit, focus }: { preset: Camera; fit: number; fo
       controls.update();
       render();
     };
-    api.current = { scene, render, view, focus: focusOn, group: null, clip, ghost: () => {}, tag };
+    api.current = { scene, render, view, focus: focusOn, steer, controls: () => controls, group: null, clip, ghost: () => {}, tag };
     const ro = new ResizeObserver(resize); ro.observe(el);
     let down = [0, 0];
     const ray = new THREE.Raycaster();
@@ -333,7 +342,7 @@ export function View3D({ preset, fit, focus }: { preset: Camera; fit: number; fo
       if (s.tool === 'window') {
         const r = canvas.getBoundingClientRect();
         frame = { x: e.clientX - r.left, y: e.clientY - r.top, add: e.ctrlKey || e.metaKey };
-      } else if (!s.tool && !s.spot && !s.measure && !e.ctrlKey && !e.metaKey && s.movable.length) {
+      } else if (!s.orbit && !s.tool && !s.spot && !s.measure && !e.ctrlKey && !e.metaKey && s.movable.length) {
         const hit = hitsAt(e).find((h) => h.object.userData.id && !h.object.userData.ghost);
         if (!hit || !s.movable.includes(hit.object.userData.id as string)) return;
         const items = s.sol.design.free!.filter((x) => s.movable.includes(x.id));
@@ -569,12 +578,15 @@ export function View3D({ preset, fit, focus }: { preset: Camera; fit: number; fo
     if (!a) return;
     const free = (g: THREE.Object3D) => g.traverse((o) => { const m = o as THREE.Mesh; if (!o.userData.shared) m.geometry?.dispose(); (m.material as THREE.Material | undefined)?.dispose?.(); });
     if (a.group) { a.scene.remove(a.group); free(a.group); }
-    a.group = buildScene(sol, vis);
+    a.group = buildScene(sol, vis, ink);
     a.scene.add(a.group);
     a.render();
-  }, [sol, vis]);
+  }, [sol, vis, ink]);
 
   useEffect(() => { api.current?.view(preset); }, [preset, fit]);
+  useEffect(() => { api.current?.steer(); }, [vis.orbit]);
+  // A new camera brings a new control, so the turning starts again with it.
+  useEffect(() => (vis.spin && api.current ? turning(api.current.controls()) : undefined), [vis.spin, preset, fit]);
   useEffect(() => { api.current?.ghost(); }, [placing, tool, from, movable]);
   useEffect(() => { setFrom(null); setFirst(null); setTemp(null); }, [tool]);
   // Dimensions of the project and the one that was just measured.
@@ -642,11 +654,14 @@ export function View3D({ preset, fit, focus }: { preset: Camera; fit: number; fo
     const ref = units.length > 1 ? units[0]!.ids : null;
     a?.group?.traverse((o) => {
       const m = (o as THREE.Mesh).material;
-      if (m instanceof THREE.MeshStandardMaterial && !o.userData.ghost) { const id = o.userData.id as string; m.emissive.setHex(!picked.includes(id) ? 0 : ref?.includes(id) ? 0xd98a2b : 0x1fae96); m.emissiveIntensity = 0.75; }
+      if (m instanceof THREE.MeshStandardMaterial && !o.userData.ghost) { const id = o.userData.id as string; m.emissive.setHex(!picked.includes(id) ? 0 : ref?.includes(id) ? 0xd98a2b : 0x1fae96); m.emissiveIntensity = 0.75;
+        // Bodies without colour show up while they are selected.
+        if (m.userData.lines) { const on = picked.includes(id); m.colorWrite = on; m.transparent = on; m.opacity = on ? 0.35 : 1; m.needsUpdate = true; } }
     });
     a?.render();
-  }, [picked, sol, vis]);
+  }, [picked, sol, vis, ink]);
 
+  const refit = () => { api.current?.view(preset); if (vis.spin) { setVis({ spin: false }); } };
   const n = detailCount(sol, vis.detail);
   const [this_, that] = vis.detail === 'coarse' ? [t('Grob', 'coarse'), t('Fein', 'fine')] : [t('Fein', 'fine'), t('Grob', 'coarse')];
   const note = [
@@ -667,8 +682,9 @@ export function View3D({ preset, fit, focus }: { preset: Camera; fit: number; fo
       <div className="canvas-tools">
         <DetailSwitch />
         {preset === 'section' && <label>{t('Schnitttiefe', 'Cut depth')} <input type="range" min={0.1} max={sol.design.room.width} step={0.05} value={cut} onChange={(e) => setCut(Number(e.target.value))} /></label>}
-        <button onClick={() => api.current?.view(preset)}>{t('Einpassen', 'Fit')}</button>
+        <button onClick={() => refit()}>{t('Einpassen', 'Fit')}</button>
       </div>
+      <ViewStyle className="tall" orbit={vis.orbit} setOrbit={(orbit) => setVis({ orbit })} spin={vis.spin} setSpin={(spin) => setVis({ spin })} />
       {vis.detail !== 'envelope' && <p className="canvas-note">{note}</p>}
       {spot ? <div className="hint" role="status">{`${fullName(spot.product)}: `}{spot.mount === 'wall' ? t('Platz an der Wand anklicken. Esc beendet.', 'click a place on the wall. Esc ends.') : spot.mount === 'ceiling' ? t('Platz unter der Decke anklicken. R dreht, Esc beendet.', 'click a place below the ceiling. R turns it, Esc ends.') : t('Platz im Raum anklicken. R dreht, Esc beendet.', 'click a place in the room. R turns it, Esc ends.')}</div>  : way ? <div className="hint" role="status">{`Δx ${mm(way[0])}, Δy ${mm(way[1])}, Δz ${mm(way[2])} mm`}</div>
         : tool === 'points' ? <div className="hint" role="status">{from ? t('Zielpunkt wählen. Esc bricht ab.', 'Pick the target point. Esc cancels.') : t('Punkt am Produkt wählen, der verschoben wird. Ecken und Mitten werden gefangen.', 'Pick the point on the product to move. Corners and centres snap.')}</div>
