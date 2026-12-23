@@ -1,3 +1,5 @@
+import { ALL, choose, optionsFor, type Choice } from '../products/choice';
+import { ChoiceFields } from './ChoiceFields';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { VERSION } from '../brand';
 import { solve } from '../core/engine';
@@ -46,6 +48,9 @@ export function App() {
   const [theme, setTheme] = useState<Theme>(() => { try { return THEMES.find((x) => x === localStorage.getItem('ved-theme')) ?? 'system'; } catch { return 'system'; } });
   const [view, setView] = useState<View>('schematic');
   const [products, setProducts] = useState<ProductDb | null>(null);
+  const [choice, setChoice] = useState<Choice>(ALL);
+  const choices = useMemo(() => optionsFor(products?.products ?? [], choice), [products, choice]);
+  const pickChoice = useCallback((c: Partial<Choice>) => setChoice((old) => choose(products?.products ?? [], old, c)), [products]);
   const [toast, setToast] = useState<{ text: string; bad: boolean } | null>(null);
   const [stored, setStored] = useState<'yes' | 'no' | 'pending'>('pending');
   const [vis, setVisState] = useState<Vis>(VIS);
@@ -112,6 +117,7 @@ export function App() {
     try {
       const d = await openKit(f);
       setProducts(d);
+      setChoice(ALL);
       const part = wanted.current;
       if (part !== null && d.products.some((x) => part < 0 || x.part === part)) setInsert(part < 0 ? d.products[0]!.part : part);
       setToast({ text: `${d.file}: ${d.products.length.toLocaleString(lang)} ${t('Produktvarianten', 'product variants')}`, bad: false });
@@ -166,6 +172,8 @@ export function App() {
   };
   /** Opens the product browser for a part; asks for the database first if none is open. -1 = any part. */
   const browse = (part: number) => { if (products) setInsert(part < 0 ? insert ?? products.products[0]!.part : part); else { wanted.current = part; file.current!.click(); } };
+  /** Opens the product browser with the manufacturer, catalogue and part chosen in the ribbon. */
+  const browseChoice = () => browse(choice.part || (choices.parts[0]?.[0] ?? -1));
   const c = {
     new: { icon: 'new', label: t('Neu', 'New'), big: true, run: () => load(newProject(t('Neues Projekt', 'New project'), lang)) },
     open: { icon: 'open', label: t('Öffnen', 'Open'), key: t('Strg+O', 'Ctrl+O'), big: true, run: () => projectFile.current!.click() },
@@ -210,6 +218,9 @@ export function App() {
       { label: t('Daten', 'Data'), items: [c.data,
         { icon: 'search', label: t('Produkte suchen', 'Find products'), big: true, run: () => { setLeftTab('products'); setPanels((p) => ({ ...p, left: true })); } },
         { icon: 'product', label: t('Produktansicht', 'Product view'), big: true, off: !product?.shape && t('Zuerst ein Bauteil mit Produktgeometrie wählen', 'Select a component with product geometry first'), run: () => product && show(product) }] },
+      { label: t('Katalog- und Produktauswahl', 'Catalogue and product selection'), fields: <ChoiceFields />, items: [
+        { icon: 'insert', label: t('Produkt auswählen', 'Select product'), big: true, hint: products ? `${choices.count.toLocaleString(lang)} ${t('Varianten in dieser Auswahl', 'variants in this selection')}` : t('Fragt zuerst nach der Produktdatenbank', 'Asks for the product database first'), run: browseChoice },
+        { icon: 'clear', label: t('Auswahl aufheben', 'Clear selection'), big: true, off: !(choice.maker || choice.file || choice.part) && t('Keine Auswahl gesetzt', 'Nothing is selected'), run: () => setChoice(ALL) }] },
       { label: t('Darstellung', 'Level of detail'), items: levels.items },
       { label: t('Anzeigen', 'Show'), items: [flag('ports', 'ports', t('Anschlüsse [970.01]', 'Connections [970.01]')), flag('colours', 'colours', t('Herstellerfarben', 'Manufacturer colours'))] },
     ] },
@@ -252,7 +263,7 @@ export function App() {
   const shortcuts = [c.open, c.save, c.undo, c.redo, c.del, c.insert, c.coarse, c.fine, c.fit, ...cameras, c.measure].filter((x) => x.key);
 
   return (
-    <Ctx.Provider value={{ lang, t, project, sol, selected, select, change, setProject: setProjectState, armed, arm: (k) => { arm(k); if (k) setView('schematic'); }, products, vis, setVis, show, placing, place }}>
+    <Ctx.Provider value={{ lang, t, project, sol, selected, select, change, setProject: setProjectState, armed, arm: (k) => { arm(k); if (k) setView('schematic'); }, products, choice, choices, pickChoice, vis, setVis, show, placing, place }}>
       <div className="app" style={{ '--left': panels.left ? '290px' : '0px', '--right': panels.right ? `${wide}px` : '0px', '--bottom': panels.bottom ? '230px' : '0px' } as React.CSSProperties} onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }} onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); void openDatabase(e.dataTransfer.files[0]!); } }}>
         <header className="top">
           <strong className="brand">VDI Engineering Designer</strong>

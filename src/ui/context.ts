@@ -1,3 +1,4 @@
+import type { Choice, Options } from '../products/choice';
 import { createContext, useContext } from 'react';
 import type { Solution } from '../core/engine';
 import type { Design, FreeProduct, Kind, Mount, Project } from '../core/model';
@@ -47,6 +48,10 @@ export interface AppState {
   place: (p: Placing | null) => void;
   /** The kit database opened in this session; it is never stored by this application. */
   products: ProductDb | null;
+  /** Manufacturer, catalogue and part chosen in the ribbon or the product search. */
+  choice: Choice;
+  choices: Options;
+  pickChoice: (c: Partial<Choice>) => void;
   vis: Vis;
   setVis: (p: Partial<Vis>) => void;
   /** Opens the product view with a product of the database or of the project. */

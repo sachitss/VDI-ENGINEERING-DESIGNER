@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useApp } from './context';
 
 /** Drawn on a 24 × 24 grid; `a` parts get the accent colour. */
@@ -41,16 +41,18 @@ export interface Command {
   /** Reason why the command is not available now. */
   off?: string | false;
 }
-export interface RibbonTab { id: string; label: string; groups: { label: string; items: Command[] }[] }
+export interface RibbonTab { id: string; label: string; groups: RibbonGroup[] }
+/** `fields` are drawn in front of the buttons. */
+export interface RibbonGroup { label: string; items: Command[]; fields?: ReactNode }
 
 /** Groups of large buttons and columns of three small ones, in the order of the list. */
-function Group({ label, items }: { label: string; items: Command[] }) {
+function Group({ label, items, fields }: RibbonGroup) {
   const blocks: Command[][] = [];
   for (const c of items) { const last = blocks[blocks.length - 1]; if (!c.big && last && !last[0]!.big && last.length < 3) last.push(c); else blocks.push([c]); }
   const button = (c: Command) => (
     <button key={c.label} className={c.big ? 'rb big' : 'rb'} aria-pressed={c.on} disabled={!!c.off} title={c.off || c.hint || (c.key ? `${c.label} (${c.key})` : c.label)} onClick={c.run}><RibbonIcon name={c.icon} /><span>{c.label}</span></button>
   );
-  return <div className="rgroup" role="group" aria-label={label}><div className="ritems">{blocks.map((b, i) => (b[0]!.big ? button(b[0]!) : <div className="rcol" key={i}>{b.map(button)}</div>))}</div><div className="rlabel">{label}</div></div>;
+  return <div className="rgroup" role="group" aria-label={label}><div className="ritems">{fields}{blocks.map((b, i) => (b[0]!.big ? button(b[0]!) : <div className="rcol" key={i}>{b.map(button)}</div>))}</div><div className="rlabel">{label}</div></div>;
 }
 
 export function Ribbon({ tabs, quick, collapsed, setCollapsed }: { tabs: RibbonTab[]; quick: Command[]; collapsed: boolean; setCollapsed: (c: boolean) => void }) {
@@ -73,7 +75,7 @@ export function Ribbon({ tabs, quick, collapsed, setCollapsed }: { tabs: RibbonT
         </div>
         <button className="rfold" title={t('Menüband ein- oder ausklappen (Strg+F1)', 'Show or hide the ribbon (Ctrl+F1)')} aria-label={t('Menüband ein- oder ausklappen', 'Show or hide the ribbon')} aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)}><svg viewBox="0 0 24 24" className="ri" aria-hidden><path d={collapsed ? 'M6 9l6 6 6-6' : 'M6 15l6-6 6 6'} /></svg></button>
       </div>
-      {!collapsed && <div className="rbody" role="tabpanel" aria-label={now.label}>{now.groups.map((g) => <Group key={g.label} {...g} />)}</div>}
+      {!collapsed && <div className="rbody" role="tabpanel" aria-label={now.label}>{now.groups.map((g) => <Group key={`${now.id} ${g.label}`} {...g} />)}</div>}
     </div>
   );
 }

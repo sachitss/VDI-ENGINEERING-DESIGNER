@@ -7,6 +7,7 @@ import { solve } from '../src/core/engine';
 import type { ProductSnapshot, Solid } from '../src/core/model';
 import { onWall, supportOf } from '../src/core/geometry';
 import { fullName } from '../src/core/model';
+import { ALL, choose, chosen, optionsFor } from '../src/products/choice';
 import { choicesOf, FieldList, MAX_ROWS, packData, pointersFor, tgaChoices, type DataRecord } from '../src/products/data';
 import { exportIfc } from '../src/io/ifc';
 import { tables as reportTables } from '../src/io/report';
@@ -320,5 +321,21 @@ describe('technical data of a variant', () => {
     expect(p.g.map(([type, f, r, more]) => [type, f.length, r.length, more])).toEqual([['700', 2, 1, 0], ['710.01', 1, MAX_ROWS, 5]]);
     expect(p.g[0]![2]).toEqual([['1', '7.50']]);
     expect(p.list[0]).toEqual({ code: '700-F13', de: 'Voreinstellbar', en: 'Presettable', yesNo: true });
+  });
+});
+
+describe('catalogue selection', () => {
+  const item = (manufacturer: string, file: string, part: number) => ({ manufacturer, part, source: { file } }) as Parameters<typeof optionsFor>[0][number];
+  const all = [item('A', 'a4.zip', 4), item('A', 'a4.zip', 4), item('A', 'a2.zip', 2), item('B', 'b2.zip', 2)];
+  it('narrows each list by the other fields and counts variants', () => {
+    const o = optionsFor(all, { ...ALL, maker: 'A' });
+    expect(o).toEqual({ makers: [['A', 3], ['B', 1]], files: [['a2.zip', 1], ['a4.zip', 2]], parts: [[2, 1], [4, 2]], count: 3 });
+    expect(optionsFor(all, { ...ALL, part: 4 }).makers).toEqual([['A', 2]]);
+  });
+  it('drops only what no longer fits and never leaves an empty selection', () => {
+    expect(choose(all, ALL, { file: 'b2.zip' })).toEqual({ maker: 'B', file: 'b2.zip', part: 0 });
+    expect(choose(all, { maker: 'A', file: 'a2.zip', part: 2 }, { maker: 'B' })).toEqual({ maker: 'B', file: '', part: 2 });
+    expect(choose(all, { maker: 'A', file: 'a4.zip', part: 4 }, { maker: 'B' })).toEqual({ maker: 'B', file: '', part: 0 });
+    expect(chosen(all, choose(all, { maker: 'B', file: 'b2.zip', part: 2 }, { part: 4 }))).toHaveLength(2);
   });
 });

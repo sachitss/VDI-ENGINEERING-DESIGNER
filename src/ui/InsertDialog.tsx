@@ -1,3 +1,4 @@
+import { optionsFor } from '../products/choice';
 import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { assignProduct, INSERTABLE } from '../core/edit';
 import { fullName, type Kind, type Mount } from '../core/model';
@@ -21,9 +22,10 @@ const idOf = (p: DbProduct) => `${p.source.productId}-${p.source.variant}-${p.ke
 
 /** Product browser by VDI 3805 part: manufacturer and range, variant, picture, then placing. */
 export function InsertDialog({ part, setPart, onClose }: { part: number; setPart: (p: number) => void; onClose: () => void }) {
-  const { products: db, lang, t, place, change, project, select } = useApp();
+  const { products: db, choice, lang, t, place, change, project, select } = useApp();
   const k = lang === 'de' ? 0 : 1;
-  const [maker, setMaker] = useState('');
+  const [maker, setMaker] = useState(choice.maker);
+  const [file, setFile] = useState(choice.file);
   const [series, setSeries] = useState('');
   const [text, setText] = useState('');
   const [picked, setPicked] = useState<DbProduct | null>(null);
@@ -36,10 +38,12 @@ export function InsertDialog({ part, setPart, onClose }: { part: number; setPart
   const all = useMemo(() => db!.products.filter((p) => p.part === part), [db, part]);
   const makers = useMemo(() => [...new Set(all.map((p) => p.manufacturer))].sort((a, b) => a.localeCompare(b)), [all]);
   const now = makers.includes(maker) ? maker : makers[0] ?? '';
+  const files = useMemo(() => optionsFor(all, { maker: now, file: '', part }).files, [all, now, part]);
+  const from = files.some(([f]) => f === file) ? file : '';
   const found = useMemo(() => {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-    return all.filter((p) => p.manufacturer === now && words.every((w) => p.haystack.includes(w)));
-  }, [all, now, q]);
+    return all.filter((p) => p.manufacturer === now && (!from || p.source.file === from) && words.every((w) => p.haystack.includes(w)));
+  }, [all, now, from, q]);
   const ranges = useMemo(() => { const m = new Map<string, number>(); for (const p of found) m.set(p.series, (m.get(p.series) ?? 0) + 1); return [...m]; }, [found]);
   const list = series && ranges.some(([s]) => s === series) ? found.filter((p) => p.series === series) : found;
   const variant = picked && list.includes(picked) ? picked : list[0] ?? null;
@@ -74,6 +78,7 @@ export function InsertDialog({ part, setPart, onClose }: { part: number; setPart
         <header><h2>{t('Produkt einfügen', 'Insert product')}</h2>
           <select aria-label={t('Blatt', 'Part')} value={part} onChange={(e) => { setPart(Number(e.target.value)); setSeries(''); }}>{parts.map((p) => <option key={p} value={p}>{t('Blatt', 'Part')} {p}: {partName(p, lang)}</option>)}</select>
           <select aria-label={t('Hersteller', 'Manufacturer')} value={now} onChange={(e) => { setMaker(e.target.value); setSeries(''); }}>{makers.map((m) => <option key={m}>{m}</option>)}</select>
+          {files.length > 1 && <select aria-label={t('Katalog', 'Catalogue')} value={from} onChange={(e) => { setFile(e.target.value); setSeries(''); }}><option value="">{t('Alle Kataloge', 'All catalogues')}</option>{files.map(([f]) => <option key={f}>{f}</option>)}</select>}
           <input className="search" type="search" autoFocus value={text} onChange={(e) => setText(e.target.value)} placeholder={t('Produkt, Artikelnummer, EAN', 'Product, article number, EAN')} aria-label={t('Suche', 'Search')} />
           <button onClick={onClose}>{t('Schließen', 'Close')}</button></header>
         <div className="ibody">
