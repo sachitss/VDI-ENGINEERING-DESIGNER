@@ -4,6 +4,10 @@ import { emptyHouse } from '../src/core/building';
 import { floorIn, adjust, clearOf, fitted, gridOf, guessUnit, houseFrom, levelled, matrixOf, measured, moved, nearEdge, nearPoint, outline, placeAll, roomsFrom, sizeFrom, storeyFor, toDrawing, toPlan, turned, underlayFor, useFrom, withoutUnused, type P2 } from '../src/core/drawing';
 import type { Design, Drawing, Project, Underlay } from '../src/core/model';
 import { readCad } from '../src/io/import/cad';
+import { toDwg } from '../src/io/import/toDwg';
+import { planDxf } from '../src/io/dxf';
+import { solve } from '../src/core/engine';
+import { sampleHouse } from './house';
 import { readIfc } from '../src/io/import/ifc';
 import { isRevit, revitVersion } from '../src/io/import/rvt';
 import { chain, slantOf } from '../src/io/import/tidy';
@@ -27,6 +31,17 @@ describe('DWG and DXF', () => {
     expect(layer('A-TEXT').texts!.map((t) => t.text)).toEqual(expect.arrayContaining(['Wohnen', 'Bad 12,5 m²']));
     // A line inside a block without own layer takes the layer of the block.
     expect(layer('A-TUER').lines).toHaveLength(4);
+  });
+  it('writes the floor plans as DWG with the same lines, layers and letters as the DXF', () => {
+    const dxf = planDxf(solve(sampleHouse()), 'de', [0, 1]);
+    const [a] = readCad(new TextEncoder().encode(dxf).buffer as ArrayBuffer, 'a.dxf');
+    const dwg = toDwg(dxf);
+    expect(new TextDecoder().decode(dwg.slice(0, 6))).toBe('AC1015');
+    const [b] = readCad(dwg.buffer, 'a.dwg');
+    const sum = (d: Drawing) => Object.fromEntries(d.layers.map((l) => [l.name, [l.colour, l.lines.length, (l.texts ?? []).map((t) => t.text).sort()]]));
+    expect(sum(b!)).toEqual(sum(a!));
+    expect(a!.layers.length).toBeGreaterThan(5);
+    near([b!.unit, ...b!.origin], [a!.unit, ...a!.origin], 3);
   });
   it('refuses what is no drawing', () => { expect(() => { const r = readCad(new TextEncoder().encode('hello').buffer as ArrayBuffer, 'x.dxf'); if (!r.length) throw new Error('empty'); }).toThrow(); });
 });

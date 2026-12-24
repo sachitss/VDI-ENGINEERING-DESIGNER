@@ -7,7 +7,7 @@ import type { Look } from '../io/pdf';
 import { planOf, type P2, type Plan } from '../io/plan';
 import { AXES, cutRange, flatOf, SIDES, type Flat, type Side } from '../io/flat';
 import { tables } from '../io/report';
-import { BRANDING, flatScale, flatSheet, modelSheet, pictureSize, places, planSheet, scaleFor, SCALES, SHEET, sheetSvg, SIZES, TITLE, tableSheets, type About, type Backdrop, type Branding, type CutLine, type Sheet, type SheetSet, type SheetSize } from '../io/sheet';
+import { BRANDING, flatScale, flatSheet, modelSheet, pictureSize, places, planFits, planSheet, SCALES, SHEET, sheetSvg, sizeFor, SIZES, TITLE, tableSheets, type About, type Backdrop, type Branding, type CutLine, type Sheet, type SheetSet, type SheetSize } from '../io/sheet';
 import { u3d } from '../io/u3d';
 import { Dialog } from './Dialog';
 import { Check, Num, Pick, Text } from './fields';
@@ -78,7 +78,7 @@ export function SheetsDialog({ onClose, onPrint, save }: { onClose: () => void; 
     const m = matrixOf(u);
     return shownLayers(d, u).map((l): Backdrop => ({ colour: u.colours ? l.colour : '#78909c', alpha: u.opacity, lines: l.lines.map((p) => { const out: P2[] = []; for (let k = 0; k < p.length; k += 2) out.push(toPlan(m, p[k]!, p[k + 1]!)); return out; }) }));
   }));
-  const scale = (p: Plan) => (plans.scale === 'auto' ? null : Math.max(Number(plans.scale), 0) || scaleFor(p, setOf('plan')));
+  const scale = () => (plans.scale === 'auto' ? null : Number(plans.scale) || null);
 
   // ---- Elevations, sections and the bill of materials ----
   const bodies = useMemo(() => (plans.elevations || plans.sections ? partsOf(sol, lang, { ...CONTENT, clear: false, loops: content.loops, insulation: content.insulation }) : []), [sol, lang, plans.elevations, plans.sections, content.loops, content.insulation]);
@@ -93,14 +93,15 @@ export function SheetsDialog({ onClose, onPrint, save }: { onClose: () => void; 
   const flatImage = (x: Flat, px: number) => flatPicture(bodies, { ...AXES[x.side], min: x.min, max: x.max, at: x.at, look: plans.flatLook }, px);
   const flatScaleOf = (k: 'elevation' | 'section') => { const v = k === 'elevation' ? plans.elevationScale : plans.sectionScale; return v === 'auto' ? null : Number(v) || null; };
   /** Section lines in the plans. The front view looks to the back wall, the left view to the right. */
-  const lines: CutLine[] = plans.sections && plans.marks && house ? [{ name: 'A', dir: 0, at: cutA, from: -house.outerWall - 1.2, to: house.length + house.outerWall + 1.2, see: -1 }, { name: 'B', dir: 1, at: cutB, from: -house.outerWall - 1.2, to: house.width + house.outerWall + 1.2, see: 1 }] : [];
+const marks = (p: Plan): CutLine[] => (plans.sections && plans.marks && house ? [{ name: 'A', dir: 0, at: cutA, from: p.min[0] - 0.2, to: p.max[0] + 0.2, see: -1 }, { name: 'B', dir: 1, at: cutB, from: p.min[1] - 0.2, to: p.max[1] + 0.2, see: 1 }] : []);
+  const drawn = storeys.map((x) => ({ plan: x.plan, lines: x.i < (house?.storeys.length ?? 0) ? marks(x.plan) : [] }));
   const bom = useMemo(() => (plans.bom ? tables(sol, lang).bom : null), [sol, lang, plans.bom]);
   const before = (plans.model ? 1 : 0) + storeys.length + flats.length;
   const lists = useMemo(() => (bom?.rows.length ? tableSheets(of('bom'), bom, before + 1, (n) => before + n) : []), [bom, before, brand, project, set, plans.sizes, lang]); // eslint-disable-line react-hooks/exhaustive-deps
   const total = before + lists.length;
   const build: ((picture: string | null, px: number) => Sheet)[] = [
     ...(plans.model ? [(picture: string | null) => modelSheet(of('model'), t('3D-Modell', '3D model'), picture, 1, total)] : []),
-    ...storeys.map((x, i) => () => planSheet(of('plan'), x.plan, x.name, scale(x.plan), i + 1 + (plans.model ? 1 : 0), total, backdrop(x.i), x.i < (house?.storeys.length ?? 0) ? lines : [])),
+    ...storeys.map((x, i) => () => planSheet(of('plan'), x.plan, x.name, scale(), i + 1 + (plans.model ? 1 : 0), total, backdrop(x.i), drawn[i]!.lines)),
     ...flats.map((x, i) => (_: string | null, px: number) => flatSheet(of(x.kind), x.flat, x.name, flatImage(x.flat, px), flatScaleOf(x.kind), i + 1 + (plans.model ? 1 : 0) + storeys.length, total)),
     ...lists.map((x) => () => x),
   ];
@@ -108,7 +109,9 @@ export function SheetsDialog({ onClose, onPrint, save }: { onClose: () => void; 
   const now = Math.min(no, Math.max(total - 1, 0));
   const shown = useMemo(() => build[now]?.(small, 1300), [small, now, brand, project, set, plans, lang, storeys, flats, lists]); // eslint-disable-line react-hooks/exhaustive-deps
   const svg = useMemo(() => shown && sheetSvg(shown), [shown]);
-  const large = plans.scale !== 'auto' && storeys.some((x) => scaleFor(x.plan, setOf('plan')) > Number(plans.scale));
+  const large = plans.scale !== 'auto' && drawn.some((x) => !planFits(x.plan, setOf('plan'), Number(plans.scale), x.lines));
+  /** Paper on which the plans have room at the chosen scale. */
+  const roomy = large ? sizeFor(drawn, setOf('plan'), Number(plans.scale)) : null;
   const flatLarge = (k: 'elevation' | 'section') => { const v = flatScaleOf(k); return !!v && flats.some((x) => x.kind === k && flatScale(x.flat, setOf(k)) > v); };
 
   /** 300 dots per inch up to A3, less on larger sheets, which are looked at from further away. */
@@ -192,6 +195,7 @@ export function SheetsDialog({ onClose, onPrint, save }: { onClose: () => void; 
               {house.roof && <Check label={t('Dachaufsicht', 'Roof plan')} checked={plans.roofPlan} onChange={(roofPlan) => setPlans({ roofPlan })} />}
               {storeys.length > 0 && <Pick label={t('Maßstab', 'Scale')} value={plans.scale} options={scales} onChange={(x) => setPlans({ scale: x })} />}
               {large && tooLarge}
+              {roomy && <button onClick={() => setPlans({ sizes: { ...plans.sizes, plan: roomy === set.size ? '' : roomy } })}>{t(`Format ${roomy} für die Grundrisse nehmen`, `Use size ${roomy} for the floor plans`)}</button>}
               {!!project.design.underlays?.length && <Check label={t('Importierte Zeichnungen darunter', 'Imported drawings below')} checked={plans.below} onChange={(below) => setPlans({ below })} />}
             </>}
             <h3>{t('Ansichten', 'Elevations')}{sizer('elevation')}</h3>

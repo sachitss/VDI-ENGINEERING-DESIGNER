@@ -695,18 +695,20 @@ Register: **Import / Export**. Die Dateien landen im Download-Ordner. Ihre Sprac
 ![Das Register Import / Export](rib-io)
 
 | Ausgabe | Datei | Zweck |
-| Grundrisse DXF | .dxf | Alle Geschosse in einer Zeichnung in wahrer Größe, mit Ebenen für Wände, Rohre, Geräte und Text |
+| Grundrisse DXF, DWG | .dxf, .dwg | Alle Geschosse in einer Zeichnung in wahrer Größe, mit Ebenen für Wände, Rohre, Geräte und Text |
 | Grundriss SVG | .svg | Das Geschoss auf dem Bildschirm, für Dokumente |
-| 3D DXF | .dxf | Das ganze Modell als 3D-Zeichnung |
+| 3D DXF, DWG | .dxf, .dwg | Das ganze Modell als 3D-Zeichnung |
 | STL, OBJ | .stl, .obj | Oberflächenmodelle für Betrachter, Visualisierung und 3D-Drucker |
 | IFC4 | .ifc | BIM-Modell mit Geschossen, Räumen, Wänden, Rohren, Geräten und ihren Daten |
-| Schema DXF, SVG | .dxf, .svg | Das Schema, ohne Maßstab |
+| Schema DXF, DWG, SVG | .dxf, .dwg, .svg | Das Schema, ohne Maßstab |
 | Bericht | .html | Daten, Schema, Ergebnisse, Funde und Listen. Aus dem Browser gedruckt wird daraus ein PDF. |
 | Listen | .csv | Stückliste, Teilstrecken, Regelung, Türen und Fenster, für Excel |
 | Projektdatei | .ved.json | Das ganze Projekt mit Produkten und Revisionen |
 
 ## DWG
-DWG-Dateien lassen sich als Layout öffnen, werden aber nicht geschrieben. Öffnen Sie die DXF-Datei in AutoCAD und speichern Sie sie dort als DWG.
+Grundrisse, Schema und 3D-Modell lassen sich als DWG speichern, im Format AutoCAD 2000. Linien, Ebenen und Texte sind dieselben wie in der DXF-Datei. Ein ganzes Haus als 3D-Modell braucht einige Sekunden. Eine Meldung zeigt, wann die Datei fertig ist.
+
+Prüfen Sie nach dem ersten Öffnen Maßstab und Ebenen. Die Einheit ist Millimeter. DWG-Dateien anderer Programme öffnen Sie als Layout, siehe nächstes Kapitel.
 
 ## Was sich importieren lässt
 Der Designer öffnet Zeichnungen in den Formaten DWG, DXF und IFC, die Datenbanken des VDI DMS Kit, Hauptdatenbanken und Projektdateien. Neue Kataloge nach VDI 3805 importieren Sie im Kit. Die nächsten beiden Kapitel beschreiben Zeichnungen, Blätter und Drucken.
@@ -763,7 +765,7 @@ Register **Import / Export**, Gruppe **PDF und Druck**.
 
 Jede Art darf ihre eigene Papiergröße haben: Wählen Sie sie in der kleinen Liste neben der Überschrift. Das Modell kann auf A3 stehen und die Stückliste auf A4. Alle Blätter kommen trotzdem in eine PDF-Datei.
 
-Der Maßstab **passend zum Blatt** ist der größte übliche Maßstab für das Blatt. Wählen Sie selbst einen und ist die Zeichnung größer als ihr Platz, warnt das Fenster. Nehmen Sie dann ein größeres Blatt oder einen kleineren Maßstab.
+Der Maßstab **passend zum Blatt** ist der größte übliche Maßstab für das Blatt. Wählen Sie selbst einen und ist die Zeichnung größer als ihr Platz, warnt das Fenster. Bei den Grundrissen wählt der Knopf **Format … für die Grundrisse nehmen** das kleinste Blatt, auf das alle Grundrisse mit Maßen und Schnittlinien passen. Sonst nehmen Sie ein größeres Blatt oder einen kleineren Maßstab.
 
 Das Modell in der PDF-Datei drehen Sie am Computer in Adobe Acrobat oder Acrobat Reader. Klicken Sie auf das Bild, um es zu starten. Acrobat fragt vielleicht zuerst nach der Erlaubnis. Die Liste der Ansichten bietet das Modell ohne Dach, nur die Technik, und alle Seiten. Andere PDF-Programme, Telefone und Papier zeigen stattdessen das Bild.
 
@@ -913,7 +915,7 @@ Suchen Sie gemeinsame Ursachen. Im Beispiel öffnet sich die Tür des Wohnzimmer
 Öffnen Sie die Liste unten, klären Sie die Platzhalter und speichern Sie sie als CSV für Excel.
 
 ## Schritt 9: CAD-Formate und Blätter ausgeben
-Geben Sie Grundrisse, Schema, 3D DXF, STL, OBJ und IFC4 aus. AutoCAD speichert die DXF-Dateien als DWG. **3D-PDF, Blätter** erstellt den Satz mit Grundrissen, vier Ansichten, den Schnitten A-A und B-B und der Stückliste. Drucken Sie ein Blatt zur Probe und messen Sie nach: Im Maßstab 1:50 ist 1 m auf dem Papier 20 mm lang.
+Geben Sie Grundrisse, Schema, 3D DXF, STL, OBJ und IFC4 aus. Grundrisse, Schema und 3D-Modell gibt es auch als DWG. **3D-PDF, Blätter** erstellt den Satz mit Grundrissen, vier Ansichten, den Schnitten A-A und B-B und der Stückliste. Drucken Sie ein Blatt zur Probe und messen Sie nach: Im Maßstab 1:50 ist 1 m auf dem Papier 20 mm lang.
 
 ## Schritt 10: Zusammenfassen
 Lesen Sie Eckdaten, wichtige Punkte und mögliche Fehlerquellen, und sichern Sie den Stand als Revision. Für den Bauherrn ergänzen Sie Rendering, Film und PowerPoint.

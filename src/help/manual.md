@@ -695,18 +695,20 @@ Tab: **Import / Export**. Files go to the download folder. Their language follow
 ![The tab Import / Export](rib-io)
 
 | Export | File | Use |
-| Floor plans DXF | .dxf | All storeys in one drawing at true size, with layers for walls, pipes, devices and text |
+| Floor plans DXF, DWG | .dxf, .dwg | All storeys in one drawing at true size, with layers for walls, pipes, devices and text |
 | Floor plan SVG | .svg | The storey on the screen, for documents |
-| 3D DXF | .dxf | The whole model as 3D drawing |
+| 3D DXF, DWG | .dxf, .dwg | The whole model as 3D drawing |
 | STL, OBJ | .stl, .obj | Surface models for viewers, rendering and 3D printers |
 | IFC4 | .ifc | BIM model with storeys, rooms, walls, pipes, devices and their data |
-| Schematic DXF, SVG | .dxf, .svg | The schematic, without scale |
+| Schematic DXF, DWG, SVG | .dxf, .dwg, .svg | The schematic, without scale |
 | Report | .html | Data, schematic, results, findings and lists. Print it from the browser to get a PDF. |
 | Lists | .csv | Bill of materials, sections, controls, doors and windows, for Excel |
 | Project file | .ved.json | The whole project, with its products and revisions |
 
 ## DWG
-DWG files can be opened as a layout, but they are not written. Open the exported DXF file in AutoCAD and save it as DWG.
+Floor plans, schematic and 3D model can be saved as DWG, in the AutoCAD 2000 format. Lines, layers and texts are the same as in the DXF file. A whole house as a 3D model takes some seconds. A message shows when the file is ready.
+
+Check scale and layers after opening a file for the first time. The unit is millimetres. DWG files from other programs can be opened as a layout, see the next chapter.
 
 ## Import
 The designer opens drawings in the formats DWG, DXF and IFC, the databases of the VDI DMS Kit, main database files and project files. New VDI 3805 catalogues are imported in the kit. The next two chapters describe drawings, sheets and printing.
@@ -763,7 +765,7 @@ Tab **Import / Export**, group **PDF and print**.
 
 Every kind can have its own paper size: choose it in the small list beside its heading. The model may be on A3 and the bill of materials on A4. All sheets still go into one PDF.
 
-The scale **as large as fits** is the largest usual scale for the sheet. If you choose a scale yourself and the drawing is larger than its place, the window warns you. Take a larger size or a smaller scale then.
+The scale **as large as fits** is the largest usual scale for the sheet. If you choose a scale yourself and the drawing is larger than its place, the window warns you. For the floor plans, the button **Use size … for the floor plans** picks the smallest sheet on which all plans have room with their dimensions and section lines. Otherwise take a larger size or a smaller scale.
 
 The model in the PDF can be turned in Adobe Acrobat or Acrobat Reader on a computer. Click the picture to start it; Acrobat may ask for permission first. The list of views offers the model without roof, services only, and all sides. Other PDF programs, phones and paper show the picture instead.
 
@@ -911,7 +913,7 @@ Look for common causes. In the example, the door of the living room opens into t
 Open the list at the bottom, check the placeholders, and save it as CSV for Excel.
 
 ## Step 9: CAD formats
-Export floor plans, schematic, 3D DXF, STL, OBJ and IFC4. AutoCAD saves the DXF files as DWG.
+Export floor plans, schematic, 3D DXF, STL, OBJ and IFC4. Floor plans, schematic and 3D model are also available as DWG.
 
 ## Step 10: 3D PDF and print layouts
 Open **3D PDF, sheets**. Fill in the title block, load your logo, and choose floor plans, four elevations, the sections A-A and B-B and the bill of materials.

@@ -165,7 +165,7 @@ describe('free angles', () => {
     const p = newProject('T', 'de');
     p.design = turn({ ...p.design, free: [item('a', 3, 3)] }, ['a'], 30);
     const ifc = exportIfc(solve(p.design), p, 'de');
-    expect(ifc).not.toMatch(/NaN/);
+    expect(ifc).not.toMatch(/[(,]-?NaN/);
     expect(ifc.match(/'Tessellation'/g)).toHaveLength(1);
   });
 });

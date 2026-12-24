@@ -5,7 +5,7 @@ import type { Vec3 } from '../src/core/geometry';
 import { boxOf, CONTENT, partsOf, viewsOf } from '../src/io/model3';
 import { matrixOf, sheetsPdf, viewOf } from '../src/io/pdf';
 import { planOf, type P2 } from '../src/io/plan';
-import { BLOCK, BRANDING, inside, modelSheet, paper, pictureSize, places, plain, planSheet, scaleFor, SHEET, sheetsHtml, sheetSvg, SIZES, TITLE, widthOf, type About, type SheetSize } from '../src/io/sheet';
+import { BLOCK, BRANDING, inside, modelSheet, paper, pictureSize, places, plain, planSheet, planFits, scaleFor, SHEET, sheetsHtml, sheetSvg, sizeFor, SIZES, TITLE, widthOf, type About, type SheetSize } from '../src/io/sheet';
 import { Bits, meshBlocks, netOf, u3d, type Solid } from '../src/io/u3d';
 import { sampleHouse } from './house';
 
@@ -153,6 +153,18 @@ describe('drawing sheets', () => {
       expect(sheet.items.some((i) => i.t === 'text' && i.text === `1:${k}`)).toBe(true);
     }
     expect(scaleFor(p, { ...SHEET, size: 'A0' })).toBeLessThan(scaleFor(p, { ...SHEET, size: 'A4' }));
+  });
+  it('keeps dimensions and section marks inside the place of the drawing', () => {
+    const p = planOf(s, 1, 'de');
+    const lines = ([0, 1] as const).map((dir) => ({ name: dir ? 'B' : 'A', dir, at: 4, from: p.min[dir] - 0.2, to: p.max[dir] + 0.2, see: 1 as const }));
+    const size = sizeFor([{ plan: p, lines }], SHEET, 50)!;
+    expect(planFits(p, { ...SHEET, size }, 50, lines)).toBe(true);
+    const set = { ...SHEET, size };
+    const d = places(set).drawing;
+    const bare = planSheet(about({ set }), p, 'EG', 50, 1, 1, [], lines);
+    const own = bare.items.slice(0, bare.items.length - modelSheet(about({ set }), 'EG', null, 1, 1).items.length);
+    for (const i of own) for (const q of i.t === 'path' ? i.pts : i.t === 'text' ? [i.at] : i.t === 'circle' ? [i.c] : []) { expect(q[0]).toBeGreaterThanOrEqual(d.x); expect(q[0]).toBeLessThanOrEqual(d.x + d.w); expect(q[1]).toBeGreaterThanOrEqual(d.y); expect(q[1]).toBeLessThanOrEqual(d.y + d.h); }
+    expect(sizeFor([{ plan: p, lines }], SHEET, 10)).toBeNull();
   });
   it('shows the entries of the title block and shortens what is too long', () => {
     const texts = (o: Partial<About>) => modelSheet(about(o), 'Blatt', null, 2, 7).items.flatMap((i) => (i.t === 'text' ? [i] : []));

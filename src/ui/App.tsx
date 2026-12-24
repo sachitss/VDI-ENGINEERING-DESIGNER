@@ -27,6 +27,7 @@ import { SolarFields } from './RoofPanel';
 import { completeDesign } from '../core/controls';
 import { KIND, nameOf, type Lang } from '../i18n';
 import { planDxf, schematicDxf } from '../io/dxf';
+import { dwgOf } from '../io/import/open';
 import { dxf3d, meshes, obj, stl } from '../io/mesh';
 import { planSvg } from '../io/plan';
 import { exportIfc } from '../io/ifc';
@@ -106,6 +107,7 @@ export function App() {
   const inUse = [...new Set([...Object.values(project.design.overrides).map((o) => o.product?.part), ...(project.design.free ?? []).map((x) => x.product.part), ...(project.design.building?.roof?.solar ?? []).map((x) => x.product?.part)])].filter((x) => x !== undefined).sort((a, b) => a - b).join();
   const { dbs, setDbs: setDbsState, held, active, main, unpacking } = useCatalogue(project.groups, inUse, lang === 'de' ? 'Hauptdatenbank' : 'Main database', (e) => { wanted.current = null; setToast({ text: t(...why[e instanceof KitError ? e.code : 'failed']), bad: true }); });
   const dbsNow = useRef(dbs);
+  const writing = useRef(false);
   const [single, setSingle] = useState<ProductDb | null>(null);
   const products = single ?? main;
   const [catalogue, setCatalogue] = useState(false);
@@ -379,10 +381,22 @@ export function App() {
     { id: 'report', name: t('Bericht', 'Report'), html: report, size: [297, 210], text: true },
     { id: 'schematic', name: t('Anlagenschema', 'System schematic'), size: [420, 297], html: () => `<!doctype html><html lang="${lang}"><meta charset="utf-8"><title>${t('Anlagenschema', 'System schematic')}</title><style>@page{size:420mm 297mm;margin:0}html,body{margin:0}body>div{width:420mm;height:296.9mm;box-sizing:border-box;padding:10mm;overflow:hidden}svg{display:block;width:100%;height:100%}</style><div>${schematicSvg(sol, layoutSchematic(sol), lang)}</div></html>` },
   ];
+  const plansOf = () => planDxf(sol, lang, [...house!.storeys.map((_, i) => i).filter((i) => house!.storeys[i]!.rooms.length), ...(house!.roof ? [house!.storeys.length] : [])]);
+  const solidDxf = () => dxf3d(sol, meshes(sol, (id) => nameOf(sol, id, lang)));
+  /** The writer runs beside the page and needs some seconds for a whole house. */
+  const dwg = async (name: string, dxf: () => string) => {
+    if (writing.current) return;
+    writing.current = true;
+    setToast({ text: t('DWG wird geschrieben …', 'Writing DWG …'), bad: false });
+    try { const data = await dwgOf(dxf()); download(name, data, 'image/vnd.dwg'); setToast({ text: t('DWG gespeichert, Format AutoCAD 2000.', 'DWG saved in the AutoCAD 2000 format.'), bad: false }); }
+    catch (e) { setToast({ text: `${t('Die DWG-Datei konnte nicht geschrieben werden', 'The DWG file could not be written')}: ${e instanceof Error ? e.message : String(e)}`, bad: true }); }
+    writing.current = false;
+  };
   const exporters: [string, string, () => void][] = [
     [t('Bericht (HTML, druckbar als PDF)', 'Report (HTML, printable as PDF)'), 'report', () => download('_report.html', report(), 'text/html')],
     ['IFC4', 'ifc', () => download('.ifc', exportIfc(sol, project, lang), 'application/x-step')],
     [t('Schema DXF', 'Schematic DXF'), 'dxf', () => download('.dxf', schematicDxf(sol, layoutSchematic(sol), lang), 'image/vnd.dxf')],
+    [t('Schema DWG', 'Schematic DWG'), 'dwg', () => void dwg('.dwg', () => schematicDxf(sol, layoutSchematic(sol), lang))],
     [t('Schema SVG', 'Schematic SVG'), 'svg', () => download('.svg', schematicSvg(sol, layoutSchematic(sol), lang), 'image/svg+xml')],
     [t('Stückliste CSV', 'Bill of materials CSV'), 'bom', () => download('_bom.csv', csv(tables(sol, lang).bom, lang), 'text/csv')],
     [t('Teilstrecken CSV', 'Sections CSV'), 'sections', () => download('_sections.csv', csv(tables(sol, lang).sections, lang), 'text/csv')],
@@ -390,9 +404,11 @@ export function App() {
     [t('Stromkreise CSV', 'Circuits CSV'), 'circuits', () => download('_circuits.csv', csv(tables(sol, lang).circuits, lang), 'text/csv')],
     [t('Datenpunkte CSV', 'Data points CSV'), 'points', () => download('_points.csv', csv(tables(sol, lang).points, lang), 'text/csv')],
     [t('Regelung CSV', 'Controls CSV'), 'controls', () => download('_controls.csv', csv(tables(sol, lang).controls, lang), 'text/csv')],
-    [t('Grundrisse DXF', 'Floor plans DXF'), 'plans', () => download('_plans.dxf', planDxf(sol, lang, [...house!.storeys.map((_, i) => i).filter((i) => house!.storeys[i]!.rooms.length), ...(house!.roof ? [house!.storeys.length] : [])]), 'image/vnd.dxf')],
+    [t('Grundrisse DXF', 'Floor plans DXF'), 'plans', () => download('_plans.dxf', plansOf(), 'image/vnd.dxf')],
+    [t('Grundrisse DWG', 'Floor plans DWG'), 'plansdwg', () => void dwg('_plans.dwg', plansOf)],
     [t('Grundriss SVG', 'Floor plan SVG'), 'plansvg', () => { const s = house!.storeys[storey] ?? { name: t('Dach', 'Roof') }; download(`_${s.name.replace(/[^\p{L}\p{N}]+/gu, '_')}.svg`, planSvg(sol, storey, lang, `${project.name}, ${s.name}`), 'image/svg+xml'); }],
-    [t('3D DXF', '3D DXF'), 'dxf3d', () => download('_3d.dxf', dxf3d(sol, meshes(sol, (id) => nameOf(sol, id, lang))), 'image/vnd.dxf')],
+    [t('3D DXF', '3D DXF'), 'dxf3d', () => download('_3d.dxf', solidDxf(), 'image/vnd.dxf')],
+    [t('3D DWG', '3D DWG'), 'dwg3d', () => void dwg('_3d.dwg', solidDxf)],
     ['STL', 'stl', () => download('.stl', stl(meshes(sol, (id) => nameOf(sol, id, lang))), 'model/stl')],
     ['OBJ', 'obj', () => download('.obj', obj(meshes(sol, (id) => nameOf(sol, id, lang))), 'model/obj')],
     [t('Projektdatei', 'Project file'), 'project', () => download('.ved.json', project.drawings ? JSON.stringify(withoutUnused(project)) : JSON.stringify(project, null, 1), 'application/json')],
@@ -711,11 +727,11 @@ export function App() {
     { id: 'io', label: t('Import / Export', 'Import / Export'), groups: [
       { label: t('Öffnen', 'Open'), items: [c.data, { ...c.open, label: t('Projekt öffnen', 'Open project') }] },
       { label: t('Zeichnung als Layout', 'Drawing as layout'), items: [importDrawing, manageDrawings, { ...importDrawing, icon: 'revit', big: false, label: t('Aus Revit', 'From Revit'), hint: t('RVT-Datei wählen: zeigt ihre Version und den Weg über IFC oder DWG', 'Choose an RVT file: shows its version and the way through IFC or DWG') }] },
-      { label: t('Austausch', 'Exchange'), items: [{ ...cleaner, big: true }, exporter('ifc', true), exporter('dxf'), exporter('svg'), exporter('project')] },
+      { label: t('Austausch', 'Exchange'), items: [{ ...cleaner, big: true }, exporter('ifc', true), exporter('dxf'), exporter('dwg'), exporter('svg'), exporter('project')] },
       { label: t('PDF und Druck', 'PDF and print'), items: [makeSheets, printer] },
       { label: t('Präsentation', 'Presentation'), items: [render, walker, slides] },
-      { label: t('CAD, 3D-Modell', 'CAD, 3D model'), items: [exporter('dxf3d', true), exporter('stl'), exporter('obj')] },
-      ...(house ? [{ label: t('CAD, Grundrisse', 'CAD, floor plans'), items: [exporter('plans', true), exporter('plansvg', true)] }] : []),
+      { label: t('CAD, 3D-Modell', 'CAD, 3D model'), items: [exporter('dxf3d', true), exporter('dwg3d'), exporter('stl'), exporter('obj')] },
+      ...(house ? [{ label: t('CAD, Grundrisse', 'CAD, floor plans'), items: [exporter('plansdwg', true), exporter('plans'), exporter('plansvg')] }] : []),
       { label: t('Auswertung', 'Reports'), items: [{ ...exporter('report', true), label: t('Bericht', 'Report') }, exporter('bom'), exporter('sections'), ...(sol.devices.length ? [exporter('controls')] : []), ...(house?.storeys.some((s) => s.openings.length) ? [exporter('openings')] : []), ...(house?.fixtures?.length ? [exporter('circuits'), exporter('points')] : []),
         { icon: 'info', label: t('Zusammenfassung', 'Summary'), big: true, run: () => { setBottomTab('summary'); setPanels((p) => ({ ...p, bottom: true })); } }] },
     ] },

@@ -247,10 +247,25 @@ const margin = (a: About): Item[] => {
 
 /** Scales for buildings, most detailed first. */
 export const SCALES = [10, 20, 25, 50, 100, 200, 250, 500] as const;
-export function scaleFor(p: Plan, set: SheetSet): number {
+export function scaleFor(p: Plan, set: SheetSet, lines: CutLine[] = []): number {
+  return SCALES.find((s) => planFits(p, set, s, lines)) ?? SCALES.at(-1)!;
+}
+/** Does the plan with its dimensions and section marks stay inside its place at this scale? */
+export function planFits(p: Plan, set: SheetSet, scale: number, lines: CutLine[] = []): boolean {
   const { w, h } = places(set).drawing;
-  const [a, b] = [p.max[0] - p.min[0], p.max[1] - p.min[1]];
-  return SCALES.find((s) => (a * 1000) / s <= w - 8 && (b * 1000) / s <= h - 8) ?? SCALES.at(-1)!;
+  const { min, max } = extent(p, lines);
+  // The arrows and letters of the marks reach a little past the ends of the line, whatever the scale.
+  const more = lines.length ? 10 : 8;
+  return ((max[0] - min[0]) * 1000) / scale <= w - more && ((max[1] - min[1]) * 1000) / scale <= h - more;
+}
+/** Smallest paper on which the plans fit at this scale. */
+export const sizeFor = (plans: { plan: Plan; lines: CutLine[] }[], set: SheetSet, scale: number): SheetSize | null =>
+  (Object.keys(SIZES) as SheetSize[]).find((size) => plans.every((x) => planFits(x.plan, { ...set, size }, scale, x.lines))) ?? null;
+/** Plan and section lines together, m. */
+function extent(p: Plan, lines: CutLine[]): { min: P2; max: P2 } {
+  const [min, max]: [P2, P2] = [[p.min[0], p.min[1]], [p.max[0], p.max[1]]];
+  for (const c of lines) { min[c.dir] = Math.min(min[c.dir], c.from); max[c.dir] = Math.max(max[c.dir], c.to); }
+  return { min, max };
 }
 
 export interface Backdrop { colour: string; alpha: number; lines: P2[][] }
@@ -259,18 +274,21 @@ export interface CutLine { name: string; dir: 0 | 1; at: number; from: number; t
 /** Floor plan in true scale, in the middle of its place. Lines keep a width that still prints. */
 export function planSheet(a: About, p: Plan, name: string, scale: number | null, no: number, of: number, below: Backdrop[] = [], lines: CutLine[] = []): Sheet {
   const [w, h] = paper(a.set);
-  const s = scale ?? scaleFor(p, a.set);
+  const s = scale ?? scaleFor(p, a.set, lines);
+  const box = extent(p, lines);
   const k = 1000 / s;
   const d = places(a.set).drawing;
-  const [ox, oy] = [d.x + d.w / 2 - ((p.min[0] + p.max[0]) / 2) * k, d.y + d.h / 2 - ((p.min[1] + p.max[1]) / 2) * k];
+  const [ox, oy] = [d.x + d.w / 2 - ((box.min[0] + box.max[0]) / 2) * k, d.y + d.h / 2 - ((box.min[1] + box.max[1]) / 2) * k];
   const at = (q: P2): P2 => [ox + q[0] * k, oy + q[1] * k];
   const items: Item[] = [];
+  // Letters lie above everything else, so that a section line through a dimension leaves it readable.
+  const words: Item[] = [];
   // Drawings from other sources may reach far beyond the house.
   for (const b of below) for (const l of b.lines) for (const pts of inside(l.map(at), d.x, d.y, d.x + d.w, d.y + d.h)) items.push({ t: 'path', pts, stroke: b.colour, w: 0.13, alpha: b.alpha });
   for (const x of p.shapes) {
     const ink = inkOf(x);
     const lw = Math.max(ink.width * k, 0.13);
-    if (x.t === 'text') { items.push({ t: 'text', at: [at(x.at)[0], at(x.at)[1] + x.size * k * 0.36], text: plain(x.text), size: Math.max(x.size * k * 0.718, 0.9), bold: x.bold, align: 'c', colour: ink.text, halo: ink.halo }); continue; }
+    if (x.t === 'text') { words.push({ t: 'text', at: [at(x.at)[0], at(x.at)[1] + x.size * k * 0.36], text: plain(x.text), size: Math.max(x.size * k * 0.718, 0.9), bold: x.bold, align: 'c', colour: ink.text, halo: ink.halo }); continue; }
     if (x.t === 'circle') { items.push({ t: 'circle', c: at(x.c), r: x.r * k, ...(ink.width && { stroke: ink.stroke, w: lw }), ...(x.fill && ink.fill !== 'none' && { fill: ink.fill }) }); continue; }
     if (x.t === 'arc') {
       const from = Math.atan2(x.from[1] - x.c[1], x.from[0] - x.c[0]);
@@ -292,7 +310,7 @@ export function planSheet(a: About, p: Plan, name: string, scale: number | null,
       items.push({ t: 'text', at: c.dir ? [p[0] - c.see * 2.6, p[1] + 1.3] : [p[0], p[1] - c.see * 2.6 + 1.3], text: c.name, size: 3.5, bold: true, align: 'c', halo: true });
     }
   }
-  return { name, w, h, items: [...items, ...frame(a.set), ...legend(a), ...block(a, name, `1:${s}`, no, of), ...margin(a)] };
+  return { name, w, h, items: [...items, ...words, ...frame(a.set), ...legend(a), ...block(a, name, `1:${s}`, no, of), ...margin(a)] };
 }
 /** The pieces of a line inside a rectangle. */
 export function inside(pts: P2[], x0: number, y0: number, x1: number, y1: number): P2[][] {
