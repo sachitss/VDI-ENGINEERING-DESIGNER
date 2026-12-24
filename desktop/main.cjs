@@ -1,8 +1,10 @@
 // Desktop window for the designer. The page is the same single file as in the browser and has no access to Node.
-const { app, BrowserWindow, dialog, Menu, net, protocol, screen, session, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, screen, session, shell } = require('electron');
+const { execFile } = require('node:child_process');
 const { existsSync } = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
+const printing = require('./printing.cjs');
 
 // An own address keeps saved projects and backups in one place, wherever the program is installed.
 protocol.registerSchemesAsPrivileged([{ scheme: 'designer', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
@@ -12,13 +14,20 @@ const HELP = 'designer://app/help.chm';
 const helpFile = () => path.join(app.isPackaged ? process.resourcesPath : __dirname, 'help', 'VDI-3805-BIM-Engineering-Designer.chm');
 const ALLOWED = new Set(['fileSystem', 'fullscreen', 'clipboard-sanitized-write', 'persistent-storage']);
 
+/** Standard printer of the user as Windows keeps it: "name,winspool,port". */
+const standardPrinter = () => new Promise((done) => {
+  if (process.platform !== 'win32') { done(null); return; }
+  const reg = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'reg.exe');
+  execFile(reg, ['query', 'HKCU\\Software\\Microsoft\\Windows NT\\CurrentVersion\\Windows', '/v', 'Device'], { windowsHide: true, timeout: 4000 }, (e, out) => done(e ? null : /REG_SZ\s+(.+?),winspool/i.exec(out)?.[1] ?? null));
+});
+
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   let win = null;
   const open = () => {
     win = new BrowserWindow({
       width: 1500, height: 950, minWidth: 900, minHeight: 600, backgroundColor: '#17252b', show: false,
-      webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false },
+      webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false, preload: path.join(__dirname, 'preload.cjs') },
     });
     win.once('ready-to-show', () => { win.maximize(); win.show(); });
     win.on('closed', () => { win = null; });
@@ -48,6 +57,7 @@ else {
   app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
   app.on('window-all-closed', () => app.quit());
   app.whenReady().then(() => {
+    printing.setUp(ipcMain, (sender) => !!win && sender === win.webContents, standardPrinter);
     protocol.handle('designer', (request) => {
       const { pathname } = new URL(request.url);
       if (pathname === '/index.html') return net.fetch(pathToFileURL(path.join(__dirname, 'app', 'index.html')).href);

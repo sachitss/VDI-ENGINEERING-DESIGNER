@@ -28,8 +28,8 @@ export const shownLayers = (d: Drawing, u: Underlay): DrawingLayer[] => d.layers
 export function guessUnit(size: number, said: number | null): { unit: number; sure: boolean } {
   const fits = (u: number) => size * u >= 4 && size * u <= 400;
   if (said && fits(said)) return { unit: said, sure: true };
-  // The most usual ones first: in Germany m, cm and mm are all common.
-  const best = [0.001, 0.01, 1, 0.0254].filter(fits).sort((a, b) => Math.abs(Math.log(size * a / 25)) - Math.abs(Math.log(size * b / 25)))[0];
+  // In Germany m, cm and mm are all common. Inches without the file saying so are the last resort.
+  const best = [0.001, 0.01, 1].filter(fits).sort((a, b) => Math.abs(Math.log(size * a / 25)) - Math.abs(Math.log(size * b / 25)))[0] ?? (fits(0.0254) ? 0.0254 : undefined);
   return best ? { unit: best, sure: false } : { unit: said ?? 0.001, sure: false };
 }
 

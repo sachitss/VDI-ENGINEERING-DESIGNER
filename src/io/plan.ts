@@ -246,14 +246,21 @@ export const LAYERS = Object.keys(INK) as Layer[];
 export const colourOf = (l: Layer): number => INK[l][3];
 const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
-export function shapeSvg(x: Shape2): string {
+/** Colours and line width of a shape on paper, m. */
+export function inkOf(x: Shape2): { stroke: string; fill: string; width: number; text: string; halo: boolean } {
   const [s0, f0, w] = INK[x.layer];
   // The pipe in the floor stays pale, so that rooms remain readable.
   const own = x.sys && onPaper(x.layer === 'LOOP' ? lighter(x.sys.colour, 0.45) : x.sys.colour);
   const [stroke, fill] = [own ?? s0, own ? (x.layer === 'LOOP' ? 'none' : own) : f0];
+  const onPanel = x.t === 'text' && x.layer === 'SOLAR' && !x.bold;
+  return { stroke, fill, width: x.t === 'poly' && x.width ? Math.max(w, x.width) : w, text: onPanel ? '#ffffff' : x.layer === 'ROOM' ? '#263238' : x.layer === 'SOLAR' ? '#1d3557' : stroke, halo: !onPanel };
+}
+
+export function shapeSvg(x: Shape2): string {
+  const { stroke, fill, width, text } = inkOf(x);
   if (x.t === 'text' && x.layer === 'SOLAR' && !x.bold) return `<text x="${x.at[0].toFixed(3)}" y="${x.at[1].toFixed(3)}" font-size="${x.size.toFixed(3)}" text-anchor="middle" dominant-baseline="central" fill="#fff">${esc(x.text)}</text>`;
-  if (x.t === 'text') return `<text paint-order="stroke" stroke="#fff" stroke-width="${(x.size * 0.22).toFixed(3)}" stroke-linejoin="round" x="${x.at[0].toFixed(3)}" y="${x.at[1].toFixed(3)}" font-size="${x.size.toFixed(3)}" text-anchor="middle" dominant-baseline="central"${x.bold ? ' font-weight="600"' : ''} fill="${x.layer === 'ROOM' ? '#263238' : x.layer === 'SOLAR' ? '#1d3557' : stroke}">${esc(x.text)}</text>`;
-  const style = `stroke="${stroke}" stroke-width="${x.t === 'poly' && x.width ? Math.max(w, x.width).toFixed(3) : w}"`;
+  if (x.t === 'text') return `<text paint-order="stroke" stroke="#fff" stroke-width="${(x.size * 0.22).toFixed(3)}" stroke-linejoin="round" x="${x.at[0].toFixed(3)}" y="${x.at[1].toFixed(3)}" font-size="${x.size.toFixed(3)}" text-anchor="middle" dominant-baseline="central"${x.bold ? ' font-weight="600"' : ''} fill="${text}">${esc(x.text)}</text>`;
+  const style = `stroke="${stroke}" stroke-width="${x.t === 'poly' && x.width ? width.toFixed(3) : width}"`;
   if (x.t === 'circle') return `<circle cx="${x.c[0].toFixed(3)}" cy="${x.c[1].toFixed(3)}" r="${x.r.toFixed(3)}" fill="${x.fill ? fill : 'none'}" ${style}/>`;
   if (x.t === 'arc') return `<path d="M${x.from.join(' ')}A${x.r} ${x.r} 0 0 ${(x.from[0] - x.c[0]) * (x.to[1] - x.c[1]) - (x.from[1] - x.c[1]) * (x.to[0] - x.c[0]) > 0 ? 1 : 0} ${x.to.join(' ')}" fill="none" ${style} stroke-dasharray="0.06 0.05"/>`;
   return `<${x.close ? 'polygon' : 'polyline'} points="${x.pts.map((p) => p.map((v) => v.toFixed(3)).join(',')).join(' ')}" fill="${x.close && x.fill !== false ? fill : 'none'}" ${style}${x.dash ? ' stroke-dasharray="0.12 0.07"' : ''} stroke-linejoin="round"/>`;

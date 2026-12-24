@@ -657,6 +657,20 @@ export interface Project {
   groups?: string[];
   /** Imported drawings, used by `underlays` of the design and its revisions. */
   drawings?: Drawing[];
+  /** What the title block of the drawing sheets says about this project. */
+  sheet?: TitleBlock;
+}
+/** Entries of a title block. Empty ones stay empty on the sheet. */
+export interface TitleBlock {
+  client: string; site: string;
+  /** Main and second title of the drawing. */
+  title: string; subtitle: string;
+  number: string; revision: string;
+  /** Kind of document and its state, as free text. */
+  kind: string; status: string;
+  creator: string; checker: string; approver: string;
+  /** As it stands on the sheet. */
+  date: string;
 }
 
 // ---- Generated network (never edited directly; always derived from Design) ----

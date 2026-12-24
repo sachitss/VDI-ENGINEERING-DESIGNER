@@ -1,6 +1,6 @@
 {
   "name": "vdi-engineering-designer",
-  "version": "0.19.0",
+  "version": "0.20.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -11,9 +11,11 @@
   },
   "dependencies": {
     "@node-projects/acad-ts": "^3.10.0",
+    "@pdf-lib/standard-fonts": "^1.0.0",
     "buffer": "^6.0.3",
     "fflate": "^0.8.2",
     "mdb-reader": "^4.0.0",
+    "pdf-lib": "^1.17.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "three": "^0.188.0",

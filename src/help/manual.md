@@ -705,12 +705,75 @@ Tab: **Import / Export**. Files go to the download folder. Their language follow
 | Project file | .ved.json | The whole project, with its products and revisions |
 
 ## DWG
-DWG is not written directly, because it is a closed format of Autodesk. Open the DXF file in AutoCAD and save it as DWG.
+DWG files can be opened as a layout, but they are not written. Open the exported DXF file in AutoCAD and save it as DWG.
 
 ## Import
-The designer opens the databases of the VDI DMS Kit, main database files and project files. New VDI 3805 catalogues are imported in the kit.
+The designer opens drawings in the formats DWG, DXF and IFC, the databases of the VDI DMS Kit, main database files and project files. New VDI 3805 catalogues are imported in the kit. The next two chapters describe drawings, sheets and printing.
 
 > Do: After the first export, open the file in the target program and check scale, units and layers once.
+
+# Import a drawing {#drawings}
+Tab **Import / Export**, button **Import drawing**. The drawing of the architect lies under your floor plan. Rooms, walls and appliances snap to its lines.
+
+## Import in five steps
+1. Click **Import drawing** and choose the file, or drag it onto the window.
+2. The window lists the plans found: one for a DWG or DXF file, one per storey for an IFC file. Choose the storey of the house for each plan.
+3. Check the scale. If the file names no unit that fits, the program estimates it and says so. Click **Measure a known length**, click two points and enter their true distance.
+4. Check the position. The corner of the walls is placed at the corner of the house. **Set zero point**, **Move** and **Level** correct it.
+5. Hide the layers you do not need. **Only walls** is a good start.
+
+| Setting | What it does |
+| Unit, correction | Unit of the file and a factor for wrong plots |
+| Set zero point | Click the inner corner of the outer wall at the back left. It becomes the corner of the house. |
+| Move | Click a point of the drawing, then its target |
+| Level | Click two points of a wall. It then runs level or upright. |
+| To house corner | Puts the corner of the drawn walls at the corner of the house |
+| Take house size | Click two opposite inner corners. Length and width of the house follow. |
+| Rooms from IFC | Rectangular rooms of the file become rooms of the house. Others are named, because the program does not bend them. |
+| Opacity, colours | How strongly the drawing shows, in one colour or in the colours of the file |
+| Pointer snaps to the lines | Corners first, then wall lines |
+| Also show on the floor in 3D | Lays the lines on the floor of the storey |
+
+The storeys of one IFC file belong together: moving, turning and scaling one of them changes all of them. The drawing is saved inside the project file.
+
+## Revit
+Revit files (.rvt) have a closed format, and only Revit itself can read the building from them. The program recognises such a file, shows its version, and describes the way: in Revit choose **File > Export > IFC**, include the rooms, and open the IFC file here. IFC brings storeys, heights and rooms along. For a single plan, export a DWG.
+
+> Careful: Texts, blocks, arcs and hatch outlines are read. Embedded pictures, external references and special objects of other programs may be missing. Compare the plan with the original once.
+
+# Drawing sheets, 3D PDF and printing {#sheets}
+Tab **Import / Export**, group **PDF and print**.
+
+![3D PDF and drawing sheets](sheets)
+
+## Make a 3D PDF
+1. Click **3D PDF, sheets**.
+2. On the tab **Sheet and content** choose the size A4 to A0 and what to include: the 3D model and the plans. The preview shows each sheet as it will be printed.
+3. On the tab **Title block** enter client, title, drawing number, revision and names. These entries belong to the project.
+4. On the tab **Your branding** choose your logo, a second logo, company, address and colour. These entries stay on this computer for all projects.
+5. Click **Save 3D PDF**.
+
+The model in the PDF can be turned in Adobe Acrobat or Acrobat Reader on a computer. Click the picture to start it; Acrobat may ask for permission first. The list of views offers the model without roof, services only, and all sides. Other PDF programs, phones and paper show the picture instead.
+
+| Part of the sheet | Basis |
+| Sizes, frame, centring marks and reference fields | EN ISO 5457 |
+| Fields of the title block | EN ISO 7200 |
+| Marks for folding to A4 with a filing edge | DIN 824, form A |
+
+> Careful: The layout follows these standards from general knowledge and is not certified. Compare it with your office standard and fold one sheet as a test before you print a whole set.
+
+## Printers
+Click **Print** or press **Ctrl+P**. Choose the document, the paper and the printer.
+
+| Setting | What it does |
+| Default printer | The standard printer of Windows, or a fixed one for this program |
+| PDF printer | Built in: saves the file directly. Or a PDF printer of Windows, which asks for the file name itself. |
+| Copies, colour, both sides | Used for the next print jobs too |
+| Show the print window of Windows | For trays and other options of the printer |
+
+Printers can only be chosen in the installed Windows program. In the HTML file the print window of the browser opens, because a web page may not read the printers.
+
+> Tip: If a sheet is larger than the paper, it is made smaller. The scale in the title block is then no longer true on paper.
 
 # Right-click menu {#context}
 Click a component with the right mouse button in the schematic, the floor plan or 3D. The click also selects it. On empty space the menu shows only the commands for the view.
@@ -848,6 +911,7 @@ Read the key figures, the points to remember and the possible error sources, and
 | F, Z | Fit all, zoom to selection |
 | +, − | Zoom in, zoom out |
 | 1 to 7, P | Front, back, left, right, top, bottom, isometric, perspective |
+| Ctrl+P | Print |
 | Ctrl+F1 | Show or hide the ribbon |
 
 # Limits and troubleshooting {#limits}
@@ -863,6 +927,9 @@ Read the key figures, the points to remember and the possible error sources, and
 - Electrical cables are not part of the clash test.
 - Part-load operation assumes that all consumers of a circuit throttle alike and that the header keeps its design temperature. The electric power of pumps is not calculated.
 - The pipe from the relief valve to the return is calculated, but not drawn.
+
+- DWG files are read by a library; very new or damaged files may fail. Save them as DXF then.
+- The 3D PDF needs Adobe Acrobat or Acrobat Reader to turn the model.
 
 ## Troubleshooting
 | What you see | What to do |
