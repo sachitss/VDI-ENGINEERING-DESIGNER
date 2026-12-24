@@ -192,9 +192,11 @@ export function FilmDialog({ start, onClose, save, keepFilm }: { start: 'picture
     let frame = 0;
     let last = performance.now();
     let rest = 0;
+    let before: Pose = { ...walker.current, eye: [...walker.current.eye] };
     const step = () => {
       const at = performance.now();
-      const dt = Math.min(0.1, (at - last) / 1000);
+      // A pause of the computer is no step; a slow graphics card still walks at true speed.
+      const dt = Math.min(0.5, (at - last) / 1000);
       last = at;
       const k = keys.current;
       const p = walker.current;
@@ -205,7 +207,14 @@ export function FilmDialog({ start, onClose, save, keepFilm }: { start: 'picture
       p.eye = [p.eye[0] + (Math.cos(p.yaw) * go - Math.sin(p.yaw) * side) * v, p.eye[1] + (Math.sin(p.yaw) * go + Math.cos(p.yaw) * side) * v, p.eye[2] + lift * v];
       drawFree();
       rest += dt;
-      while (rest >= 1 / RATE) { rest -= 1 / RATE; if (taping) tape.current.push({ eye: [...p.eye], yaw: p.yaw, pitch: p.pitch }); }
+      // Equal steps of time on the tape, also between two slow pictures.
+      while (rest >= 1 / RATE) {
+        rest -= 1 / RATE;
+        const f = Math.min(1, Math.max(0, 1 - rest / dt));
+        const mix = (a: number, b: number) => a + (b - a) * f;
+        if (taping) tape.current.push({ eye: p.eye.map((q, i) => mix(before.eye[i]!, q)) as Vec3, yaw: mix(before.yaw, p.yaw), pitch: mix(before.pitch, p.pitch) });
+      }
+      before = { eye: [...p.eye], yaw: p.yaw, pitch: p.pitch };
       frame = requestAnimationFrame(step);
     };
     frame = requestAnimationFrame(step);
@@ -220,8 +229,9 @@ export function FilmDialog({ start, onClose, save, keepFilm }: { start: 'picture
     walker.current = { ...here, eye: [...here.eye] };
     setFree(true);
   };
+  /** Ends the recording and the walking, so that the film can be made at once. */
   const endTape = () => {
-    setTaping(false);
+    setTaping(false); setFree(false);
     const poses = tape.current;
     tape.current = [];
     if (poses.length < RATE) { setNote({ text: t('Der Weg ist kürzer als eine Sekunde und wurde nicht behalten.', 'The walk is shorter than a second and was not kept.') }); return; }
@@ -314,7 +324,7 @@ export function FilmDialog({ start, onClose, save, keepFilm }: { start: 'picture
             <h3>{t('Eigener Weg', 'Own walk')}</h3>
             <p className="quiet">{t('Selbst durch das Haus gehen: W A S D oder Pfeiltasten, ziehen zum Umsehen, Bild auf und Bild ab für die Höhe, Umschalt für schneller. Wände halten dabei nicht auf.', 'Walk through the house yourself: W A S D or arrow keys, drag to look round, Page Up and Page Down for the height, Shift to go faster. Walls do not stop you.')}</p>
             <div className="row">
-              <button aria-pressed={free} disabled={!stage || busy !== null} onClick={() => (free ? (taping && endTape(), setFree(false)) : beginFree())}>{free ? t('Beenden', 'Stop walking') : t('Selbst gehen', 'Walk yourself')}</button>
+              <button aria-pressed={free} disabled={!stage || busy !== null} onClick={() => (free ? (taping ? endTape() : setFree(false)) : beginFree())}>{free ? t('Beenden', 'Stop walking') : t('Selbst gehen', 'Walk yourself')}</button>
               {free && <button aria-pressed={taping} onClick={() => { if (taping) endTape(); else { tape.current = []; setTaping(true); } view.current?.focus(); }}>{taping ? t('Weg fertig', 'Finish recording the walk') : t('Weg aufzeichnen', 'Record the walk')}</button>}
             </div>
             <h3>{t('Aussehen und Datei', 'Look and file')}</h3>
@@ -328,7 +338,7 @@ export function FilmDialog({ start, onClose, save, keepFilm }: { start: 'picture
         <div className="sheets-view film-view">
           {failed ? <p>{t('Die 3D-Darstellung wird von dieser Grafikkarte nicht unterstützt.', 'This graphics card does not support the 3D display.')}</p>
             : <canvas ref={view} width={1280} height={720} tabIndex={0} aria-label={t('Vorschau', 'Preview')} className={tab === 'picture' || free ? 'turns' : ''}
-              onKeyDown={(e) => { if (!free) return; if (e.key === 'Escape') { e.preventDefault(); e.nativeEvent.stopImmediatePropagation(); if (taping) endTape(); setFree(false); return; } keys.current.add(e.key.toLowerCase()); if (e.key !== 'Tab') { e.preventDefault(); e.stopPropagation(); } }} onKeyUp={(e) => keys.current.delete(e.key.toLowerCase())} onBlur={() => keys.current.clear()}
+              onKeyDown={(e) => { if (!free) return; if (e.key === 'Escape') { e.preventDefault(); e.nativeEvent.stopImmediatePropagation(); if (taping) endTape(); else setFree(false); return; } keys.current.add(e.key.toLowerCase()); if (e.key !== 'Tab') { e.preventDefault(); e.stopPropagation(); } }} onKeyUp={(e) => keys.current.delete(e.key.toLowerCase())} onBlur={() => keys.current.clear()}
               onPointerDown={(e) => { drag.current = { x: e.clientX, y: e.clientY }; e.currentTarget.setPointerCapture(e.pointerId); }}
               onPointerMove={(e) => { const d = drag.current; if (!d) return; const k = 1000 / e.currentTarget.clientWidth; move((e.clientX - d.x) * k, (e.clientY - d.y) * k); drag.current = { x: e.clientX, y: e.clientY }; }} onPointerUp={() => { drag.current = null; }} />}
           {!stage && !failed && <p className="quiet">{t('Das Modell wird aufgebaut …', 'Building the model …')}</p>}

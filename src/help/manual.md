@@ -748,10 +748,21 @@ Tab **Import / Export**, group **PDF and print**.
 
 ## Make a 3D PDF
 1. Click **3D PDF, sheets**.
-2. On the tab **Sheet and content** choose the size A4 to A0 and what to include: the 3D model and the plans. The preview shows each sheet as it will be printed.
+2. On the tab **Sheet and content** choose the size A4 to A0 and what to include: the 3D model, floor plans, elevations, sections and the bill of materials. The preview shows each sheet as it will be printed.
 3. On the tab **Title block** enter client, title, drawing number, revision and names. These entries belong to the project.
 4. On the tab **Your branding** choose your logo, a second logo, company, address and colour. These entries stay on this computer for all projects.
 5. Click **Save 3D PDF**.
+
+| Kind of sheet | What you can set |
+| 3D model | Display, start view, building see-through or not, insulation, floor heating pipes |
+| Floor plans | One sheet per storey, roof plan, scale, imported drawing below, section lines |
+| Elevations | Four sides with the heights of the storeys and the terrain, scale |
+| Sections | A-A along and B-B across the house, each at its own distance from the wall |
+| Bill of materials | The whole list as a table, on as many sheets as it needs |
+
+Every kind can have its own paper size: choose it in the small list beside its heading. The model may be on A3 and the bill of materials on A4. All sheets still go into one PDF.
+
+The scale **as large as fits** is the largest usual scale for the sheet. If you choose a scale yourself and the drawing is larger than its place, the window warns you. Take a larger size or a smaller scale then.
 
 The model in the PDF can be turned in Adobe Acrobat or Acrobat Reader on a computer. Click the picture to start it; Acrobat may ask for permission first. The list of views offers the model without roof, services only, and all sides. Other PDF programs, phones and paper show the picture instead.
 
@@ -773,7 +784,57 @@ Click **Print** or press **Ctrl+P**. Choose the document, the paper and the prin
 
 Printers can only be chosen in the installed Windows program. In the HTML file the print window of the browser opens, because a web page may not read the printers.
 
+Sheets of different sizes come to the print window as groups, one for each paper size. Print them one after the other, so that every group gets the right paper.
+
 > Tip: If a sheet is larger than the paper, it is made smaller. The scale in the title block is then no longer true on paper.
+
+# Renderings, film and presentation {#present}
+Tab **Import / Export**, group **Presentation**: pictures and a film of the house, and a PowerPoint file for the client.
+
+![Rendering of the house](render)
+
+## Rendering
+1. Click **Rendering** and choose a viewpoint: the four corners of the house, from above, from the street, the services in the see-through house, or any room.
+2. Drag in the picture to turn the view. The mouse wheel moves nearer or further away.
+3. Choose the light: noon, morning, evening or cloudy.
+4. Choose the picture size, up to 3840 × 2160, and click **Save picture**.
+
+## Walk-through film
+![Setting up the walk-through](film)
+
+1. Click **Walk-through film**. The program finds a way through all rooms, up the stairs and through the technical room. Rooms without a free way are named: they usually lack a door.
+2. Choose the scenes, the walking speed, and what is shown: room name, area and heating, a title and your logo.
+3. Check the film with **Play**, or pull the slider to any moment.
+4. Choose the film size and click **Record film**. The program draws the film picture by picture. It may take longer than the film lasts, but it never jerks.
+
+For a way of your own click **Walk yourself**, then **Record the walk**. Move with **W A S D** or the arrow keys, drag to look round, use **Page up** and **Page down** for the height and **Shift** to go faster. Your walk then is a scene like the others. **Esc** ends walking.
+
+The film is an MP4 file where the computer offers H.264, which is usual for Windows. Otherwise it is a WebM file; PowerPoint cannot embed that one.
+
+> Careful: Rooms are shown without furniture, and light and colours are an illustration. This is not a lighting calculation.
+
+## PowerPoint presentation
+![Making the presentation](deck)
+
+1. Record the walk-through first if the film shall be in the file.
+2. Click **PowerPoint**. Enter title, client and address for the title slide.
+3. Choose the slides and click **Save PowerPoint**.
+
+| Slide | Content |
+| Title | Rendering, project, client, your logo and colour |
+| Project at a glance | Area, heat demand, radiators, floor heating zones and key data |
+| House and services | The house from outside and see-through |
+| Storeys | Floor plan and a list of rooms with area and heating |
+| Technical room | Rendering and the assigned products |
+| Schematic, section | The drawings as pictures |
+| Walk-through | The recorded film, embedded |
+| Clash test and checks | Numbers of clashes, errors and warnings, and the most important ones |
+| Bill of materials | Totals for every kind of part |
+| Points to remember, potential error sources, next steps | From the summary of the project |
+
+Texts and tables stay editable in PowerPoint. The notes under the slides help the speaker. All numbers are those of the design at the moment of saving: make the file again after a change.
+
+> Do: Read the slide with the clash test before the meeting. It shows open clashes honestly, and the client will ask about them.
 
 # Right-click menu {#context}
 Click a component with the right mouse button in the schematic, the floor plan or 3D. The click also selects it. On empty space the menu shows only the commands for the view.
@@ -811,11 +872,11 @@ The tab **Help** has four entries:
 ## If the help file shows empty pages
 Windows blocks .chm files that come from the internet or from a network drive. Right-click the file, choose **Properties**, tick **Unblock**, and open it again. Keep the file on a local drive.
 
-# Example: a family house in ten steps {#example}
-The video “A family house in ten steps” shows this project from the empty plan to the finished drawings. The house has a cellar, a ground floor and two upper floors, a Bosch split heat pump, six floor heating zones and sixteen radiators.
+# Example: a family house in fifteen steps {#example}
+The video “A family house in fifteen steps” shows this project from the empty plan to the presentation for the client. The house has a cellar, a ground floor and two upper floors, a Bosch split heat pump, six floor heating zones and sixteen radiators.
 
-## Step 1: create and save
-**Building**, **New house**. Enter an inner length of 10.8 m and a width of 9 m. Type the project name, and save the project file with **Ctrl+S**. Save again after every step.
+## Step 1: create, save and import the drawing
+**Building**, **New house**. Enter an inner length of 10.8 m and a width of 9 m. Type the project name, and save the project file with **Ctrl+S**. Save again after every step. Then load the ground floor plan of the architect with **Import / Export**, **Import drawing**.
 
 ## Step 2: upper floors
 First floor: four bedrooms, two bathrooms and a landing. Second floor: three rooms, one bathroom and a landing. Add doors, windows and the stairs.
@@ -823,7 +884,7 @@ First floor: four bedrooms, two bathrooms and a landing. Second floor: three roo
 ![First floor of the example](ex-floor1)
 
 ## Step 3: ground floor
-Kitchen, dining room, living room, study, bedroom and hall. Add the front door in the hall and the terrace door in the living room. Click each room with **Floor zone** to get six zones.
+Draw kitchen, dining room, living room, study, bedroom and hall on the lines of the imported plan. Hide the plan afterwards. Add the front door in the hall and the terrace door in the living room. Click each room with **Floor zone** to get six zones.
 
 ![Ground floor of the example](ex-ground)
 
@@ -848,10 +909,25 @@ Look for common causes. In the example, the door of the living room opens into t
 ## Step 8: bill of materials
 Open the list at the bottom, check the placeholders, and save it as CSV for Excel.
 
-## Step 9: drawings and models
-Export floor plans, schematic, 3D DXF, STL, OBJ and IFC4, and print the report.
+## Step 9: CAD formats
+Export floor plans, schematic, 3D DXF, STL, OBJ and IFC4. AutoCAD saves the DXF files as DWG.
 
-## Step 10: summary
+## Step 10: 3D PDF and print layouts
+Open **3D PDF, sheets**. Fill in the title block, load your logo, and choose floor plans, four elevations, the sections A-A and B-B and the bill of materials.
+
+## Step 11: print test
+Choose the default printer in **Print** and print one sheet. Measure a known length on the paper with a ruler: 1 m must be 20 mm at a scale of 1:50.
+
+## Step 12: rendering and walk-through setup
+Choose viewpoints and light in **Rendering**. In **Walk-through film** choose scenes, speed and captions.
+
+## Step 13: record the walk-through
+Click **Record film**. Watch the film once from start to end before you show it.
+
+## Step 14: presentation for the client
+Click **PowerPoint**, choose the slides and save the file. The recorded film is embedded.
+
+## Step 15: summary
 Read the key figures, the points to remember and the possible error sources, and save the state as a revision.
 
 # Practical hints {#hints}
@@ -930,6 +1006,7 @@ Read the key figures, the points to remember and the possible error sources, and
 
 - DWG files are read by a library; very new or damaged files may fail. Save them as DXF then.
 - The 3D PDF needs Adobe Acrobat or Acrobat Reader to turn the model.
+- Renderings have no furniture, no outdoor plants and no calculated light. The walk-through does not test whether a real person fits everywhere.
 
 ## Troubleshooting
 | What you see | What to do |

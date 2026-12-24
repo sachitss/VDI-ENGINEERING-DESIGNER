@@ -297,7 +297,7 @@ export function FloorPlan({ fit }: { fit: number }) {
         {(rect ?? null) && <><rect x={rect!.x} y={rect!.y} width={Math.max(0, rect!.l)} height={Math.max(0, rect!.w)} className="draft" /><text x={rect!.x + rect!.l / 2} y={rect!.y + rect!.w / 2} fontSize={16 * u} textAnchor="middle" className="draft-text">{fmt(lang, rect!.l, 1)} × {fmt(lang, rect!.w, 1)} m</text></>}
         {ghost && ghost.t === 'poly' && <polygon points={ghost.pts.join(' ')} className="draft" />}
         {!draw && !trace && edges.map(([p, side]) => <circle key={side} cx={p[0]} cy={p[1]} r={6 * u} data-edge={side} className="edge" style={{ cursor: side % 2 ? 'ew-resize' : 'ns-resize' }}><title>{t('Wand ziehen', 'Drag the wall')}</title></circle>)}
-        {st !== ROOF && !st.rooms.length && !rect && <text x={b.length / 2} y={b.width / 2} fontSize={16 * u} textAnchor="middle" className="draft-text">{t('Raum wählen und hier aufziehen', 'Choose a room and drag it here')}</text>}
+        {st !== ROOF && !st.rooms.length && !rect && !below.list.length && <text x={b.length / 2} y={b.width / 2} fontSize={16 * u} textAnchor="middle" className="draft-text">{t('Raum wählen und hier aufziehen', 'Choose a room and drag it here')}</text>}
       </svg>
       {trace?.tool === 'measure' && ends.length === 2 && traced && <KnownLength now={Math.hypot(ends[1]![0] - ends[0]![0], ends[1]![1] - ends[0]![1])} cancel={() => setTrace(null)} set={(m) => { const patch = measured(traced.underlay, ends[0]!, ends[1]!, m); if (patch) change(adjust(project, design, traced.underlay.id, patch)); setTrace(null); }} />}
       <StoreyBar />
