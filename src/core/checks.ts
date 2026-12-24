@@ -7,6 +7,7 @@ import type { Design, Network } from './model';
 import type { Sizes } from './sizing';
 import { inAttic, noShade, roofOf } from './roof';
 import { linksOf } from './links';
+import { LOOP_ID, solarLoopOf } from './solarLoop';
 import { stairsOf } from './stairs';
 import { stringsOf } from './strings';
 import { shareOf } from './sun';
@@ -120,7 +121,7 @@ export function evaluate(design: Design, net: Network, flows: FlowResult, sizes:
     if (qa === 'RED') add('warning', 'data', 'productQa', x.id);
     if (!supportOf(room, x)) add('warning', 'geometry', 'unsupported', x.id);
   }
-  if (design.building) house(design, geo, add);
+  if (design.building) house(design, geo, sizes, add);
   if (design.links?.length) {
     const made = linksOf(design, net, geo, sizes);
     for (const l of design.links) { const r = made.find((x) => x.link.id === l.id); if (!r) add('error', 'geometry', 'linkLost', l.id, { name: l.name }); else if (r.assumed || r.guessed) add('warning', 'data', 'linkAssumed', l.id, { name: l.name }); }
@@ -147,7 +148,7 @@ function inside(d: Design, min: readonly number[], max: readonly number[]): bool
   return b.storeys.some((s, i) => min[2]! > f.levels[i]! - 0.01 && max[2]! < f.levels[i]! + s.height + 0.01 && s.rooms.some((r) => x0 >= r.x - 0.01 && y0 >= r.y - 0.01 && x1 <= r.x + r.l + 0.01 && y1 <= r.y + r.w + 0.01));
 }
 
-function house(d: Design, geo: Geometry, add: (severity: Severity, area: Issue['area'], code: string, target: string, args?: Issue['args']) => void) {
+function house(d: Design, geo: Geometry, sizes: Sizes, add: (severity: Severity, area: Issue['area'], code: string, target: string, args?: Issue['args']) => void) {
   const b = d.building!;
   const placed = d.circuits.flatMap((c) => c.consumers.filter((u) => u.place).map((u) => ({ c, u, id: `${c.id}.${u.id}` })));
   if (!plantRoom(b)) add(placed.length ? 'error' : 'info', 'geometry', 'noPlantRoom', 'gen');
@@ -202,6 +203,14 @@ function house(d: Design, geo: Geometry, add: (severity: Severity, area: Issue['
     }
     b.storeys.forEach((s, i) => { if (b.storeys[i + 1]?.rooms.length && s.rooms.length && !list.some((x) => x.from === i)) add('info', 'geometry', 'stairMissing', s.id, { name: s.name }); });
   }
+  const loop = solarLoopOf(d, geo, sizes);
+  if (loop?.gap) add('error', 'geometry', 'loopGap', LOOP_ID, { gap: loop.gap });
+  else if (loop) {
+    if (loop.tooFast) add('warning', 'hydraulics', 'loopFast', LOOP_ID, { dn: loop.size.dn, v: f(loop.v, 2), pa: f(loop.gradient, 0) });
+    if (loop.missing.length) add('warning', 'data', 'loopLoss', LOOP_ID, { n: loop.missing.length });
+    if (loop.fields.length > 1) add('info', 'hydraulics', 'loopFields', LOOP_ID, { n: loop.fields.length });
+    add('info', 'hydraulics', 'loopLimits', LOOP_ID);
+  }
   const roof = roofOf(d);
   if (roof) {
     add('info', 'geometry', 'roofStatics', 'roof');
@@ -213,7 +222,7 @@ function house(d: Design, geo: Geometry, add: (severity: Severity, area: Issue['
       if (Math.min(end(1), end(-1)) < top - 0.01) add('warning', 'geometry', 'openingRoof', o.id, { cm: f((top - Math.min(end(1), end(-1))) * 100, 0) });
     }
     const hot = roof.solar.filter((x) => x.field.kind === 'thermal');
-    if (hot.length) add('info', 'hydraulics', 'solarLoose', hot[0]!.field.id);
+    if (hot.length && !b.solarLoop) add('info', 'hydraulics', 'solarLoose', hot[0]!.field.id);
     const site = b.site;
     if (roof.solar.length && !site) add('info', 'data', 'siteMissing', roof.solar[0]!.field.id);
     for (const x of roof.solar) {

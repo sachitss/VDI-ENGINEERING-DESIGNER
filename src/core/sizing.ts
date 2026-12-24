@@ -1,4 +1,4 @@
-import { density, viscosity } from './fluid';
+import { density, viscosity, type Fluid } from './fluid';
 import type { FlowResult } from './flows';
 import type { Design, Network } from './model';
 import { PIPE_SIZES, ROUGHNESS, sizeByDn, type PipeSize } from './pipes';
@@ -20,12 +20,12 @@ export function frictionFactor(re: number, relRough: number): number {
 }
 
 /** Flow state for a mass flow in kg/h at t °C in a pipe with inner diameter di (mm). */
-export function flowState(massKgH: number, t: number, di: number, roughnessMm: number): FlowState {
-  const rho = density(t);
+export function flowState(massKgH: number, t: number, di: number, roughnessMm: number, fluid?: Pick<Fluid, 'rho' | 'mu'>): FlowState {
+  const rho = fluid?.rho ?? density(t);
   const volume = massKgH / rho; // m³/h
   const d = di / 1000;
   const v = volume / 3600 / ((Math.PI / 4) * d * d);
-  const re = (rho * v * d) / viscosity(t);
+  const re = (rho * v * d) / (fluid?.mu ?? viscosity(t));
   const lambda = frictionFactor(re, roughnessMm / di);
   return { v, re, lambda, gradient: (lambda / d) * (rho / 2) * v * v, volume, rho };
 }

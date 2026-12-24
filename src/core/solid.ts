@@ -109,7 +109,13 @@ export const volumeOf = (s: Convex): number => s.faces.reduce((a, f) => a + f.sl
 
 export function hullOf(s: AnyShape): [Vec3, Vec3] {
   if (s.type === 'box') return [s.min, s.max];
-  if (s.type === 'cyl') return [[0, 1, 2].map((k) => Math.min(s.a[k]!, s.b[k]!) - s.r) as Vec3, [0, 1, 2].map((k) => Math.max(s.a[k]!, s.b[k]!) + s.r) as Vec3];
+  if (s.type === 'cyl') {
+    // A disc reaches out only across its axis.
+    const ax = sub(s.b, s.a);
+    const l2 = dot(ax, ax);
+    const out = ax.map((v) => s.r * Math.sqrt(Math.max(0, l2 > 1e-12 ? 1 - (v * v) / l2 : 1)));
+    return [[0, 1, 2].map((k) => Math.min(s.a[k]!, s.b[k]!) - out[k]!) as Vec3, [0, 1, 2].map((k) => Math.max(s.a[k]!, s.b[k]!) + out[k]!) as Vec3];
+  }
   return [[0, 1, 2].map((k) => Math.min(...s.points.map((p) => p[k]!))) as Vec3, [0, 1, 2].map((k) => Math.max(...s.points.map((p) => p[k]!))) as Vec3];
 }
 

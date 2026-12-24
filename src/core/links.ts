@@ -104,7 +104,7 @@ function stub(j: Joint, box: Box | null, r: number, more = 0): Vec3 {
 const around = (a: Vec3, b: Vec3, r: number): Box => [a.map((v, k) => Math.min(v, b[k]!) - r) as Vec3, a.map((v, k) => Math.max(v, b[k]!) + r) as Vec3];
 
 /** Axis-parallel way between two connections that keeps clear of bodies and pipes as far as it can. */
-function way(a: Joint, b: Joint, boxes: Box[], own: [Box | null, Box | null], r: number, room: Box | null): { pts: Vec3[]; cost: number } {
+export function way(a: Joint, b: Joint, boxes: Box[], own: [Box | null, Box | null], r: number, room: Box | null): { pts: Vec3[]; cost: number } {
   const all = [...boxes, ...own.filter((x) => x !== null)];
   const near = r + 0.02;
   let least = Infinity;
@@ -152,7 +152,7 @@ export function linksOf(d: Design, net: Network, geo: Geometry, sizes: Sizes): R
   return hit!.out;
 }
 /** Everything a pipe has to pass, by component or pipe, and the space it may use. */
-function hurdles(d: Design, geo: Geometry, sizes: Sizes): { boxes: Map<string, Box[]>; put: (id: string, b: Box) => void; room: Box } {
+export function hurdles(d: Design, geo: Geometry, sizes: Sizes): { boxes: Map<string, Box[]>; put: (id: string, b: Box) => void; room: Box } {
   const boxes = new Map<string, Box[]>();
   const put = (id: string, b: Box) => { const l = boxes.get(id); if (l) l.push(b); else boxes.set(id, [b]); };
   for (const b of [...geo.bodies, ...geo.free]) put(b.comp, hullOf(b.shape));

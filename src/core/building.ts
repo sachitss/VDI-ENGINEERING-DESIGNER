@@ -340,6 +340,7 @@ export function removeHouse(d: Design, id: string): Design | null {
       for (const k of Object.keys(next.overrides)) if (/^c/.test(k) && !next.circuits.some((c) => k.startsWith(`${c.id}.`))) delete next.overrides[k];
     };
     if (id === 'shaft') { delete b.shaft; return true; }
+    if (id === 'solar:loop') { const had = !!b.solarLoop; delete b.solarLoop; return had; }
     if (id === 'outdoor' || id === 'gen') { if (!b.outdoor) return false; delete b.outdoor; next.plant.supply = next.plant.supply.filter((i) => i.kind !== 'indoor'); return true; }
     if (id.startsWith('manifold:')) { const c = next.circuits.find((q) => q.id === id.slice(9)); if (c) delete c.manifold; return !!c; }
     if (id.startsWith('device:')) { b.controls = { off: [...(b.controls?.off ?? []), id] }; return true; }

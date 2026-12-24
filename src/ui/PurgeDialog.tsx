@@ -8,6 +8,7 @@ type Two = readonly [string, string];
 const KIND: Record<Finding['kind'], Two> = {
   override: ['Werte und Produkte von Bauteilen, die es nicht mehr gibt', 'Values and products of components that no longer exist'],
   place: ['Lagen von Bauteilen, die es nicht mehr gibt', 'Positions of components that no longer exist'],
+  solarLoop: ['Solarkreis zu einem Speicher, den es nicht mehr gibt', 'Solar circuit to a tank that no longer exists'],
   group: ['Leere Gruppen', 'Empty groups'],
   dimension: ['Maße ohne Objekt', 'Dimensions without an object'],
   deviceOff: ['Ausgeblendete Feldgeräte, die es nicht mehr gibt', 'Left-out field devices that no longer exist'],

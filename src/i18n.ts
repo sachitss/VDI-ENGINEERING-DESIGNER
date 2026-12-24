@@ -69,6 +69,7 @@ export function stairFault(p: { code: StairProblem; have: number; need: number }
 export function nameOf(s: Solution, id: string, lang: Lang): string {
   const L = (p: Pair) => p[lang === 'de' ? 0 : 1];
   if (id === 'solar') return lang === 'de' ? 'Solarplanung' : 'Solar planning';
+  if (id === 'solar:loop') return lang === 'de' ? 'Solarkreis' : 'Solar circuit';
   if (id === 'stairs') return lang === 'de' ? 'Treppenplanung' : 'Stair manager';
   const extra = s.extras.find((x) => x.id === id);
   if (extra) return L(extra.name);
@@ -172,6 +173,20 @@ export const ISSUES: Record<string, Msg> = {
   stairFloor: (a) => ({ title: [`${a.name}: Fußbodenheizung an der Deckenöffnung`, `${a.name}: floor heating at the slab opening`], fix: [`Die Heizkreise in „${a.room}“ sparen die Öffnung nicht aus. Belegte Fläche und Leistung dort von Hand prüfen.`, `The loops in “${a.room}” do not leave out the opening. Check the covered area and the output there by hand.`] }),
   stairStatics: () => ({ title: ['Treppen und Deckenöffnungen sind nicht statisch berechnet', 'Stairs and slab openings have no structural calculation'], fix: ['Tragfähigkeit, Randbewehrung und Auflager durch eine Tragwerksplanung nachweisen lassen.', 'Have the load capacity, edge reinforcement and supports proven by a structural engineer.'] }),
   solarLoose: () => ({ title: ['Sonnenkollektoren sind nicht an die Anlage angeschlossen', 'Solar thermal collectors are not connected to the system'], fix: ['Sie stehen in Dachplan, 3D, Stückliste und Kollisionsprüfung, aber noch nicht in Hydraulik und Wärmebilanz.', 'They are in the roof plan, 3D, bill of materials and clash test, but not yet in hydraulics or the heat balance.'] }),
+  loopGap: (a) => {
+    const why: Record<string, [Pair, Pair]> = {
+      tank: [['kein Speicher im Haus', 'no tank in the house'], ['Trinkwarmwasser-Speicher in einen Raum setzen und im Solarkreis wählen.', 'Place a hot water tank in a room and choose it in the solar circuit.']],
+      field: [['kein Kollektorfeld auf dem Dach', 'no collector field on the roof'], ['Im Reiter „Dach und Solar“ Solarthermie setzen.', 'Place solar thermal in the tab “Roof and solar”.']],
+      shaft: [['kein Schacht im Haus', 'no shaft in the house'], ['Im Reiter „Gebäude“ einen Schacht setzen.', 'Place a shaft in the tab “Building”.']],
+      wall: [['kein Platz für die Solarstation', 'no place for the solar station'], ['Speicher in einen Raum mit freier Wand setzen.', 'Place the tank in a room with a free wall.']],
+    };
+    const w = why[String(a.gap)]!;
+    return { title: [`Solarkreis ohne Leitung: ${w[0][0]}`, `Solar circuit without pipes: ${w[0][1]}`], fix: w[1] };
+  },
+  loopFast: (a) => ({ title: [`Solarkreis DN ${a.dn}: ${a.v} m/s und ${a.pa} Pa/m sind zu viel`, `Solar circuit DN ${a.dn}: ${a.v} m/s and ${a.pa} Pa/m are too much`], fix: ['Nennweite auf „automatisch“ stellen, größer wählen oder den Volumenstrom senken.', 'Set the nominal size to automatic, choose a larger one or lower the flow.'] }),
+  loopLoss: (a) => ({ title: [`Solarkreis: ${a.n} Druckverluste fehlen`, `Solar circuit: ${a.n} pressure losses are missing`], fix: ['Werte aus den Datenblättern von Kollektor, Solarstation und Speicher eintragen. Bis dahin ist die Förderhöhe nur ein Mindestwert.', 'Enter the values from the data sheets of collector, solar station and tank. Until then the pump head is only a minimum.'] }),
+  loopFields: (a) => ({ title: [`Abgleich der ${a.n} Kollektorfelder ist nicht berechnet`, `Balancing of the ${a.n} collector fields is not calculated`], fix: ['Der Strom ist nach der Fläche verteilt. Abgleichventile oder Tichelmann-Führung vorsehen.', 'The flow is shared by area. Provide balancing valves or a reverse return.'] }),
+  loopLimits: () => ({ title: ['Solarkreis: Ausdehnungsgefäß, Stillstand und Ertrag sind nicht berechnet', 'Solar circuit: expansion vessel, stagnation and yield are not calculated'], fix: ['Gefäß, Sicherheitsventil und Ansprechdruck nach den Unterlagen des Kollektors auslegen. Der Speicher braucht einen eigenen Wärmetauscher für die Solaranlage.', 'Size vessel, safety valve and set pressure from the documents of the collector. The tank needs a separate coil for the solar circuit.'] }),
   solarRated: () => ({ title: ['Aperturfläche oder Leistung eines Moduls fehlt', 'Aperture area or power of a module is missing'], fix: ['Wert aus dem Datenblatt beim Solarfeld eintragen.', 'Enter the value from the data sheet at the solar field.'] }),
   clearance: (a) => ({ title: [`Nur ${n(a.mm)} mm Abstand: ${n(a.an)} und ${n(a.bn)}`, `Only ${n(a.mm)} mm clearance: ${n(a.an)} and ${n(a.bn)}`], fix: ['Abstand vergrößern oder Mindestabstand prüfen.', 'Increase the distance or review the minimum clearance.'] }),
   missingUnitDp: () => ({ title: ['Druckverlust der Inneneinheit fehlt', 'Pressure loss of the indoor unit is missing'], fix: ['Wert aus dem Datenblatt unter „Eigene Werte“ eintragen.', 'Enter the data sheet value under “Own values”.'] }),

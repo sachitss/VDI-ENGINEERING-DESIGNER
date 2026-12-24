@@ -7,6 +7,7 @@ import { dimensionOf, withRoom } from './measure';
 import type { Design, FreeProduct, Project } from './model';
 import { MATERIALS, OBJECTS } from './objects';
 import { linksOf, removeLinks } from './links';
+import { LOOP_ID, tanksOf } from './solarLoop';
 import { stairsOf } from './stairs';
 import { topStorey } from './roof';
 import { SYSTEMS, type Library } from './systems';
@@ -16,7 +17,7 @@ import { SYSTEMS, type Library } from './systems';
  * `leftover` data belong to objects that no longer exist, so the result of the design stays the same without them.
  * `choice` are real objects or old states that are probably not wanted; each one is for the engineer to decide.
  */
-export type Leftover = 'override' | 'place' | 'group' | 'dimension' | 'deviceOff' | 'colour' | 'skip' | 'link';
+export type Leftover = 'solarLoop' | 'override' | 'place' | 'group' | 'dimension' | 'deviceOff' | 'colour' | 'skip' | 'link';
 export type Choice = 'twin' | 'circuit' | 'consumer' | 'opening' | 'item' | 'storey' | 'revision';
 export interface Finding {
   key: string; kind: Leftover | Choice; sure: boolean;
@@ -58,6 +59,7 @@ export function findings(p: Project, s: Solution): Finding[] {
   for (const g of d.groups ?? []) if (!membersOf(d, g.id).some((x) => s.net.components.has(x) || d.free?.some((f) => f.id === x))) add('group', true, g.id, g.name, g);
   if (d.dimensions?.length) { const at = withRoom(d, boxes(d, s.geo)); for (const x of d.dimensions) if (!dimensionOf(x, at)) add('dimension', true, x.id, [x.a, x.b].filter((q) => q && !at.has(q)).join(', '), x); }
   if (d.links) { const made = new Set(linksOf(d, s.net, s.geo, s.sizes).map((x) => x.link.id)); for (const l of d.links) if (!made.has(l.id)) add('link', true, l.id, l.name, l); }
+  if (b?.solarLoop && !tanksOf(d).some((x) => x.id === b.solarLoop!.tank)) add('solarLoop', true, LOOP_ID, b.solarLoop.tank, b.solarLoop);
   for (const id of b?.controls?.off ?? []) if (!all.includes(id)) add('deviceOff', true, id, id.replace('device:', ''), id);
   for (const id of idleColours(d.library)) { const [part, k] = id.split('.') as ['systems' | 'objects' | 'materials', string]; add('colour', true, id, k, d.library?.[part]?.[k]); }
   for (const f of b?.roof?.solar ?? []) { const lost = f.skip?.filter((k) => k < 0 || k >= f.rows * f.cols) ?? []; if (f.skip && (lost.length || !f.skip.length)) add('skip', true, f.id, f.name, lost); }
@@ -126,6 +128,7 @@ function without(p: Project, list: Finding[]): Project {
   if (d.library && !Object.keys(d.library).length) delete d.library;
   const b = d.building;
   if (b) {
+    if (ids('solarLoop').size) delete b.solarLoop;
     const off = ids('deviceOff');
     if (off.size) b.controls!.off = b.controls!.off.filter((x) => !off.has(x));
     for (const f of b.roof?.solar ?? []) if (ids('skip').has(f.id)) { f.skip = f.skip!.filter((k) => k >= 0 && k < f.rows * f.cols); if (!f.skip.length) delete f.skip; }

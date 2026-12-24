@@ -43,6 +43,7 @@ import { FloorPlan } from './FloorPlan';
 import { freeRoom, HeaterFields, ITEM_NAME, RoomFields, USE } from './House';
 import { Dialog } from './Dialog';
 import { InsertDialog } from './InsertDialog';
+import { LOOP_ID, newLoop, setLoop, tanksOf } from '../core/solarLoop';
 import { STAIR, STAIR_TYPES } from '../core/stairs';
 import { SHORT } from './Stairs';
 import { connect, removeLinks } from '../core/links';
@@ -509,6 +510,8 @@ export function App() {
       { icon: 'sunpath', label: t('Standort und Sonne', 'Location and sun'), big: true, off: noRoof, on: selected === 'solar', hint: t('Breite und Länge, Sonnenlauf, beste Neigung und Richtung auf beiden Halbkugeln', 'Latitude and longitude, path of the sun, best tilt and direction in both hemispheres'), run: () => solarPlan('site') },
       { icon: 'laying', label: t('Automatisch verlegen', 'Automatic layout'), big: true, off: noRoof, hint: t('Belegt eine Dachfläche oder alle geeigneten mit Modulen oder Kollektoren', 'Lays modules or collectors on one slope or on all suitable ones'), run: () => solarPlan('laying') },
       { icon: 'pvstring', label: t('PV-Stränge', 'PV strings'), off: noRoof || (!house?.roof?.solar.some((x) => x.kind === 'pv') && t('Zuerst PV-Module verlegen', 'Lay PV modules first')), hint: t('Module je Strang aus den Spannungen von Modul und Wechselrichter', 'Modules per string from the voltages of module and inverter'), run: () => solarPlan('strings') }] },
+    { label: t('Solarkreis', 'Solar circuit'), items: [
+      { icon: 'solarloop', label: t('Mit Speicher verbinden', 'Connect to tank'), big: true, on: selected === LOOP_ID, off: noRoof || (!house?.solarLoop && ((!house?.roof?.solar.some((x) => x.kind === 'thermal') && t('Zuerst Solarthermie auf das Dach setzen', 'Place solar thermal on the roof first')) || (!tanksOf(design).length && t('Zuerst einen Speicher in einen Raum setzen', 'Place a hot water tank in a room first')) || (!house?.shaft && t('Zuerst einen Schacht setzen', 'Place a shaft first')))), hint: t('Leitungen vom Kollektor durch den Schacht zum Trinkwarmwasser-Speicher, mit Solarstation, Nennweite und Druckverlust', 'Pipes from the collectors through the shaft to the hot water tank, with solar station, nominal size and pressure loss'), run: () => { if (!house!.solarLoop) change(setLoop(design, newLoop(tanksOf(design)[0]!.id))); select(LOOP_ID); setPanels((p) => ({ ...p, right: true })); } }] },
     { label: t('Kollisionsprüfung', 'Clash test'), items: [test('roof', 'roof-gable', t('Dach prüfen', 'Test the roof'), t('Rohre, Bauteile und Geräte gegen Sparren, Pfetten und Deckung; Solarfelder gegen Rand, Dachfenster und einander', 'Pipes, components and appliances against rafters, purlins and covering; solar fields against edge, roof windows and each other')),
       { icon: 'params', label: t('Ergebnis', 'Results'), run: () => { setBottomTab('clashes'); setPanels((p) => ({ ...p, bottom: true })); } }] },
   ] };

@@ -364,6 +364,8 @@ export interface Building {
   roof?: Roof;
   /** Absent while there are none. */
   stairs?: Stair[];
+  /** Pipes between the solar thermal fields and a hot water tank. Absent while there are none. */
+  solarLoop?: SolarLoop;
   /** Where the house stands. Absent until it is entered. */
   site?: Site;
 }
@@ -437,6 +439,23 @@ export interface SolarField {
   /** Places of the grid without a module, counted row by row from the upper left. */
   skip?: number[];
 }
+/** Closed circuit between the collectors and the solar coil of a hot water tank. Losses come from data sheets; null = not entered. */
+export interface SolarLoop {
+  /** Hot water tank, as circuit.consumer. */
+  tank: string;
+  /** Share of propylene glycol, percent by volume. */
+  glycol: Glycol;
+  /** Litres per hour and m² of aperture. */
+  flow: number;
+  /** Mean temperature of the fluid for pipe size and pressure loss, °C. */
+  mean: number;
+  /** Null = chosen by the pipe rules. */
+  dn: number | null;
+  coilKpa: number | null; fieldKpa: number | null; stationKpa: number | null;
+  /** Place of the solar station in the plan, m. Absent = on the nearest free wall. */
+  at?: { x: number; y: number };
+}
+export type Glycol = 0 | 30 | 40 | 50;
 /** Electrical data of module and inverter, all from data sheets. Null = not entered. */
 export interface PvElectric {
   /** Module at 25 °C: open circuit and MPP voltage in V, short circuit and MPP current in A, change of both voltages with temperature in %/K (negative). */
