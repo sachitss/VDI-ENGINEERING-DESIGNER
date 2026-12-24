@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { ProductSnapshot } from '../core/model';
 import { useApp, type Vis } from './context';
 import { DetailSwitch } from './DetailSwitch';
+import { Dialog, WindowCtx } from './Dialog';
 import { Row } from './fields';
 import { bodyMaterial, levelGeometry, linesOf, lineStyle, pickLevel, portMarks, UPRIGHT } from './solids';
 import { turning, useInk, ViewStyle } from './ViewStyle';
@@ -14,19 +15,21 @@ const levelOf = (product: ProductSnapshot, vis: Vis) => pickLevel(product.shape,
 export function ProductCanvas({ product }: { product: ProductSnapshot }) {
   const { t, vis, setVis } = useApp();
   const host = useRef<HTMLDivElement>(null);
-  const api = useRef<{ root: THREE.Group; render: () => void; fit: () => void; controls: OrbitControls } | null>(null);
+  const api = useRef<{ root: THREE.Group; render: () => void; fit: () => void; resize: () => void; wake: () => void; controls: OrbitControls } | null>(null);
   const ink = useInk();
   const [orbit, setOrbit] = useState(true);
   const [spin, setSpin] = useState(false);
   const [failed, setFailed] = useState(false);
   const shape = product.shape;
   const picked = levelOf(product, vis);
+  const home = useContext(WindowCtx);
+  const shownIn = useRef(home);
+  shownIn.current = home;
 
   useEffect(() => {
     const el = host.current!;
     let renderer: THREE.WebGLRenderer;
     try { renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); } catch { setFailed(true); return; }
-    renderer.setPixelRatio(Math.min(2, devicePixelRatio));
     el.appendChild(renderer.domElement);
     const scene = new THREE.Scene();
     scene.add(new THREE.HemisphereLight(0xffffff, 0x9fb0b6, 2.2));
@@ -37,7 +40,7 @@ export function ProductCanvas({ product }: { product: ProductSnapshot }) {
     const camera = new THREE.PerspectiveCamera(35, 1, 1, 1e5);
     const controls = new OrbitControls(camera, renderer.domElement);
     let queued = 0;
-    const render = () => { queued ||= requestAnimationFrame(() => { queued = 0; renderer.render(scene, camera); }); };
+    const render = () => { queued ||= shownIn.current.requestAnimationFrame(() => { queued = 0; if (api.current) renderer.render(scene, camera); }); };
     controls.addEventListener('change', render);
     const fit = () => {
       const box = new THREE.Box3().setFromObject(root);
@@ -50,12 +53,18 @@ export function ProductCanvas({ product }: { product: ProductSnapshot }) {
       controls.update();
       render();
     };
-    const ro = new ResizeObserver(() => { const [w, h] = [Math.max(1, el.clientWidth), Math.max(1, el.clientHeight)]; renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix(); render(); });
-    ro.observe(el);
-    api.current = { root, render, fit, controls };
-    return () => { ro.disconnect(); cancelAnimationFrame(queued); controls.dispose(); renderer.dispose(); renderer.domElement.remove(); api.current = null; };
+    const resize = () => { const [w, h] = [Math.max(1, el.clientWidth), Math.max(1, el.clientHeight)]; renderer.setPixelRatio(Math.min(2, shownIn.current.devicePixelRatio)); renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix(); render(); };
+    api.current = { root, render, fit, resize, wake: () => { queued = 0; render(); }, controls };
+    return () => { controls.dispose(); renderer.dispose(); renderer.domElement.remove(); api.current = null; };
   }, []);
 
+  // The picture follows into another window: a frame asked for in the old one may never come.
+  useEffect(() => {
+    api.current?.wake();
+    const ro = new (home as Window & typeof globalThis).ResizeObserver(() => api.current?.resize());
+    ro.observe(host.current!);
+    return () => ro.disconnect();
+  }, [home]);
   useEffect(() => { const c = api.current?.controls; if (c) { c.mouseButtons.LEFT = orbit ? THREE.MOUSE.ROTATE : THREE.MOUSE.PAN; c.touches.ONE = orbit ? THREE.TOUCH.ROTATE : THREE.TOUCH.PAN; } }, [orbit]);
   useEffect(() => (spin && api.current ? turning(api.current.controls) : undefined), [spin]);
   const first = useRef(true);
@@ -85,16 +94,13 @@ export function ProductView({ product, onClose }: { product: ProductSnapshot; on
   const { t, vis, lang } = useApp();
   const shape = product.shape;
   const picked = levelOf(product, vis);
-  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); }; addEventListener('keydown', k); return () => removeEventListener('keydown', k); }, [onClose]);
 
   const l = picked?.level;
   const omitted = Object.entries(l?.omitted ?? {});
   const box = shape?.box;
   const f = (x: number) => x.toLocaleString(lang, { maximumFractionDigits: 1 });
   return (
-    <div className="modal" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="dialog pview" role="dialog" aria-modal aria-label={t('Produktansicht', 'Product view')}>
-        <header><h2>{product.name}</h2><DetailSwitch shape={shape} /><button autoFocus onClick={onClose}>{t('Schließen', 'Close')}</button></header>
+    <Dialog id="product" title={product.name} cls="pview" free header={<DetailSwitch shape={shape} />} onClose={onClose}>
         <div className="pbody">
           <ProductCanvas product={product} />
           <div className="scroll"><section>
@@ -113,7 +119,6 @@ export function ProductView({ product, onClose }: { product: ProductSnapshot; on
             </div>}
           </section></div>
         </div>
-      </div>
-    </div>
+    </Dialog>
   );
 }

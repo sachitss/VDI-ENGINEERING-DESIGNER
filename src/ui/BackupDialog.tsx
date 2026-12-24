@@ -4,6 +4,7 @@ import { uid } from '../core/template';
 import { backups, folders, newFrom, type Archive, type Backup, type FolderState } from '../store/backup';
 import { db } from '../store/db';
 import { useApp } from './context';
+import { Dialog } from './Dialog';
 import { Pick } from './fields';
 
 export const INTERVALS = [0, 5, 10, 15, 30, 60];
@@ -30,7 +31,6 @@ export function BackupDialog({ stored, every, setEvery, backUp, load, download, 
     setFolder(await folders.state());
   }, [stored]);
   useEffect(() => { void refresh().catch(() => undefined); }, [refresh]);
-  useEffect(() => { const h = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); }; addEventListener('keydown', h); return () => removeEventListener('keydown', h); }, [onClose]);
   /** Runs an action, then shows the new state or the error. */
   const act = (f: () => Promise<unknown>) => () => {
     setSure(null);
@@ -68,9 +68,7 @@ export function BackupDialog({ stored, every, setEvery, backUp, load, download, 
   const twice = (key: string, label: string, run: () => void) => <button className="danger" onClick={sure === key ? run : () => setSure(key)}>{sure === key ? t('Wirklich löschen?', 'Really delete?') : label}</button>;
 
   return (
-    <div className="modal" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="dialog backup" role="dialog" aria-modal aria-label={t('Sicherung', 'Backup')}>
-        <header><h2>{t('Sicherung', 'Backup')}</h2><button autoFocus onClick={onClose}>{t('Schließen', 'Close')}</button></header>
+    <Dialog id="backup" title={t('Sicherung', 'Backup')} cls="backup" onClose={onClose}>
         <div className="scroll">
           {!stored ? <section>
             <div className="note warning"><b>{t('Automatisches Speichern ist hier nicht möglich', 'Auto save is not possible here')}</b>{t('Diese Vorschau oder dieser Browser sperrt den Speicher. Die Datei in Edge oder Chrome öffnen, oder das Projekt als Datei sichern.', 'This preview or browser blocks the storage. Open the file in Edge or Chrome, or save the project as a file.')}</div>
@@ -111,7 +109,6 @@ export function BackupDialog({ stored, every, setEvery, backUp, load, download, 
             </section>
           </>}
         </div>
-      </div>
-    </div>
+    </Dialog>
   );
 }

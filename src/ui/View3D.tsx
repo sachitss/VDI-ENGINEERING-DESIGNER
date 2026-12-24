@@ -9,6 +9,7 @@ import { colourOf } from '../core/extra';
 import { LOOP, shellOf } from '../core/house';
 import { roofOf, roofSolids } from '../core/roof';
 import type { AnyShape } from '../core/solid';
+import { sizeByDn } from '../core/pipes';
 import type { Solution } from '../core/engine';
 import type { Vec3 } from '../core/geometry';
 import { addDimension, between, dimensionOf, withRoom } from '../core/measure';
@@ -99,7 +100,7 @@ function mesh(sh: AnyShape, mat: THREE.Material): THREE.Mesh {
  * Where the manufacturer geometry of a component goes in the scene. Null if it cannot be placed:
  * no product, no geometry at this level, or no straight run between two connections.
  */
-function placed(sol: Solution, id: string, detail: Vis['detail']): { level: ShapeLevel; used: 'coarse' | 'fine'; matrix: THREE.Matrix4 } | null {
+export function placed(sol: Solution, id: string, detail: Vis['detail']): { level: ShapeLevel; used: 'coarse' | 'fine'; matrix: THREE.Matrix4 } | null {
   const free = sol.design.free?.find((x) => x.id === id);
   const shape = (free ?? sol.design.overrides[id])?.product?.shape;
   const picked = pickLevel(shape, detail);
@@ -121,7 +122,7 @@ function placed(sol: Solution, id: string, detail: Vis['detail']): { level: Shap
     return { ...picked, matrix: new THREE.Matrix4().setPosition(at).multiply(new THREE.Matrix4().makeRotationY(-(sol.design.building?.outdoor?.turns ?? sol.geo.spots.get(id)?.turns ?? 0) * Math.PI / 2)).multiply(new THREE.Matrix4().makeScale(0.001, 0.001, 0.001)).multiply(UPRIGHT).multiply(new THREE.Matrix4().setPosition(centre.negate())) };
   }
   const [a, b] = [sol.geo.ports.get(`${id}|${c.kind === 'mix3' ? 'a' : 'in'}`), sol.geo.ports.get(`${id}|out`)];
-  if (!shape.axis || !a || !b) return null;
+  if (!shape.axis || !a || !b || c.kind === 'consumer') return null;
   // The bypass reaches a mixing valve from the return pipe (+x); handles and drives point into the room (+y).
   const branch = c.kind === 'mix3' && !!shape.axis.branch;
   const spot = sol.geo.spots.get(id);
@@ -155,7 +156,26 @@ function buildScene(sol: Solution, vis: Vis, ink: string): THREE.Group {
     if (!p || pts.length < 2) continue;
     const r = sol.sizes.pipes.get(id)!.size.od / 2000;
     const n = Math.max(2, (pts.length - 1) * 14);
-    const curve = pipeCurve(pts, r * 2);
+    // A product of another nominal size takes a reducer, as in the bill of materials.
+    const line = [...pts];
+    const cones: THREE.Mesh[] = [];
+    for (const [end, i, k] of [[p.from.c, 0, 1], [p.to.c, pts.length - 1, pts.length - 2]] as const) {
+      const dn = sol.design.overrides[end]?.product?.props.dn?.value;
+      const to = dn && sizeByDn(sol.design.rules.material, dn).od / 2000;
+      if (!to || Math.abs(to - r) < 0.001) continue;
+      const [a, b] = [V(pts[i]!), V(pts[k]!)];
+      const l = Math.min(Math.max(0.03, Math.abs(to - r) * 2.5), a.distanceTo(b) * 0.45);
+      if (l < 0.005) continue;
+      const u = b.sub(a).normalize();
+      const cone = new THREE.Mesh(new THREE.CylinderGeometry(r, to, l, 18), paint(look(p), vis));
+      cone.position.copy(a).addScaledVector(u, l / 2);
+      cone.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), u);
+      cone.userData.id = id;
+      cones.push(cone);
+      line[i] = [pts[i]![0] + u.x * l, pts[i]![1] + u.z * l, pts[i]![2] + u.y * l];
+    }
+    g.add(...cones);
+    const curve = pipeCurve(line, r * 2);
     const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, n, r, 18), paint(look(p), vis));
     tube.userData.id = id;
     g.add(tube);

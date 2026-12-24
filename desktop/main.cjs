@@ -1,5 +1,5 @@
 // Desktop window for the designer. The page is the same single file as in the browser and has no access to Node.
-const { app, BrowserWindow, dialog, Menu, net, protocol, session, shell } = require('electron');
+const { app, BrowserWindow, dialog, Menu, net, protocol, screen, session, shell } = require('electron');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
@@ -18,10 +18,18 @@ else {
     });
     win.once('ready-to-show', () => { win.maximize(); win.show(); });
     win.on('closed', () => { win = null; });
-    win.webContents.setWindowOpenHandler(({ url }) => {
+    win.webContents.setWindowOpenHandler(({ url, frameName }) => {
       if (/^https:\/\//.test(url)) shell.openExternal(url);
+      // Windows of the program that the user puts beside it or on the next monitor. They stay in front of the main window and close with it.
+      if (url === 'about:blank' && frameName.startsWith('ved-')) return { action: 'allow', overrideBrowserWindowOptions: { parent: win, minWidth: 560, minHeight: 360, backgroundColor: '#17252b', autoHideMenuBar: true } };
       // The report opens as a page of the program itself.
       return { action: url.startsWith('blob:designer://') || url === 'about:blank' ? 'allow' : 'deny' };
+    });
+    // A monitor may be gone since the last time.
+    win.webContents.on('did-create-window', (child) => {
+      const b = child.getBounds();
+      const seen = screen.getAllDisplays().some(({ workArea: a }) => b.x + b.width > a.x + 100 && b.x < a.x + a.width - 100 && b.y >= a.y - 10 && b.y < a.y + a.height - 60);
+      if (!seen) child.center();
     });
     // The page asks to stay while something is not saved; without this question the window could not be closed.
     win.webContents.on('will-prevent-unload', (e) => {

@@ -159,7 +159,7 @@ export type PropKey =
 /** A value with the VDI field it was read from, e.g. "700-F06" or "970/40" for geometry 40. */
 export interface ProductProp { value: number; field: string }
 
-type P3 = [number, number, number];
+export type P3 = [number, number, number];
 
 /** Building blocks of VDI 3805 record 970.02 and 970.03 this application can draw. */
 export type SolidType = 'QUAD' | 'ZYLI' | 'KEGL' | 'KUGL' | 'RURO' | 'TOBO' | 'VKNT' | 'DREI' | 'REKA' | 'RERU' | 'TRAN' | 'ROTA';
@@ -260,6 +260,8 @@ export interface Override {
   reversed?: boolean;
   product?: ProductSnapshot;
   clear?: Clear;
+  /** Connections of the generator product that carry the heating water, as positions in the list of the manufacturer. */
+  joints?: { out?: number; in?: number };
 }
 
 /** Surface a free-standing product is fixed to or stands on. */

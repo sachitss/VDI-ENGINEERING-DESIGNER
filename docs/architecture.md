@@ -85,3 +85,7 @@ Each number carries its origin: input, catalogue, calculated, estimate or missin
 4. Ventilation with parts 5, 7, 16 and 35; sanitary with part 17.
 5. IFC import and building context, multi-user projects, Revit and AutoCAD through the kit's plug-ins.
 6. Electrical and fire protection systems, project approval workflow.
+
+## Pipes and product connections
+
+`src/core/joints.ts` turns the connections of a product (record 970.01) into places in the room. `geometry.ts` lays the plant first and then runs the pipes to the generator's own connections, leaving 0.3 m beside and behind it. Pipes laid with *Connect* move to the most similar connection when a product changes and never disappear. `test/joints.test.ts` checks that every pipe ends where the product has its connection.

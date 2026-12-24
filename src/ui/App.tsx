@@ -41,6 +41,7 @@ import { ClashFields, DimFields, GridFields } from './Measure';
 import { Ctx, DIM, VIS, type DimOptions, type Camera, type Placing, type Vis, type Form, type DrawTool, type Drawing, type PlanShow, type Snap, type Tool, type ZoomStep } from './context';
 import { FloorPlan } from './FloorPlan';
 import { freeRoom, HeaterFields, ITEM_NAME, RoomFields, USE } from './House';
+import { Dialog } from './Dialog';
 import { InsertDialog } from './InsertDialog';
 import { STAIR, STAIR_TYPES } from '../core/stairs';
 import { SHORT } from './Stairs';
@@ -686,17 +687,19 @@ export function App() {
     const k = e.key.toLowerCase();
     if (mod && e.key === 'F1') { e.preventDefault(); setFolded(!folded); return; }
     if (mod && (k === 's' || k === 'o')) { e.preventDefault(); run(k === 's' ? c.save : c.open); return; }
+    const beside = !!(e.target as Element).closest?.('.floating');
     if (e.key === 'Escape') {
+      if (beside) return;
       // The first Escape ends a tool, a dialog or a drag, the next one clears the selection.
       const busy = armed || placing || draw || tool || form || help || menu || vis.measure || e.defaultPrevented || (e.target as Element).closest?.('input, select, textarea') || document.querySelector('.modal');
       if (!busy && picked.length) pick([]);
       arm(null); setDrawState(null); setVis({ measure: false }); setHelp(null); setToolState(null); setFormState(null);
     }
     // A field without unsaved typing leaves undo to the design; the browser would only change the text of some field.
-    if (mod && (k === 'z' || k === 'y') && !shown && !help && !saving && !cleaning && !catalogue && insert === null && (e.target as HTMLElement).closest('input[data-clean=true],select')) { e.preventDefault(); run(k === 'y' || e.shiftKey ? c.redo : c.undo); return; }
+    if (mod && (k === 'z' || k === 'y') && !beside && !help && !saving && !cleaning && !catalogue && (e.target as HTMLElement).closest('input[data-clean=true],select')) { e.preventDefault(); run(k === 'y' || e.shiftKey ? c.redo : c.undo); return; }
     if (e.altKey || (e.target as HTMLElement).closest('input:not([type=checkbox]):not([type=range]),select,textarea')) return;
     if (!mod && (k === 'g' || k === 'd')) { run(k === 'g' ? c.coarse : c.fine); return; }
-    if (shown || help || saving || cleaning || catalogue || insert !== null) return;
+    if (beside || help || saving || cleaning || catalogue) return;
     if (!mod && (k === '+' || k === '-')) { e.preventDefault(); run(k === '+' ? c.zoomIn : c.zoomOut); return; }
     if (menu) setMenu(null);
     if (!mod && k === 'r' && placing?.mode === 'room') { setPlacing({ ...placing, turns: ((placing.turns + 1) % 4) as 0 | 1 | 2 | 3 }); return; }
@@ -724,6 +727,9 @@ export function App() {
   const closeCleaning = useCallback(() => setCleaning(false), []);
   const closeSaving = useCallback(() => { setSaving(false); void folders.state().then((f) => setFolderOk(!f || f.ready)).catch(() => undefined); }, []);
   const closeInsert = useCallback(() => { setInsert(null); setTargets([]); }, []);
+  // The project can change while the window is open; it closes when its objects are gone.
+  const gone = insert !== null && targets.length > 0 && !targets.every((id) => sol.net.components.has(id) || project.design.free?.some((x) => x.id === id));
+  useEffect(() => { if (gone) closeInsert(); }, [gone, closeInsert]);
   const closeCatalogue = useCallback(() => setCatalogue(false), []);
   const closeMenu = useCallback(() => setMenu(null), []);
   const closeProduct = useCallback(() => show(null), []);
@@ -751,18 +757,17 @@ export function App() {
           onKeyDown={(e) => { const d = { ArrowLeft: 20, ArrowRight: -20 }[e.key]; if (d) { e.preventDefault(); widen(wide + d); } }} />}
         {panels.right ? <Properties onHide={() => fold('right')}>{!panels.bottom && <Powered />}</Properties> : <button className="strip right" aria-label={t('Rechtes Fenster ausklappen', 'Expand the right panel')} onClick={() => fold('right')}><i>«</i><span>{t('Eigenschaften', 'Properties')}</span></button>}
         {panels.bottom ? <div className="foot"><BottomPanel tab={bottomTab} setTab={setBottomTab} onHide={() => fold('bottom')} /><Powered /></div> : <button className="strip bottom" aria-label={t('Unteres Fenster ausklappen', 'Expand the bottom panel')} onClick={() => fold('bottom')}><i>▴</i><span>{t('Prüfung', 'Checks')}: {sol.issues.filter((x) => x.severity === 'error').length} {t('Fehler', 'errors')}, {sol.issues.filter((x) => x.severity === 'warning').length} {t('Warnungen', 'warnings')}</span></button>}
-        {insert !== null && products && <InsertDialog part={insert} setPart={setInsert} targets={targets} onClose={closeInsert} />}
+        {insert !== null && !gone && products && <InsertDialog part={insert} setPart={setInsert} targets={targets} onClose={closeInsert} />}
         {catalogue && <CatalogueDialog dbs={dbs} parts={active} inUse={inUse} setGroups={setGroups} single={single} kept={kept} busy={reading} unpacking={unpacking} add={(f) => void openDatabases(f, true)} remove={(f) => { setChoice(ALL); void setDbs(dbs.filter((d) => d.file !== f)); }} back={() => { setSingle(null); setChoice(ALL); }}
           save={(list) => save(`${list.length < dbs.length ? `${project.name.replace(/[^\p{L}\p{N}_-]+/gu, '_')}_${t('Produktgruppen', 'product-groups')}` : t('Hauptdatenbank', 'Main-database')}_${new Date().toISOString().slice(0, 10)}${FILE_END}`, new Blob(pieces(list.map((d) => d.part))), 'application/octet-stream')} onClose={closeCatalogue} />}
         {menu && <ContextMenu x={menu.x} y={menu.y} title={menuTitle} items={menuItems} onClose={closeMenu} />}
         {cleaning && <PurgeDialog apply={applyPurge} onClose={closeCleaning} />}
         {saving && <BackupDialog stored={stored === 'yes'} every={every} setEvery={setEvery} backUp={backUp} load={load} download={save} onClose={closeSaving} />}
         {shown && <ProductView product={shown} onClose={closeProduct} />}
-        {help && <div className="modal" onMouseDown={(e) => { if (e.target === e.currentTarget) setHelp(null); }}><div className="dialog small" role="dialog" aria-modal aria-label={help === 'keys' ? t('Tastenkürzel', 'Shortcuts') : t('Über', 'About')}>
-          <header><h2>{help === 'keys' ? t('Tastenkürzel', 'Shortcuts') : APP_NAME}</h2><button autoFocus onClick={() => setHelp(null)}>{t('Schließen', 'Close')}</button></header>
+        {help && <Dialog id="help" title={help === 'keys' ? t('Tastenkürzel', 'Shortcuts') : APP_NAME} cls="small" onClose={() => setHelp(null)}>
           <div className="scroll"><section>{help === 'keys' ? <dl>{shortcuts.map((x) => [<dt key={`${x.label}k`}>{x.key}</dt>, <dd key={x.label}>{x.label}</dd>])}<dt>{t('Strg+Klick, Strg+Rechtsklick', 'Ctrl+click, Ctrl+right-click')}</dt><dd>{t('Zur Auswahl dazunehmen oder herausnehmen', 'Add to or take out of the selection')}</dd><dt>{t('Pfeiltasten, Bild auf/ab', 'Arrow keys, Page up/down')}</dt><dd>{t('Auswahl um die Rasterweite verschieben, mit Umschalt um 1 cm', 'Move the selection by the grid step, with Shift by 1 cm')}</dd><dt>{t('Ziehen in 3D', 'Drag in 3D')}</dt><dd>{t('Objekt verschieben, mit Umschalt nur hoch und runter', 'Move an object, with Shift only up and down')}</dd><dt>{t('Strg+F1', 'Ctrl+F1')}</dt><dd>{t('Menüband ein- oder ausklappen', 'Show or hide the ribbon')}</dd></dl>
             : <><p>{t(`Version ${VERSION}. Produktdaten kommen aus der Access-Datenbank des VDI DMS Kit. Ergebnisse sind nicht zertifiziert und vor der Ausführung fachlich zu prüfen.`, `Version ${VERSION}. Product data come from the Access database of the VDI DMS Kit. Results are not certified and need professional review before construction.`)}</p><Powered /></>}</section></div>
-        </div></div>}
+        </Dialog>}
         {toast && <div className={`toast${toast.bad ? ' bad' : ''}`} role="status"><pre>{toast.text}</pre><button onClick={() => setToast(null)}>OK</button></div>}
         <input ref={file} type="file" hidden multiple accept=".accdb,.mdb,.vedcat" onChange={(e) => { const f = [...e.target.files ?? []]; e.target.value = ''; void openDatabases(f); }} />
         <input ref={projectFile} type="file" hidden accept=".json" onChange={(e) => { const f = e.target.files?.[0]; if (f) void openProject(f); e.target.value = ''; }} />

@@ -3,9 +3,10 @@ import { ArrangeForm, PlaceRows, SelectionProps } from './Arrange';
 import { editFree, removeItem, setOverride } from '../core/edit';
 import { onWall, supportOf, type Vec3 } from '../core/geometry';
 import { Swatch } from './Library';
+import { heatingJoints } from '../core/joints';
 import { objectOf } from '../core/objects';
 import { systemOf } from '../core/systems';
-import { fullName, type CircuitInput, type ConsumerInput, type Material, type ProductSnapshot, type PropKey } from '../core/model';
+import { fullName, type CircuitInput, type ConsumerInput, type Material, type Override, type ProductSnapshot, type PropKey } from '../core/model';
 import { PIPE_SIZES, PIPE_STANDARD, PIPE_DENSITY, ROUGHNESS, type PipeSize } from '../core/pipes';
 import { uid } from '../core/template';
 import { CONSUMER, fmt, issueText, KIND, nameOf } from '../i18n';
@@ -190,7 +191,7 @@ function CompProps({ id }: { id: string }) {
       {o?.product && <Fold id="product" title={t('Produkt', 'Product')} open>
         <ProductRows product={o.product} />
         {o.product.shape && !o.product.shape.axis && c.kind !== 'generator' && <div className="note">{t('Das Produkt hat keine zwei gegenüberliegenden Anschlüsse. In der Anlage bleibt deshalb das Symbol; die echte Form zeigt die Produktansicht.', 'The product has no two opposite connections. The plant therefore keeps the symbol; the product view shows the real shape.')}</div>}
-        {o.product.shape && c.kind === 'generator' && <div className="note">{t('Die Rohre enden an angenommenen Stellen, nicht an den Anschlüssen des Herstellers.', 'The pipes end at assumed positions, not at the manufacturer’s connections.')}</div>}
+        {c.kind === 'generator' && <GeneratorJoints o={o} set={set} />}
         <div className="addrow">{(o.product.shape?.coarse || o.product.shape?.fine) && <button onClick={() => show(o.product!)}>{t('Produktansicht', 'Product view')}</button>}
         <button onClick={() => set({ product: undefined })}>{t('Zuordnung lösen', 'Unassign')}</button></div>
       </Fold>}
@@ -203,6 +204,27 @@ function CompProps({ id }: { id: string }) {
       {c.circuit && <section><button className="link" onClick={() => select(`circuit:${c.circuit}`)}>{t('Heizkreis bearbeiten', 'Edit circuit')}</button></section>}
     </div>
   );
+}
+
+/** Which connections of the generator carry the heating water. The catalogue names their direction, not what flows. */
+function GeneratorJoints({ o, set }: { o: Override; set: (p: Partial<Override>) => void }) {
+  const { lang, t } = useApp();
+  const ports = o.product?.shape?.ports ?? [];
+  const now = heatingJoints(o);
+  if (!now) return <div className="note">{t('Die Rohre enden an angenommenen Stellen: Das Produkt nennt keinen Eintritt und Austritt.', 'The pipes end at assumed positions: the product states no inlet and outlet.')}</div>;
+  const box = o.product!.shape!.box!;
+  const name = (i: number) => {
+    const p = ports[i]!;
+    const k = [0, 1, 2].reduce((m, j) => (Math.abs(p.d[j]!) > Math.abs(p.d[m]!) ? j : m), 0);
+    const side = ([[['links', 'left'], ['rechts', 'right']], [['vorn', 'front'], ['hinten', 'back']], [['unten', 'bottom'], ['oben', 'top']]] as [string, string][][])[k]![p.d[k]! > 0 ? 1 : 0]!;
+    return `${i + 1}: ${{ in: t('Eintritt', 'inlet'), out: t('Austritt', 'outlet'), '': t('ohne Richtung', 'no direction') }[p.flow]}, ${t(...side)}, ${t('Höhe', 'height')} ${fmt(lang, p.o[2] - box.min[2], 0)} mm`;
+  };
+  const list = ports.map((_, i) => [String(i), name(i)] as const);
+  return <>
+    <Pick label={t('Anschluss Vorlauf', 'Supply connection')} value={String(now.out)} options={list.filter(([i]) => Number(i) !== now.in)} onChange={(v) => set({ joints: { in: now.in, out: Number(v) } })} />
+    <Pick label={t('Anschluss Rücklauf', 'Return connection')} value={String(now.in)} options={list.filter(([i]) => Number(i) !== now.out)} onChange={(v) => set({ joints: { out: now.out, in: Number(v) } })} />
+    {!now.sure && <div className="note warning"><b>{t('Anschlüsse bitte prüfen', 'Please check the connections')}</b>{t('Der Katalog nennt nur Eintritt und Austritt, nicht das Medium. Vorgeschlagen sind die jeweils ersten.', 'The catalogue names only inlet and outlet, not what flows. The first of each is proposed.')} <button onClick={() => set({ joints: { out: now.out, in: now.in } })}>{t('So übernehmen', 'Accept')}</button></div>}
+  </>;
 }
 
 /** Operating point and position of a component, taken from the pipe that reaches it and from the 3D geometry. */

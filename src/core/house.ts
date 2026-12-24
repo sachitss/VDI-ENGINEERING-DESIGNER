@@ -79,7 +79,17 @@ export function buildHouse({ design, net, sizes, ports, bodies, routes, ends, ce
   const straight = (a: string, z: string, pts: Vec3[]) => { for (const p of net.pipes.values()) if (p.from.c === a && p.to.c === z) { routes.set(p.id, tidy(pts)); return; } };
   const body = (comp: string, shape: Shape, basis: Body['basis'] = 'placeholder', detail = false) => bodies.push({ comp, shape, basis, ...(detail && { detail }) });
   const r = (comp: string) => { const dn = sizes.comps.get(comp); return Math.max(0.018, dn ? dn / 1000 : 0.018); };
-  const inline = (comp: string, a: Vec3, z: Vec3) => { ports.set(`${comp}|in`, a); ports.set(`${comp}|out`, z); ports.set(`${comp}|mid`, a.map((v, k) => (v + z[k]!) / 2) as Vec3); body(comp, { type: 'cyl', a, b: z, r: r(comp) }); };
+  /** Sets a valve between two points. A product with its own length keeps the middle, or with `hold` the end next to the heater. Returns its two ends. */
+  const inline = (comp: string, from: Vec3, to: Vec3, hold?: 'from' | 'to'): [Vec3, Vec3] => {
+    const own = design.overrides[comp]?.product?.props.length?.value;
+    const [l, now] = [own ? own / 1000 : 0, Math.hypot(...from.map((v, k) => to[k]! - v))];
+    const u = from.map((v, k) => (to[k]! - v) / now);
+    const more = l ? l - now : 0;
+    const [p, q] = hold === 'from' ? [0, more] : hold === 'to' ? [more, 0] : [more / 2, more / 2];
+    const [a, z] = [from.map((v, k) => v - u[k]! * p) as Vec3, to.map((v, k) => v + u[k]! * q) as Vec3];
+    ports.set(`${comp}|in`, a); ports.set(`${comp}|out`, z); ports.set(`${comp}|mid`, a.map((v, k) => (v + z[k]!) / 2) as Vec3); body(comp, { type: 'cyl', a, b: z, r: r(comp) });
+    return [a, z];
+  };
 
   // ---- Ends in the plant room ----
   for (const e of ends) {
@@ -124,8 +134,9 @@ export function buildHouse({ design, net, sizes, ports, bodies, routes, ends, ce
         const head = net.components.has(cv) ? cv : id(u);
         const before: Vec3[] = i && src === `${c.id}.ts${i - 1}` ? [pt(sCell(i - 1), zs), S(zs)] : [S(zs)];
         let out: string;
-        if (u.valve) { inline(cv, S(z0 + 0.56), S(z0 + 0.5)); out = `${cv}|out`; if (src) straight(src, cv, [...before, S(z0 + 0.56)]); } else out = '';
-        const exit: Port = { st, cell: sc, way: out ? [S(lower), S(z0 + 0.5)] : [S(lower), S(zs)], both: false };
+        const [vi, vo] = u.valve ? inline(cv, S(z0 + 0.56), S(z0 + 0.5)) : [S(zs), S(zs)];
+        if (u.valve) { out = `${cv}|out`; if (src) straight(src, cv, [...before, vi]); } else out = '';
+        const exit: Port = { st, cell: sc, way: out ? [S(lower), vo] : [S(lower), S(zs)], both: false };
         if (out) at.set(out, exit);
         else if (net.components.has(ts)) at.set(`${ts}|branch`, exit);
         else if (src) at.set(`${src}|run`, { ...exit, way: [S(lower), S(zs), pt(sCell(i - 1), zs)] });
@@ -133,12 +144,12 @@ export function buildHouse({ design, net, sizes, ports, bodies, routes, ends, ce
         // Main supply enters at the first tee, or at the only zone.
         if (!i) {
           const feed: Port = { st, cell: feedS, way: [pt(feedS, lower), pt(feedS, zs), S(zs)], both: false };
-          if (n > 1) at.set(`${ts}|in`, feed); else if (u.valve) at.set(`${head}|in`, { ...feed, way: [...feed.way, S(z0 + 0.56)] });
+          if (n > 1) at.set(`${ts}|in`, feed); else if (u.valve) at.set(`${head}|in`, { ...feed, way: [...feed.way, vi] });
         }
         // Return: from the zone up to the lower bar.
         const entry = u.balancing ? `${bal}|in` : '';
-        if (u.balancing) inline(bal, R(z0 + 0.28), R(z0 + 0.34));
-        const back: Port = { st, cell: rc, way: [R(lower), R(u.balancing ? z0 + 0.28 : zr)], both: false };
+        const [bi, bo] = u.balancing ? inline(bal, R(z0 + 0.28), R(z0 + 0.34)) : [R(zr), R(zr)];
+        const back: Port = { st, cell: rc, way: [R(lower), bi], both: false };
         if (entry) at.set(entry, back);
         const seq = order === 'direct' ? [...Array(n).keys()].reverse() : [...Array(n).keys()];
         const k = seq.indexOf(i);
@@ -146,12 +157,12 @@ export function buildHouse({ design, net, sizes, ports, bodies, routes, ends, ce
         const next = k ? tr(i) : n > 1 ? tr(seq[1]!) : null;
         const tail: Vec3[] = k ? [R(zr)] : next ? [R(zr), pt(rCell(seq[1]!), zr)] : [R(zr)];
         if (k) setTee(tr(i), back, R(zr));
-        if (next && u.balancing) straight(bal, next, [R(z0 + 0.34), ...tail]);
+        if (next && u.balancing) straight(bal, next, [bo, ...tail]);
         else if (next) at.set(k ? `${next}|branch` : `${next}|run`, { ...back, way: [R(lower), ...tail] });
         if (k && k < n - 1) straight(tr(i), tr(seq[k + 1]!), [R(zr), pt(rCell(seq[k + 1]!), zr)]);
         if (k === n - 1) {
           const feed: Port = { st, cell: feedR, way: [pt(feedR, lower), pt(feedR, zr), R(zr)], both: false };
-          if (n > 1) at.set(`${tr(i)}|out`, feed); else if (u.balancing) at.set(`${bal}|out`, { ...feed, way: [...feed.way, R(z0 + 0.34)] });
+          if (n > 1) at.set(`${tr(i)}|out`, feed); else if (u.balancing) at.set(`${bal}|out`, { ...feed, way: [...feed.way, bo] });
         }
 
         // The zone itself: its connection is the point of the room nearest to the manifold.
@@ -212,9 +223,9 @@ export function buildHouse({ design, net, sizes, ports, bodies, routes, ends, ce
       const far = up ? 0 : Math.max(0.15, (z - end) / 2);
       const [v0, v1] = [end - dir * (0.12 + far), end - dir * (0.06 + far)];
       ports.set(`${id(u)}|in`, S(end)); ports.set(`${id(u)}|out`, back[back.length - 1]!); ports.set(`${id(u)}|mid`, S(end));
-      if (u.valve) { inline(cv, S(v0), S(v1)); at.set(`${cv}|in`, { ...ps, way: [S(z), S(v0)] }); straight(cv, id(u), [S(v1), S(end)]); }
+      if (u.valve) { const [a, q] = inline(cv, S(v0), S(v1), 'to'); at.set(`${cv}|in`, { ...ps, way: [S(z), a] }); straight(cv, id(u), [q, S(end)]); }
       else at.set(`${id(u)}|in`, { ...ps, way: [S(z), S(end)] });
-      if (u.balancing) { inline(bal, R(v1), R(v0)); at.set(`${bal}|out`, { ...pr, way: [R(z), R(v0)] }); straight(id(u), bal, [...back].reverse().concat([R(v1)])); }
+      if (u.balancing) { const [a, q] = inline(bal, R(v1), R(v0), 'from'); at.set(`${bal}|out`, { ...pr, way: [R(z), q] }); straight(id(u), bal, [...back].reverse().concat([a])); }
       else at.set(`${id(u)}|out`, { ...pr, way: [R(z), ...back] });
     });
   }

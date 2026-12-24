@@ -60,12 +60,35 @@ export function insertItem(d: Design, slot: Slot, kind: Kind, product?: ProductS
 }
 
 /** Gives a component or a free-standing product new product data and keeps all other settings. `space` is for the latter only. */
+/** Pipes laid with "Connect" move to the connection of the new product with the same flow and the most similar direction. */
+function rejoin(d: Design, id: string, old: ProductShape | undefined, now: ProductShape | undefined): void {
+  if (!old || !now || !d.links) return;
+  const used = new Set<number>();
+  for (const e of d.links.flatMap((l) => [l.a, l.b])) {
+    const was = e.id === id && e.port.startsWith('p') ? old.ports[Number(e.port.slice(1))] : undefined;
+    if (!was) continue;
+    let best = -1;
+    let most = -Infinity;
+    now.ports.forEach((p, i) => {
+      if (used.has(i)) return;
+      const score = (p.flow === was.flow ? 10 : 0) + p.d[0] * was.d[0] + p.d[1] * was.d[1] + p.d[2] * was.d[2];
+      if (score > most + 1e-6) { most = score; best = i; }
+    });
+    if (best >= 0) { used.add(best); e.port = `p${best}`; }
+  }
+}
+
 export function assignProduct(d: Design, id: string, product: ProductSnapshot, space?: Pick<FreeProduct, 'box' | 'basis'>): Design {
   const next = cloneDesign(d);
   const free = next.free?.find((x) => x.id === id);
+  const old = free ? free.product : next.overrides[id]?.product;
+  rejoin(next, id, old?.shape, product.shape);
   if (free) {
     Object.assign(free, { product }, space);
-  } else next.overrides[id] = { ...next.overrides[id], product };
+  } else {
+    next.overrides[id] = { ...next.overrides[id], product };
+    if (old?.key !== product.key || old.manufacturer !== product.manufacturer) delete next.overrides[id].joints;
+  }
   return next;
 }
 

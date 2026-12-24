@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { distinct, repeated, type Stored } from '../products/catalogue';
 import { groupOf, partName, PRODUCT_GROUPS } from '../products/registry';
 import type { ProductDb } from '../products/types';
 import { useApp } from './context';
+import { Dialog } from './Dialog';
 
 const MB = (n: number, lang: string) => `${(n / 1e6).toLocaleString(lang, { maximumFractionDigits: 1 })} MB`;
 
@@ -18,7 +19,6 @@ export function CatalogueDialog({ dbs, parts, inUse, setGroups, single, kept, bu
   const { lang, t } = useApp();
   const input = useRef<HTMLInputElement>(null);
   const [sure, setSure] = useState('');
-  useEffect(() => { const h = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); }; addEventListener('keydown', h); return () => removeEventListener('keydown', h); }, [onClose]);
   const n = (x: number) => x.toLocaleString(lang);
   const all = useMemo(() => distinct(dbs), [dbs]);
   const twice = useMemo(() => repeated(dbs), [dbs]);
@@ -33,9 +33,7 @@ export function CatalogueDialog({ dbs, parts, inUse, setGroups, single, kept, bu
   const sum = (l: { variants: number }[]) => l.reduce((a, g) => a + g.variants, 0);
   const name = (g: { de: string; en: string }) => t(g.de, g.en);
   return (
-    <div className="modal" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="dialog backup" role="dialog" aria-modal aria-label={t('Hauptdatenbank', 'Main database')}>
-        <header><h2>{t('Hauptdatenbank', 'Main database')}</h2><button autoFocus onClick={onClose}>{t('Schließen', 'Close')}</button></header>
+    <Dialog id="catalogue" title={t('Hauptdatenbank', 'Main database')} cls="backup" onClose={onClose}>
         <div className="scroll">
           {single && <section><p>{t(`Zurzeit wird nur ${single.file} benutzt.`, `Only ${single.file} is in use at the moment.`)}</p>{dbs.length > 0 && <div className="addrow"><button onClick={back}>{t('Schließen und Hauptdatenbank nutzen', 'Close it and use the main database')}</button></div>}</section>}
           {rows.length > 0 && <section>
@@ -69,7 +67,6 @@ export function CatalogueDialog({ dbs, parts, inUse, setGroups, single, kept, bu
           </section>
         </div>
         <input ref={input} type="file" hidden multiple accept=".accdb,.mdb,.vedcat" onChange={(e) => { const f = [...e.target.files ?? []]; e.target.value = ''; if (f.length) add(f); }} />
-      </div>
-    </div>
+    </Dialog>
   );
 }

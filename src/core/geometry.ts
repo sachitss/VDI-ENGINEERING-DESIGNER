@@ -4,6 +4,7 @@ import { faceToFace, flangeOd } from './pipes';
 import type { Sizes } from './sizing';
 import { frameOf, plantRoom } from './building';
 import { connect, hullOf, rotate, settle, type End, type Spot as Seat } from './place';
+import { branchAt, heatingJoints, placeJoints } from './joints';
 import { buildHouse, isRouted, unitSize, SECOND, type HouseResult } from './house';
 
 /** Metres. x along the manifold, y from the back wall into the room, z up. */
@@ -132,7 +133,7 @@ export function buildGeometry(design: Design, net: Network, sizes: Sizes): Geome
       const a = [...at] as Vec3; a[axis] += dir * gap;
       const b = [...a] as Vec3; b[axis] += dir * len;
       placeInline(c, a, b, dn, basis);
-      at = b;
+      at = [...b];
     }
     at[axis] += dir * gap;
     return at;
@@ -148,6 +149,11 @@ export function buildGeometry(design: Design, net: Network, sizes: Sizes): Geome
     ports.set(`${c.id}|${c.kind === 'mix3' ? 'a' : 'in'}`, a);
     ports.set(`${c.id}|out`, b);
     ports.set(`${c.id}|mid`, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2]);
+    if (c.kind === 'mix3') {
+      const t = branchAt(design.overrides[c.id]?.product?.shape);
+      const l = dist(a, b);
+      ports.set(`${c.id}|b`, t ? [a[0] + ((b[0] - a[0]) / l) * t.along + t.out, a[1], a[2] + ((b[2] - a[2]) / l) * t.along] : [...ports.get(`${c.id}|mid`)!]);
+    }
     bodies.push({ comp: c.id, shape: { type: 'cyl', a, b, r }, basis });
     // Handle or actuator: the product envelope reaches further on one side; it is turned towards the room.
     const reach = mm(design.overrides[c.id]?.product?.props.reach?.value ?? 0);
@@ -171,7 +177,9 @@ export function buildGeometry(design: Design, net: Network, sizes: Sizes): Geome
   const sepIsBuffer = plant.decoupling === 'buffer';
   const sepD = sepIsBuffer ? ((plant.bufferLitres / 1000) * 4 / (Math.PI * 2.2)) ** (1 / 3) : Math.max(sizes.separatorD, 0.12);
   const sepH = sepIsBuffer ? sepD * 2.2 : Math.max(1.2, sepD * 5);
-  const rowY = grid(split ? Math.max(0.25, sepD / 2 + 0.05) : Math.max(house ? 0.25 : 0.55, genSize[1] / 2 + 0.1));
+  /** Connections of the product itself. Behind the generator there has to be room for its pipes. */
+  const joints = heatingJoints(design.overrides.gen);
+  const rowY = grid(split ? Math.max(0.25, sepD / 2 + 0.05) : Math.max(house ? 0.25 : 0.55, genSize[1] / 2 + (joints ? 0.3 : 0.1)));
   const sepBase = sepIsBuffer ? 0.1 : 0.25;
   const zHigh = Math.min(sepBase + sepH * 0.88, (split ? 1.5 : genSize[2]) - 0.15);
   const zLow = sepBase + sepH * 0.12;
@@ -179,7 +187,9 @@ export function buildGeometry(design: Design, net: Network, sizes: Sizes): Geome
   const genX = 0.3;
   const inner = split ? 0 : genSize[0];
   const runLen = Math.max(inlineTotal(plantIds('s')), inlineTotal(plantIds('r')) + (split ? 0.75 : 0)) + 0.2;
-  const sepX = genX + inner + runLen + sepD / 2;
+  /** Beside a generator with own connections the pipes need room to come round. */
+  const lead = joints && !split ? 0.3 : 0;
+  const sepX = genX + inner + lead + runLen + sepD / 2;
   /** Ends of plant-room pipes that go on in the building. */
   const ends: { port: string; way: Vec3[] }[] = [];
   const ceiling: readonly [number, number] = house ? [round(room.height - house.drop), round(room.height - house.drop - SECOND)] : [0, 0];
@@ -211,7 +221,7 @@ export function buildGeometry(design: Design, net: Network, sizes: Sizes): Geome
   ports.set('sep|pOut', [sepX - sepD / 2, rowY, zLow]);
   ports.set('sep|sOut', [sepX + sepD / 2, rowY, zHigh]);
   ports.set('sep|sIn', [sepX + sepD / 2, rowY, zLow]);
-  stack(plantIds('s'), split ? [genX - gapLen, rowY, zHigh] : ports.get('gen|out')!, 0, 1);
+  stack(plantIds('s'), split ? [genX - gapLen, rowY, zHigh] : [genX + genSize[0] + lead, rowY, zHigh], 0, 1);
   const retEnd = stack(plantIds('r'), ports.get('sep|pOut')!, 0, -1);
   if (split) {
     const first = `plant.s.${plant.supply[0]!.id}`;
@@ -255,7 +265,7 @@ export function buildGeometry(design: Design, net: Network, sizes: Sizes): Geome
     const rItems = [...c.ret].reverse();
     let z = zRet + hR + 0.04;
     const valve = c.supply.find((x) => x.kind === 'mix3');
-    const valveZ = valve ? ports.get(`${c.id}.s.${valve.id}|mid`)![2] : 0;
+    const valveZ = valve ? ports.get(`${c.id}.s.${valve.id}|b`)![2] : 0;
     for (const it of rItems) {
       const id = `${c.id}.r.${it.id}`;
       const dn = dnOf(id);
@@ -267,10 +277,9 @@ export function buildGeometry(design: Design, net: Network, sizes: Sizes): Geome
     }
     if (valve && c.ret.some((x) => x.kind === 'bypassTee')) {
       const teeId = `${c.id}.r.${c.ret.find((x) => x.kind === 'bypassTee')!.id}`;
-      const v = ports.get(`${c.id}.s.${valve.id}|mid`)!;
+      const v = ports.get(`${c.id}.s.${valve.id}|b`)!;
       const t = ports.get(`${teeId}|mid`)!;
       ports.set(`${teeId}|byp`, t);
-      ports.set(`${c.id}.s.${valve.id}|b`, v);
       bypass.push([`${teeId}.byp>${c.id}.s.${valve.id}.b`, clean([t, [xr, ySup, t[2]], [xr, ySup, v[2]], v])]);
     }
     tops.push(topS[2], z + gapLen);
@@ -278,9 +287,24 @@ export function buildGeometry(design: Design, net: Network, sizes: Sizes): Geome
   });
 
   // ---- Own positions: from here on every port is where the engineer wants it ----
+  let real = false;
   const stay = new Set(circuits.flatMap((c) => c.consumers.map((u) => `${c.id}.${u.id}`)));
   const { spots, dirs } = settle(design, net, bodies, ports, (id) => stay.has(id) || (split && id === 'gen'));
-  const own = (port: string) => !!spots.get(port.slice(0, port.lastIndexOf('|')))?.own;
+  if (joints) {
+    const shape = design.overrides.gen!.product!.shape!;
+    const b = hullOf(bodies.find((x) => x.comp === 'gen')!.shape);
+    const list = placeJoints(shape.ports, shape.box!, [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, b.min[2]], split ? house!.outdoor!.turns : spots.get('gen')?.turns ?? 0);
+    for (const k of ['out', 'in'] as const) {
+      const { at, dir } = list[joints[k]]!;
+      const main = [0, 1, 2].reduce((m, i) => (Math.abs(dir[i]!) > Math.abs(dir[m]!) + 0.01 ? i : m), 0);
+      ports.set(`gen|${k}`, at);
+      dirs.set(`gen|${k}`, [0, 1, 2].map((i) => (i === main ? Math.sign(dir[i]!) : 0)) as Vec3);
+      const e = ends.find((x) => x.port === `gen|${k}`);
+      if (e) { const [low, top] = e.way.slice(-2) as [Vec3, Vec3]; e.way = clean([...connect({ at, dir: dirs.get(`gen|${k}`)! }, { at: low, dir: [0, 0, 1] }, 0.014, [{ box: b }], { ...room, length: 1e3, width: 1e3, height: 1e3 }), top]); }
+    }
+    real = true;
+  }
+  const own = (port: string) => (real && port.startsWith('gen|')) || !!spots.get(port.slice(0, port.lastIndexOf('|')))?.own;
   const placed = [...spots.values()].some((x) => x.own);
   /** Pipes with a moved end. They are laid last, around everything that is there by then. */
   const later: { id: string; a: End; b: End }[] = [];
@@ -307,7 +331,7 @@ export function buildGeometry(design: Design, net: Network, sizes: Sizes): Geome
     const pipe = [...net.pipes.values()].find((x) => `${x.from.c}|${x.from.p}` === port || `${x.to.c}|${x.to.p}` === port);
     return clean([...connect(p, { at: [to[0], to[1], ceiling[0]], dir: [0, 0, -1] }, pipe ? radius(pipe.id) : 0.014, solids(), room)]);
   };
-  for (const e of ends) if (own(e.port)) e.way = riser(e.port);
+  for (const e of ends) if (own(e.port) && !e.port.startsWith('gen|')) e.way = riser(e.port);
 
   // All branches leave through the back wall on two levels.
   const maxBranchOd = Math.max(...[...net.pipes.values()].filter((p) => p.circuit).map((p) => mm(sizes.pipes.get(p.id)!.size.od)), 0.03);

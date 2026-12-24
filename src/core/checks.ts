@@ -1,3 +1,4 @@
+import { heatingJoints } from './joints';
 import type { Clash } from './clash';
 import { isMixed, type FlowResult } from './flows';
 import { supportOf, type Geometry } from './geometry';
@@ -38,6 +39,7 @@ export function evaluate(design: Design, net: Network, flows: FlowResult, sizes:
 
   if (plant.generatorKw < flows.totalKw) add('error', 'thermal', 'generatorTooSmall', 'gen', { have: f(plant.generatorKw), need: f(flows.totalKw) });
   if (flows.secondaryMass > flows.generatorMass * 1.02) add('warning', 'hydraulics', 'secondaryAbovePrimary', 'sep', { sec: f(flows.secondaryMass, 0), prim: f(flows.generatorMass, 0), t: f(flows.headerSupplyT) });
+  if (heatingJoints(design.overrides.gen)?.sure === false) add('warning', 'data', 'generatorJoints', 'gen');
   if (!plant.supply.concat(plant.ret).some((x) => x.kind === 'safety')) add('error', 'assembly', 'noSafetyValve', 'gen');
   if (!plant.supply.concat(plant.ret).some((x) => x.kind === 'expansion')) add('error', 'assembly', 'noExpansion', 'gen');
   if (!plant.supply.concat(plant.ret).some((x) => x.kind === 'pump')) add('error', 'assembly', 'noPrimaryPump', 'gen');

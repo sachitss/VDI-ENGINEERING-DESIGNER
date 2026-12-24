@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { exchangeHints, findings, purge, type Finding, type Hint } from '../core/purge';
 import type { Project } from '../core/model';
 import { useApp } from './context';
+import { Dialog } from './Dialog';
 
 type Two = readonly [string, string];
 const KIND: Record<Finding['kind'], Two> = {
@@ -37,7 +38,6 @@ export function PurgeDialog({ apply, onClose }: { /** Makes a backup first; the 
   const list = useMemo(() => findings(project, sol), [project, sol]);
   const hints = useMemo(() => exchangeHints(project, sol), [project, sol]);
   const [picked, setPicked] = useState(() => new Set(list.filter((x) => x.sure).map((x) => x.key)));
-  useEffect(() => { const h = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); }; addEventListener('keydown', h); return () => removeEventListener('keydown', h); }, [onClose]);
   const put = (keys: string[], on: boolean) => setPicked((old) => { const next = new Set(old); for (const x of keys) if (on) next.add(x); else next.delete(x); return next; });
   const total = new TextEncoder().encode(JSON.stringify(project)).length;
   const kb = (n: number) => (n > 1e6 ? `${(n / 1e6).toLocaleString(lang, { maximumFractionDigits: 1 })} MB` : n >= 1000 ? `${Math.round(n / 1000)} kB` : `${n} Byte`);
@@ -59,9 +59,7 @@ export function PurgeDialog({ apply, onClose }: { /** Makes a backup first; the 
   };
   const some = (sure: boolean) => list.some((x) => x.sure === sure);
   return (
-    <div className="modal" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="dialog backup" role="dialog" aria-modal aria-label={t('Projekt bereinigen', 'Clean up project')}>
-        <header><h2>{t('Projekt bereinigen', 'Clean up project')}</h2><button autoFocus onClick={onClose}>{t('Schließen', 'Close')}</button></header>
+    <Dialog id="purge" title={t('Projekt bereinigen', 'Clean up project')} cls="backup" onClose={onClose}>
         <div className="scroll">
           <section>
             <h3>{t('Ungenutzte Daten', 'Unused data')}</h3>
@@ -78,7 +76,6 @@ export function PurgeDialog({ apply, onClose }: { /** Makes a backup first; the 
           </section>
         </div>
         <footer className="purgebar"><span>{t('Projektdatei', 'Project file')}: {kb(total)}{picked.size > 0 && `, ${t('davon gewählt', 'of which selected')}: ${kb(bytes)}`}</span><button className="primary" disabled={!picked.size} onClick={run}>{t(`${picked.size} Einträge entfernen`, `Remove ${picked.size} entries`)}</button></footer>
-      </div>
-    </div>
+    </Dialog>
   );
 }

@@ -1,5 +1,5 @@
 import { optionsFor } from '../products/choice';
-import { useDeferredValue, useEffect, useMemo, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { assignProduct, INSERTABLE, replaceFree } from '../core/edit';
 import { fullName, type Kind, type Mount } from '../core/model';
 import { fmt, KIND, nameOf } from '../i18n';
@@ -10,6 +10,7 @@ import { valuesOf } from '../products/nominal';
 import { partName, usualMount } from '../products/registry';
 import type { DbProduct } from '../products/types';
 import { useApp } from './context';
+import { Dialog } from './Dialog';
 import { DetailSwitch } from './DetailSwitch';
 import { Pick, Row } from './fields';
 import { ProductData } from './ProductData';
@@ -45,6 +46,14 @@ export function InsertDialog({ part, setPart, targets, onClose }: { part: number
   const [as, setAs] = useState('');
   const [wish, setWish] = useState('');
   const [hold, setHold] = useState<Mount | null>(null);
+  // The window stays open beside the project, so it can be given other objects.
+  const aim = targets.join();
+  const last = useRef(aim);
+  useEffect(() => {
+    if (last.current === aim) return;
+    last.current = aim;
+    setMaker(old?.manufacturer ?? (targets.length ? ANY : choice.maker)); setFile(''); setSeries(old?.series ?? ''); setFilterState(NO_FILTER); setPicked(null); setWish(''); setAs('');
+  }, [aim]);
   const mount = hold ?? usualMount(part);
   const q = useDeferredValue(filter);
   const parts = useMemo(() => [...new Set(db!.products.map((p) => p.part))].sort((a, b) => a - b), [db]);
@@ -84,7 +93,6 @@ export function InsertDialog({ part, setPart, targets, onClose }: { part: number
   const drawn = [product?.shape?.coarse, product?.shape?.fine].some((l) => l?.solids.length) && space?.basis !== 'dimensions';
   useEffect(() => { setHold(null); }, [part]);
   useEffect(() => { setAs(''); }, [variant?.series, part]);
-  useEffect(() => { const h = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); }; addEventListener('keydown', h); return () => removeEventListener('keydown', h); }, [onClose]);
 
   const own = variant?.kinds[0];
   const uses: [string, string][] = [
@@ -112,14 +120,12 @@ export function InsertDialog({ part, setPart, targets, onClose }: { part: number
   const named = targets.length > 1 ? t(`${targets.length} Objekte`, `${targets.length} objects`) : swap ? (free ? fullName(free.product) : nameOf(sol, targets[0]!, lang)) : '';
   const title = !swap ? t('Produkt einfügen', 'Insert product') : old ? `${t('Produkt tauschen', 'Replace product')}: ${named}` : `${t('Produkt zuordnen', 'Assign product')}: ${named}`;
   return (
-    <div className="modal" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="dialog insert" role="dialog" aria-modal aria-label={title}>
-        <header><h2>{title}</h2>
+    <Dialog id="insert" title={title} cls="insert" free onClose={onClose} header={<>
           <select aria-label={t('Blatt', 'Part')} value={part} onChange={(e) => { setPart(Number(e.target.value)); setSeries(''); }}>{parts.map((p) => <option key={p} value={p}>{t('Blatt', 'Part')} {p}: {partName(p, lang)}</option>)}</select>
           <select aria-label={t('Hersteller', 'Manufacturer')} value={now || ANY} onChange={(e) => { setMaker(e.target.value); setSeries(''); }}>{makers.length > 1 && <option value={ANY}>{t('Alle Hersteller', 'All manufacturers')}</option>}{makers.map((m) => <option key={m}>{m}</option>)}</select>
           {files.length > 1 && <select aria-label={t('Katalog', 'Catalogue')} value={from} onChange={(e) => { setFile(e.target.value); setSeries(''); }}><option value="">{t('Alle Kataloge', 'All catalogues')}</option>{files.map(([f]) => <option key={f}>{f}</option>)}</select>}
-          <input className="search" type="search" autoFocus value={filter.text} onChange={(e) => setFilter({ text: e.target.value })} placeholder={t('Produkt, Baureihe, EAN', 'Product, range, EAN')} aria-label={t('Suche', 'Search')} />
-          <button onClick={onClose}>{t('Schließen', 'Close')}</button></header>
+          <input className="search" type="search" data-first value={filter.text} onChange={(e) => setFilter({ text: e.target.value })} placeholder={t('Produkt, Baureihe, EAN', 'Product, range, EAN')} aria-label={t('Suche', 'Search')} />
+        </>}>
         <div className="ifilter" role="search" aria-label={t('Filter', 'Filter')}>
           <label>{t('Artikelnummer', 'Article number')} <input className="search" type="search" aria-label={t('Artikelnummer', 'Article number')} value={filter.article} onChange={(e) => setFilter({ article: e.target.value })} placeholder={t('auch nur ein Teil', 'a part is enough')} /></label>
           {([['dn', 'DN', dns], ['pn', 'PN', pns]] as const).map(([key, label, o]) => <label key={key}>{label} <select aria-label={label} value={filter[key]} disabled={!o.values.length} title={o.values.length ? undefined : t(`Keine ${label}-Angaben in diesen Daten`, `No ${label} values in these data`)} onChange={(e) => setFilter({ [key]: e.target.value })}><option value="">{t('Alle', 'All')}</option>{o.values.map(([v, n]) => <option key={v} value={v}>{label} {fmt(lang, v, Number.isInteger(v) ? 0 : 1)} ({n.toLocaleString(lang)}){key === 'dn' && v === pipe ? t(', wie die Leitung', ', like the pipe') : ''}</option>)}</select></label>)}
@@ -158,7 +164,6 @@ export function InsertDialog({ part, setPart, targets, onClose }: { part: number
             {product && <ProductData key={product.key} product={product} />}
           </div>
         </div>
-      </div>
-    </div>
+    </Dialog>
   );
 }

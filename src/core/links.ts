@@ -6,6 +6,7 @@ import type { Design, Link, LinkEnd, Network } from './model';
 import { PIPE_STANDARD, sizeByDn } from './pipes';
 import type { Sizes } from './sizing';
 import { hullOf } from './solid';
+import { placeJoints } from './joints';
 import { isSystem, systemId } from './systems';
 import { uid } from './template';
 
@@ -41,13 +42,7 @@ export function jointsOf(d: Design, net: Network, geo: Geometry, id: string): Jo
     const box = free ? free.box : shape.box!;
     const turns = free ? free.turns : d.building?.outdoor?.turns ?? geo.spots.get(id)?.turns ?? 0;
     const base: Vec3 | null = free ? [free.x, free.y, free.z] : body && [(body[0][0] + body[1][0]) / 2, (body[0][1] + body[1][1]) / 2, body[0][2]];
-    const [cos, sin] = ([[1, 0], [0, 1], [-1, 0], [0, -1]] as const)[turns];
-    // Product coordinates look at the front, the plan looks from above: y changes its sign.
-    const spin = ([x, y, z]: readonly number[]): Vec3 => [x! * cos + y! * sin, x! * sin - y! * cos, z!];
-    if (base) return shape.ports.map((p, i) => ({
-      port: `p${i}`, no: i + 1, flow: p.flow, basis: 'catalogue' as const, dir: spin(p.d).map((v) => Math.round(v * 1e6) / 1e6 + 0) as Vec3,
-      at: add(base, spin([p.o[0] - (box.min[0] + box.max[0]) / 2, p.o[1] - (box.min[1] + box.max[1]) / 2, p.o[2] - box.min[2]]), 0.001),
-    }));
+    if (base) return placeJoints(shape.ports, box, base, turns).map((j, i) => ({ ...j, port: `p${i}`, no: i + 1, flow: shape.ports[i]!.flow, basis: 'catalogue' as const }));
   }
   if (c && !c.kind.startsWith('header')) {
     const own = (['in', 'out'] as const).flatMap((k): Joint[] => { const at = geo.ports.get(`${id}|${k}`); return at ? [{ port: `n:${k}`, at, dir: [0, 0, 1], flow: k, basis: 'plant' }] : []; });
@@ -84,7 +79,15 @@ const lineOf = (geo: Geometry, id: string): Vec3[] | null => { const r = geo.rou
 function jointAt(d: Design, net: Network, geo: Geometry, e: LinkEnd): Joint | null {
   if (e.port.startsWith('t:')) { const l = lineOf(geo, e.id); const [f, side] = e.port.slice(2).split(':').map(Number); return l && onLine(l, f!, side); }
   if (e.port.startsWith('f')) { const b = envelope(geo, e.id); const [face, up] = e.port.slice(1).split(':').map(Number) as [number, number]; return b && FACES[face] && up >= 0 && up <= 1 ? onFace(b, face, up) : null; }
-  return jointsOf(d, net, geo, e.id).find((j) => j.port === e.port) ?? null;
+  const all = jointsOf(d, net, geo, e.id);
+  const same = all.find((j) => j.port === e.port);
+  if (same) return same;
+  // Another product may have other connections: the pipe then takes a free one, or the side of the envelope, and stays.
+  const taken = new Set((d.links ?? []).flatMap((l) => [l.a, l.b]).filter((x) => x !== e && x.id === e.id).map((x) => x.port));
+  const free = all.filter((j) => !taken.has(j.port));
+  const next = free.find((j) => j.flow === e.port.slice(2)) ?? free[0] ?? all[0];
+  const body = envelope(geo, e.id);
+  return next ? { ...next, basis: 'assumed' } : body && onFace(body, 1, 0.5);
 }
 
 const dnOf = (d: Design, net: Network, sizes: Sizes, id: string): number | null => productOf(d, id)?.props.dn?.value ?? (net.components.get(id)?.kind.startsWith('header') ? null : sizes.comps.get(id) ?? sizes.pipes.get(id)?.size.dn ?? null);
