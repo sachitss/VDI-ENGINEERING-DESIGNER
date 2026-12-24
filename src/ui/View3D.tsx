@@ -13,14 +13,14 @@ import { sizeByDn } from '../core/pipes';
 import type { Solution } from '../core/engine';
 import type { Vec3 } from '../core/geometry';
 import { addDimension, between, dimensionOf, withRoom } from '../core/measure';
-import { spaces } from '../core/space';
+import { shownSpaces, spaces } from '../core/space';
 import { arranged, axisBoxes, boxes, clickSelects, copies, groupsOf, intoRoom, isMovable, mirror, mirrored, moveBy, snapBox, toggle, union, unitsOf, withBundles, type Axis, type Box, type SnapOptions } from '../core/arrange';
 import { addFree, editFree } from '../core/edit';
 import { freeBox, onWall, quarters, supportOf } from '../core/geometry';
 import { fullName, type Dimension, type FreeProduct, type Pipe, type ShapeLevel } from '../core/model';
 import { nameOf } from '../i18n';
 import { useApp, type Camera, type Placing, type Vis } from './context';
-import { dimLines, dimText, SPACE_COLOUR, spaceName } from './Measure';
+import { dimLines, dimText, SPACE_COLOUR, SpaceLegend } from './Measure';
 import { turning, useInk, ViewStyle } from './ViewStyle';
 import { StoreyBar } from './FloorPlan';
 import { DetailSwitch } from './DetailSwitch';
@@ -140,6 +140,15 @@ export function detailCount(sol: Solution, detail: Vis['detail']): { shown: numb
   }
   for (const x of sol.design.free ?? []) count(placed(sol, x.id, detail));
   return out;
+}
+
+/** Translucent box with edges. It never takes a click. */
+function hull(g: THREE.Group, b: Box, colour: THREE.ColorRepresentation, opacity: number) {
+  const m = mesh({ type: 'box', ...b }, new THREE.MeshBasicMaterial({ color: colour, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide }));
+  m.raycast = () => {};
+  const e = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry), new THREE.LineBasicMaterial({ color: colour }));
+  e.position.copy(m.position);
+  g.add(m, e);
 }
 
 function buildScene(sol: Solution, vis: Vis, ink: string): THREE.Group {
@@ -287,16 +296,7 @@ function buildScene(sol: Solution, vis: Vis, ink: string): THREE.Group {
   lattice(vis.grid, room.length, room.width, (a, b) => [a, b, 0.002]);
   lattice(vis.gridBack, room.length, room.height, (a, b) => [a, 0.002, b]);
   lattice(vis.gridLeft, room.width, room.height, (a, b) => [0.002, a, b]);
-  /** Translucent box with edges. It never takes a click. */
-  const hull = (b: Box, colour: THREE.ColorRepresentation, opacity: number) => {
-    const m = mesh({ type: 'box', ...b }, new THREE.MeshBasicMaterial({ color: colour, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide }));
-    m.raycast = () => {};
-    const e = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry), new THREE.LineBasicMaterial({ color: colour }));
-    e.position.copy(m.position);
-    g.add(m, e);
-  };
-  if (vis.envelopes) for (const b of boxes(sol.design, sol.geo).values()) hull(b, 0x3b6f9c, 0.08);
-  if (vis.spaces) for (const s of spaces(sol.design, sol.net, sol.geo)) hull(s, SPACE_COLOUR[s.kind], 0.16);
+  if (vis.envelopes) for (const b of boxes(sol.design, sol.geo).values()) hull(g, b, 0x3b6f9c, 0.08);
   if (vis.structure) {
     const wall = mat(shade('masonry'), { wireframe: false, transparent: true, opacity: 0.28, depthWrite: false });
     const box = (min: Vec3, max: Vec3, id?: string, m: THREE.Material = wall, face?: string) => { const x = mesh({ type: 'box', min, max }, m); if (id) x.userData.id = id; else x.userData = { ghost: true, face }; g.add(x); };
@@ -813,7 +813,21 @@ export function View3D({ preset, fit, focus }: { preset: Camera; fit: number; fo
     ]);
     api.current?.render();
   }, [sol.design, vis.grid, vis.gridBack, vis.gridLeft]);
-  const legend = useMemo(() => (vis.spaces ? [...new Set(spaces(sol.design, sol.net, sol.geo).map((s) => s.kind))] : []), [vis.spaces, sol]);
+  // Clear spaces come and go without building the whole scene again.
+  const areas = useMemo(() => {
+    const b = sol.design.building;
+    const [f, i] = b && vis.only !== 'house' ? [frameOf(b), vis.only === 'plant' ? frameOf(b).plant : vis.only] : [null, 0];
+    return vis.spaces ? shownSpaces(spaces(sol.design, sol.net, sol.geo), { ...vis, owners: vis.spacesPicked ? picked : null, level: f && f.levels[i] !== undefined ? [f.levels[i]!, f.levels[i]! + b!.storeys[i]!.height] : null }) : [];
+  }, [sol, vis.spaces, vis.hideSpaces, vis.spacesPicked, vis.only, vis.spacesPicked && picked]);
+  useEffect(() => {
+    const a = api.current;
+    if (!a || !areas.length) return;
+    const g = new THREE.Group();
+    for (const s of areas) hull(g, s, SPACE_COLOUR[s.kind], 0.16);
+    a.scene.add(g);
+    a.render();
+    return () => { a.scene.remove(g); g.traverse((o) => { if (o instanceof THREE.Mesh || o instanceof THREE.LineSegments) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); } }); a.render(); };
+  }, [areas]);
   useEffect(() => {
     const a = api.current;
     if (!a || !ghosts.length) return;
@@ -873,7 +887,7 @@ export function View3D({ preset, fit, focus }: { preset: Camera; fit: number; fo
       <div ref={host} className="three" aria-label={t('3D-Installation', '3D installation')} />
       <div ref={tags} className="tags" />
       {sol.design.building && <StoreyBar all />}
-      {vis.spaces && <ul className="legend">{legend.length ? legend.map((k) => <li key={k}><i style={{ background: SPACE_COLOUR[k] }} />{spaceName(k, t)}</li>) : <li>{t('Keine Freiräume: die Produkte liefern keine, und es sind keine eigenen eingegeben.', 'No clear spaces: the products supply none, and no own ones are entered.')}</li>}</ul>}
+      {vis.spaces && <SpaceLegend areas={areas} />}
       {vis.legend && !vis.spaces && <SystemLegend solid />}
       {failed && <div className="empty">{t('Dieser Browser stellt kein WebGL bereit. Schema und Berechnung funktionieren weiter.', 'This browser does not provide WebGL. The schematic and calculation still work.')}</div>}
       <div className="canvas-tools">

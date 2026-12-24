@@ -8,7 +8,8 @@ import { gaps } from './openings';
 import { clashRules, type Clear, type Design, type Network, type ProductShape, type RoomKind } from './model';
 
 /** Space that must stay clear around an object: from the manufacturer (VDI 3805 records 970.11 to 970.14) or entered by the engineer. */
-export interface Space { owner: string; kind: RoomKind | 'own' | 'door' | 'window' | 'stair'; min: Vec3; max: Vec3 }
+export interface Space { owner: string; kind: SpaceKind; min: Vec3; max: Vec3; /** Entered in the project, not supplied by the manufacturer. */ own?: true }
+export type SpaceKind = RoomKind | 'maintenance' | 'own' | 'door' | 'window' | 'stair';
 
 const mm = (v: number) => v / 1000;
 const SIDES = ['left', 'right', 'back', 'front', 'bottom', 'top'] as const;
@@ -39,28 +40,29 @@ function around(min: Vec3, max: Vec3, c: Clear, turns: number): [Vec3, Vec3] {
   const [a, b] = turned([-mm(c.left), -mm(c.back), -mm(c.bottom)], [mm(c.right), mm(c.front), mm(c.top)], turns);
   return [min.map((v, k) => v + a[k]!) as Vec3, max.map((v, k) => v + b[k]!) as Vec3];
 }
-const any = (c: Clear | undefined): c is Clear => !!c && SIDES.some((s) => c[s] > 0);
+export const anyClear = (c: Clear | undefined): c is Clear => !!c && SIDES.some((s) => c[s] > 0);
 
 export function spaces(design: Design, net: Network, geo: Geometry): Space[] {
   const out: Space[] = [];
-  const add = (owner: string, kind: Space['kind'], [min, max]: [Vec3, Vec3]) => out.push({ owner, kind, min, max });
+  const add = (owner: string, kind: SpaceKind, [min, max]: [Vec3, Vec3]) => out.push({ owner, kind, min, max });
+  const addOwn = (owner: string, use: Clear['use'], [min, max]: [Vec3, Vec3]) => out.push({ owner, kind: use ?? 'own', min, max, own: true });
   const rooms = (owner: string, shape: ProductShape | undefined, box: { min: Vec3; max: Vec3 }, base: Vec3, turns: number) => { for (const r of shape?.rooms ?? []) add(owner, r.kind, place(r, box, base, turns)); };
   for (const x of design.free ?? []) {
     const b = freeBox(x);
     rooms(x.id, x.product.shape, x.box, [x.x, x.y, x.z], quarters(x));
-    if (any(x.clear)) add(x.id, 'own', around(b.min, b.max, x.clear, quarters(x)));
+    if (anyClear(x.clear)) addOwn(x.id, x.clear.use, around(b.min, b.max, x.clear, quarters(x)));
   }
   for (const c of net.components.values()) {
     const o = design.overrides[c.id];
     const shape = o?.product?.shape;
-    if (!any(o?.clear) && !(c.kind === 'generator' && shape?.box && shape.rooms)) continue;
+    if (!anyClear(o?.clear) && !(c.kind === 'generator' && shape?.box && shape.rooms)) continue;
     const list = geo.bodies.filter((b) => b.comp === c.id && !b.detail).map((b) => b.shape);
     if (!list.length) continue;
     const [min, max] = [Math.min, Math.max].map((f, i) => [0, 1, 2].map((k) => f(...list.map((s) => (s.type === 'box' ? (i ? s.max : s.min)[k]! : f(s.a[k]!, s.b[k]!) + (s.a[k] === s.b[k] ? (i ? s.r : -s.r) : 0)))))) as [Vec3, Vec3];
     const turns = geo.spots.get(c.id)?.turns ?? 0;
     // Only the generator stands upright in the room as the manufacturer describes it; in-line parts turn with their pipe.
     if (c.kind === 'generator' && shape?.box) rooms(c.id, shape, shape.box, [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, min[2]], turns);
-    if (any(o?.clear)) add(c.id, 'own', around(min, max, o.clear, turns));
+    if (anyClear(o?.clear)) addOwn(c.id, o.clear.use, around(min, max, o.clear, turns));
   }
   // The space in front of doors and windows.
   if (clashRules(design.rules).openings) for (const g of gaps(design)) for (const z of g.zones) out.push({ owner: g.id, kind: g.kind, ...z });
@@ -81,4 +83,17 @@ export function spaces(design: Design, net: Network, geo: Geometry): Space[] {
     }
   }
   return out;
+}
+
+/** Which of the clear spaces are drawn. */
+export interface SpaceFilter { spaces: boolean; hideSpaces: readonly SpaceKind[]; /** Only those of these objects. */ owners?: readonly string[] | null; /** Only those that reach into this range of heights, m. */ level?: readonly [number, number] | null }
+export const shownSpaces = (all: Space[], f: SpaceFilter): Space[] => (!f.spaces ? [] : all.filter((s) => !f.hideSpaces.includes(s.kind)
+  && (!f.owners?.length || f.owners.includes(s.owner)) && (!f.level || (s.min[2] < f.level[1] - 0.01 && s.max[2] > f.level[0] + 0.01))));
+
+/** One switch for some kinds: turned on from nothing it shows only these, otherwise it adds or hides them. */
+export function switchSpaces(f: Pick<SpaceFilter, 'spaces' | 'hideSpaces'>, kinds: readonly SpaceKind[], every: readonly SpaceKind[]): { spaces: boolean; hideSpaces: SpaceKind[] } {
+  if (!f.spaces) return { spaces: true, hideSpaces: every.filter((k) => !kinds.includes(k)) };
+  const on = kinds.some((k) => !f.hideSpaces.includes(k));
+  const hide = on ? [...new Set([...f.hideSpaces, ...kinds])] : f.hideSpaces.filter((k) => !kinds.includes(k));
+  return every.every((k) => hide.includes(k)) ? { spaces: false, hideSpaces: [] } : { spaces: true, hideSpaces: hide };
 }

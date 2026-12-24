@@ -471,9 +471,11 @@ Tab: **Measure**.
 5. Check the preview and click **Apply**.
 
 ## Envelopes and clear spaces
-**Envelopes** shows the boxes used for distances and clashes. **Clear spaces** shows the areas that must stay free, in 3D and in the plan: service, assembly, delivery and product spaces of VDI 3805, the areas at doors and windows, and your own.
+**Envelopes** shows the boxes used for distances and clashes. **Clear spaces** shows the areas that must stay free, in 3D and in the plan: service, mounting, delivery and product spaces of VDI 3805, the areas at doors and windows, the headroom of stairs, and your own.
 
-Many catalogues do not contain these spaces. Select the object, click **Enter clear space**, and type the distances for each side in mm.
+To see only one kind, use the switches in the tab **View** or **Clear areas** in the right-click menu. See the section on service, mounting and maintenance areas in the chapter on views.
+
+Many catalogues do not contain these spaces. Select the object, click **Enter clear space**, type the distances for each side in mm, and choose what the space is for: service, mounting or maintenance.
 
 ![Clear spaces of doors and windows in the plan](spaces)
 
@@ -523,6 +525,28 @@ Left button: turn. Right button: move the picture. Wheel: zoom. **F** shows ever
 | Isometric | 7 |
 | Perspective | P |
 | Section | in the ribbon, with a slider for the depth of the cut |
+
+## Service, mounting and maintenance areas
+The tab **View** has one switch for each kind of clear area. The same switches are in the right-click menu under **Clear areas**. They work in 3D and in the floor plan.
+
+![The mounting area of a heat pump, as the manufacturer supplies it](areas)
+
+| Switch | Shows |
+| All areas | Everything at once, or nothing |
+| Service area | Space for operating the device, record 970.12, or your own |
+| Mounting area | Space for mounting, record 970.14, or your own |
+| Maintenance area | Your own spaces for maintenance |
+| Delivery area, Product area | Records 970.13 and 970.11 of the manufacturer |
+| Own clear spaces | Your own spaces without a stated purpose |
+| Doors and windows | The free areas in front of them |
+| Headroom of stairs | The free height above the treads |
+| Only selected objects | Limits the areas to the objects you selected |
+
+If all areas are off, a click on one switch shows only this kind. More clicks add or hide other kinds.
+
+> Careful: VDI 3805 has no record of its own for maintenance, and many catalogues contain no clear spaces at all. Take the distances from the installation manual and enter them yourself.
+
+> Tip: The switches change only the display. The clash test always checks all clear spaces while **Space** is switched on in the tab **Measure**.
 
 ## Display styles
 ![Six display styles](styles)
@@ -639,6 +663,7 @@ Click a component with the right mouse button in the schematic, the floor plan o
 | Select similar, Select all, More selection | Extends the selection | Ctrl+A |
 | Level of detail | Symbol, coarse or fine |  |
 | View, Visual style | Cameras and display styles |  |
+| Clear areas | Shows service, mounting, maintenance and other clear areas one by one. **Enter clear space** adds your own. |  |
 | Zoom, Fit all | One step in or out, everything, or the selection | +, −, F, Z |
 
 In 3D, dragging with the right button still moves the picture. While you place or draw something, a right click cancels it.

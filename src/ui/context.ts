@@ -1,4 +1,5 @@
 import type { Box } from '../core/arrange';
+import type { SpaceKind } from '../core/space';
 import type { Choice, Options } from '../products/choice';
 import { createContext, useContext } from 'react';
 import type { Solution } from '../core/engine';
@@ -39,6 +40,10 @@ export interface Vis {
   envelopes: boolean;
   /** Clear spaces of manufacturers and of the project. */
   spaces: boolean;
+  /** Kinds of clear spaces that are left out while `spaces` is on. */
+  hideSpaces: SpaceKind[];
+  /** Only the clear spaces of the selected objects. */
+  spacesPicked: boolean;
   measure: boolean;
   /** Pipes and bodies in the colour of their material instead of system and part type. */
   byMaterial: boolean;
@@ -47,7 +52,7 @@ export interface Vis {
   /** Part of a house that is shown: everything, the plant room, or one storey by its number. */
   only: 'house' | 'plant' | number;
 }
-export const VIS: Vis = { detail: 'coarse', shade: 'edges', orbit: false, spin: false, transparent: false, colours: true, ports: false, insulation: false, structure: true, cover: false, grid: false, gridBack: false, gridLeft: false, gridStep: 0.5, envelopes: false, byMaterial: false, legend: true, spaces: false, measure: false, only: 'house' };
+export const VIS: Vis = { detail: 'coarse', shade: 'edges', orbit: false, spin: false, transparent: false, colours: true, ports: false, insulation: false, structure: true, cover: false, grid: false, gridBack: false, gridLeft: false, gridStep: 0.5, envelopes: false, byMaterial: false, legend: true, spaces: false, hideSpaces: [], spacesPicked: false, measure: false, only: 'house' };
 
 /** How dimensions are written. Kept on this computer, not in the project. */
 export interface DimOptions { show: boolean; /** Measured distances stay as dimensions. */ keep: boolean; unit: 'mm' | 'cm' | 'm'; decimals: number; mode: 'clear' | 'centre'; lines: 'axes' | 'direct' | 'both'; large: boolean }

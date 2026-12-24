@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { makeGroup, setClear } from '../src/core/arrange';
 import { solve } from '../src/core/engine';
-import { NO_CLEAR, spaces } from '../src/core/space';
+import { NO_CLEAR, shownSpaces, spaces, switchSpaces, type SpaceKind } from '../src/core/space';
 import type { ClashRules, Design, FreeProduct, ProductSnapshot } from '../src/core/model';
 import { newProject } from '../src/core/template';
 import { issueText } from '../src/i18n';
@@ -62,6 +62,26 @@ describe('clear space', () => {
     // Turned once the back points to +x, so the front points to −x.
     expect(at(make([item('a', 3, 2, 0, 1, service)]))).toEqual([[2.2, 1.5, 0, 2.9, 2.5, 0.5]]);
     expect(at(setClear(make([item('a', 3, 2, 0, 1)]), ['a'], { ...NO_CLEAR, front: 700 }))).toEqual([[2.2, 1.5, 0, 3.1, 2.5, 0.5]]);
+  });
+  it('keeps the purpose of an own space, and an own space stays apart from the one of the manufacturer', () => {
+    const d = setClear(make([item('a', 3, 2, 0, 0, service), item('b', 3, 2.75)]), ['a'], { ...NO_CLEAR, front: 700, use: 'maintenance' });
+    const s = solve(d);
+    expect(spaces(d, s.net, s.geo).map((x) => [x.kind, !!x.own])).toEqual([['service', false], ['maintenance', true]]);
+    expect(s.issues.filter((i) => i.code === 'space').map((i) => issueText(s, i, 'en').title).join()).toMatch(/maintenance space|service space/);
+  });
+  it('shows the kinds one by one', () => {
+    const every: SpaceKind[] = ['service', 'assembly', 'maintenance', 'door', 'window'];
+    const at = (kind: SpaceKind, owner: string, z = 0) => ({ owner, kind, min: [0, 0, z] as [number, number, number], max: [1, 1, z + 1] as [number, number, number] });
+    const all = [at('service', 'a'), at('assembly', 'a'), at('service', 'b', 3), at('door', 'd')];
+    const only = switchSpaces({ spaces: false, hideSpaces: [] }, ['service'], every);
+    expect(shownSpaces(all, only).map((s) => s.owner)).toEqual(['a', 'b']);
+    const two = switchSpaces(only, ['door', 'window'], every);
+    expect(shownSpaces(all, two).map((s) => s.kind)).toEqual(['service', 'service', 'door']);
+    expect(switchSpaces(switchSpaces(two, ['door', 'window'], every), ['service'], every)).toEqual({ spaces: false, hideSpaces: [] });
+    expect(shownSpaces(all, { ...two, owners: ['b'] })).toHaveLength(1);
+    expect(shownSpaces(all, { ...two, owners: [] })).toHaveLength(3);
+    expect(shownSpaces(all, { ...two, level: [0, 2.5] }).map((s) => s.owner)).toEqual(['a', 'd']);
+    expect(shownSpaces(all, { spaces: false, hideSpaces: [] })).toEqual([]);
   });
   it('reports what stands inside and where the room is too small', () => {
     const d = make([item('a', 3, 2, 0, 0, service), item('b', 3, 2.7)]);

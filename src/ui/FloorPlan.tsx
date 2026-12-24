@@ -11,8 +11,9 @@ import { fmt, nameOf, ROOF_PART } from '../i18n';
 import { SystemLegend } from './Library';
 import { deviceTitle, planOf, shapeSvg, type P2, type Shape2 } from '../io/plan';
 import { useApp, type DrawTool } from './context';
-import { gaps, OPENINGS } from '../core/openings';
-import { SPACE_COLOUR } from './Measure';
+import { OPENINGS } from '../core/openings';
+import { shownSpaces, spaces } from '../core/space';
+import { SPACE_COLOUR, SpaceLegend } from './Measure';
 import { useZoomSteps } from './zoom';
 import { ITEM_NAME } from './House';
 
@@ -103,8 +104,11 @@ export function FloorPlan({ fit }: { fit: number }) {
   };
 
   const frame = frameOf(b);
-  /** Free areas in front of doors and windows on this storey. */
-  const areas = useMemo(() => (vis.spaces ? gaps(design).filter((g) => st.openings.some((o) => o.id === g.id)) : []), [vis.spaces, design, st]);
+  /** Clear spaces on this storey. */
+  const areas = useMemo(() => {
+    const z = st === ROOF ? undefined : frame.levels[at];
+    return vis.spaces && z !== undefined ? shownSpaces(spaces(design, sol.net, sol.geo), { ...vis, owners: vis.spacesPicked ? picked : null, level: [z, z + st.height] }) : [];
+  }, [vis.spaces, vis.hideSpaces, vis.spacesPicked, vis.spacesPicked && picked, design, sol, st, at]);
   /** Outline of what a click would place, or of what is being moved. */
   const ghost = ((): Shape2 | null => {
     if (!mouse) return null;
@@ -250,14 +254,15 @@ export function FloorPlan({ fit }: { fit: number }) {
         ))}
         {/* The lines of a door are thin: this surface takes the click. */}
         {!draw && st.openings.map((o) => <g key={o.id} data-id={o.id} className="grip"><rect x={o.x - (o.dir ? 0.2 : o.width / 2)} y={o.y - (o.dir ? o.width / 2 : 0.2)} width={o.dir ? 0.4 : o.width} height={o.dir ? o.width : 0.4}><title>{name(o.id)}</title></rect></g>)}
-        {areas.flatMap((g) => g.zones.map((z, i) => <rect key={`${g.id}${i}`} x={z.min[0] + frame.ox} y={z.min[1] + frame.oy} width={z.max[0] - z.min[0]} height={z.max[1] - z.min[1]} fill={SPACE_COLOUR[g.kind]} fillOpacity={0.18} stroke={SPACE_COLOUR[g.kind]} strokeWidth={1.2 * u} pointerEvents="none" />))}
+        {areas.map((z, i) => <rect key={i} x={z.min[0] + frame.ox} y={z.min[1] + frame.oy} width={z.max[0] - z.min[0]} height={z.max[1] - z.min[1]} fill={SPACE_COLOUR[z.kind]} fillOpacity={z.kind === 'stair' ? 0.1 : 0.18} stroke={SPACE_COLOUR[z.kind]} strokeWidth={(z.kind === 'stair' ? 0.6 : 1.2) * u} pointerEvents="none" />)}
         {(rect ?? null) && <><rect x={rect!.x} y={rect!.y} width={Math.max(0, rect!.l)} height={Math.max(0, rect!.w)} className="draft" /><text x={rect!.x + rect!.l / 2} y={rect!.y + rect!.w / 2} fontSize={16 * u} textAnchor="middle" className="draft-text">{fmt(lang, rect!.l, 1)} × {fmt(lang, rect!.w, 1)} m</text></>}
         {ghost && ghost.t === 'poly' && <polygon points={ghost.pts.join(' ')} className="draft" />}
         {!draw && edges.map(([p, side]) => <circle key={side} cx={p[0]} cy={p[1]} r={6 * u} data-edge={side} className="edge" style={{ cursor: side % 2 ? 'ew-resize' : 'ns-resize' }}><title>{t('Wand ziehen', 'Drag the wall')}</title></circle>)}
         {st !== ROOF && !st.rooms.length && !rect && <text x={b.length / 2} y={b.width / 2} fontSize={16 * u} textAnchor="middle" className="draft-text">{t('Raum wählen und hier aufziehen', 'Choose a room and drag it here')}</text>}
       </svg>
       <StoreyBar />
-      {vis.legend && !draw && st !== ROOF && <SystemLegend />}
+      {vis.spaces && !draw && st !== ROOF && <SpaceLegend areas={areas} />}
+      {vis.legend && !vis.spaces && !draw && st !== ROOF && <SystemLegend />}
       <div className="canvas-tools"><span className="layers">{(st === ROOF ? [['frame', t('Tragwerk', 'Structure')], ['dims', t('Maße', 'Sizes')]] as const : [['pipes', t('Leitungen', 'Pipes')], ['loops', t('Heizrohr im Boden', 'Floor pipe')], ['devices', t('Feldgeräte', 'Devices')], ['items', t('Geräte', 'Appliances')], ['dims', t('Maße', 'Sizes')]] as const).map(([k, l]) => <button key={k} aria-pressed={show[k]} onClick={() => setPlan({ ...show, [k]: !show[k] })}>{l}</button>)}{TRADES.filter(([k]) => sol.extras.some((x) => x.trade === k && x.storey === at)).map(([k, de, en]) => <button key={k} aria-pressed={show.trades[k] !== false} onClick={() => setPlan({ ...show, trades: { ...show.trades, [k]: show.trades[k] === false } })}>{t(de, en)}</button>)}</span><button onClick={() => setView(null)}>{t('Einpassen', 'Fit')}</button></div>
       {note ? <div className="hint bad" role="alert">{note}</div> : what ? <div className="hint" role="status">{what}</div> : selected && name(selected) !== selected ? <div className="hint">{name(selected)}</div> : null}
     </div>

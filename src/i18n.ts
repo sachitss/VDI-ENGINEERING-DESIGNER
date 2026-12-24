@@ -125,8 +125,8 @@ export function nameOf(s: Solution, id: string, lang: Lang): string {
 type Msg = (a: Record<string, string | number>) => { title: Pair; fix: Pair };
 const n = (x: string | number | undefined) => String(x ?? '');
 /** Clear spaces: VDI 3805 records 970.11 to 970.14 and the distances entered in the project. */
-export const SPACE: Record<'product' | 'service' | 'delivery' | 'assembly' | 'own' | 'door' | 'window' | 'stair', Pair> = {
-  product: ['Produktraum', 'product space'], service: ['Bedienraum', 'service space'], delivery: ['Einbringraum', 'delivery space'], assembly: ['Montageraum', 'assembly space'], own: ['eigenen Freiraum', 'own clear space'], door: ['freien Bereich', 'free area'], window: ['freien Bereich', 'free area'], stair: ['Kopfraum', 'headroom'],
+export const SPACE: Record<'product' | 'service' | 'delivery' | 'assembly' | 'maintenance' | 'own' | 'door' | 'window' | 'stair', Pair> = {
+  product: ['Produktraum', 'product space'], service: ['Bedienraum', 'service space'], delivery: ['Einbringraum', 'delivery space'], assembly: ['Montageraum', 'mounting space'], maintenance: ['Wartungsraum', 'maintenance space'], own: ['eigenen Freiraum', 'own clear space'], door: ['freien Bereich', 'free area'], window: ['freien Bereich', 'free area'], stair: ['Kopfraum', 'headroom'],
 };
 
 export const ISSUES: Record<string, Msg> = {

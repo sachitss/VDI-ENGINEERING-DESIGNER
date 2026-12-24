@@ -2,8 +2,8 @@ import { useMemo, useState } from 'react';
 import { boxes, setClear, union, unitsOf, type Axis, type Box } from '../core/arrange';
 import { PAIRS } from '../core/clash';
 import { between, dimensionOf, layAt, removeDimensions, withRoom, type DimMode, type Measured } from '../core/measure';
-import { CLASH, clashRules, type ClashGroup, type ClashPair, type ClashRules, type Clear } from '../core/model';
-import { NO_CLEAR, spaces, type Space } from '../core/space';
+import { CLASH, clashRules, type ClashGroup, type ClashPair, type ClashRules, type Clear, type ClearUse } from '../core/model';
+import { anyClear, NO_CLEAR, spaces, type Space, type SpaceKind } from '../core/space';
 import { fmt, nameOf, type Lang } from '../i18n';
 import { useApp, type DimOptions } from './context';
 import { Check, Num, Pick, Row } from './fields';
@@ -13,9 +13,17 @@ import { Fold } from './ProductData';
 /** Distances offered for placing objects, mm. */
 export const PRESETS = [0, 50, 100, 150, 200, 300, 500, 600, 800, 1000];
 /** Colours of the clear spaces in 3D and in the legend. */
-export const SPACE_COLOUR: Record<Space['kind'], string> = { product: '#3f7fd0', service: '#2e9d57', delivery: '#d98a1f', assembly: '#9a56c4', own: '#c24b7a', door: '#c8a21a', window: '#35a7b5', stair: '#7a8a3c' };
+export const SPACE_COLOUR: Record<SpaceKind, string> = { product: '#3f7fd0', service: '#2e9d57', delivery: '#d98a1f', assembly: '#9a56c4', maintenance: '#0f8f9c', own: '#c24b7a', door: '#c8a21a', window: '#35a7b5', stair: '#7a8a3c' };
 type T = (de: string, en: string) => string;
-export const spaceName = (k: Space['kind'] | 'edge', t: T) => ({ product: t('Produktraum [970.11]', 'Product space [970.11]'), service: t('Bedienraum [970.12]', 'Service space [970.12]'), delivery: t('Einbringraum [970.13]', 'Delivery space [970.13]'), assembly: t('Montageraum [970.14]', 'Assembly space [970.14]'), own: t('Eigener Freiraum', 'Own clear space'), door: t('Freier Bereich an Türen', 'Free area at doors'), window: t('Freier Bereich an Fenstern', 'Free area at windows'), stair: t('Durchgangshöhe der Treppe', 'Headroom of the stair'), edge: t('Randabstand', 'edge distance') })[k];
+export const spaceName = (k: SpaceKind | 'edge', t: T) => ({ product: t('Produktraum [970.11]', 'Product space [970.11]'), service: t('Bedienraum [970.12]', 'Service space [970.12]'), delivery: t('Einbringraum [970.13]', 'Delivery space [970.13]'), assembly: t('Montageraum [970.14]', 'Mounting space [970.14]'), maintenance: t('Wartungsraum', 'Maintenance space'), own: t('Eigener Freiraum', 'Own clear space'), door: t('Freier Bereich an Türen', 'Free area at doors'), window: t('Freier Bereich an Fenstern', 'Free area at windows'), stair: t('Durchgangshöhe der Treppe', 'Headroom of the stair'), edge: t('Randabstand', 'edge distance') })[k];
+
+/** Colours of the clear spaces that are drawn now. */
+export function SpaceLegend({ areas }: { areas: Space[] }) {
+  const { t } = useApp();
+  const kinds = [...new Set(areas.map((s) => s.kind))];
+  return <ul className="legend">{kinds.length ? kinds.map((k) => <li key={k}><i style={{ background: SPACE_COLOUR[k] }} />{spaceName(k, t)}</li>)
+    : <li>{t('Hier sind keine Freiräume dieser Art. Viele Kataloge liefern keine. Eigene stehen unter „Freiraum eingeben“.', 'There are no clear areas of this kind here. Many catalogues supply none. Enter your own with “Enter clear space”.')}</li>}</ul>;
+}
 
 const FACTOR = { mm: 1000, cm: 100, m: 1 };
 /** Text of a dimension. `v` in m. */
@@ -77,7 +85,7 @@ export function ClashTab() {
       <div className="cset">
         <Check label={t('Harte Kollisionen: Körper überschneiden sich', 'Hard clashes: bodies overlap')} checked={r.hard} onChange={(hard) => set({ hard })} />
         <Check label={t('Weiche Kollisionen: Mindestabstand unterschritten', 'Soft clashes: closer than the minimum distance')} checked={r.soft} onChange={(soft) => set({ soft })} />
-        <Check label={t('Freiräume: Körper im Bedien-, Montage- oder eigenen Freiraum', 'Clear spaces: bodies in a service, assembly or own clear space')} checked={r.space} onChange={(space) => set({ space })} />
+        <Check label={t('Freiräume: Körper im Bedien-, Montage-, Wartungs- oder eigenen Freiraum', 'Clear spaces: bodies in a service, mounting, maintenance or own clear space')} checked={r.space} onChange={(space) => set({ space })} />
         <Check label={t('Türen und Fenster: Körper in der Öffnung oder im freien Bereich davor', 'Doors and windows: bodies in the opening or in the free area in front of it')} checked={r.openings} onChange={(openings) => set({ openings })} />
         <Check label={t('Dach: Körper im Tragwerk oder in der Dachdeckung, Solarfelder am Rand oder übereinander', 'Roof: bodies in the structure or the covering, solar fields at the edge or on each other')} checked={r.roof} onChange={(roof) => set({ roof })} />
         <Check label={t('Teile desselben Bündels nicht gegeneinander prüfen', 'Do not test parts of the same bundle against each other')} checked={r.skipBundles} onChange={(skipBundles) => set({ skipBundles })} />
@@ -111,19 +119,20 @@ export function ClashTab() {
 
 /** Clear distances entered by the engineer, and the spaces the manufacturer supplies. */
 export function ClearFold({ ids }: { ids: string[] }) {
-  const { project: { design: d }, sol, change, setVis, lang, t } = useApp();
+  const { project: { design: d }, sol, change, vis, setVis, lang, t } = useApp();
   const now = ids.map((id) => d.free?.find((x) => x.id === id)?.clear ?? d.overrides[id]?.clear);
   const c = now[0] ?? NO_CLEAR;
   const mixed = now.some((x) => JSON.stringify(x ?? NO_CLEAR) !== JSON.stringify(c));
-  const given = useMemo(() => (ids.length === 1 ? spaces(d, sol.net, sol.geo).filter((s) => s.owner === ids[0] && s.kind !== 'own') : []), [ids, d, sol]);
-  const names: [keyof Clear, string][] = [['front', t('Vorne', 'Front')], ['back', t('Hinten', 'Back')], ['left', t('Links', 'Left')], ['right', t('Rechts', 'Right')], ['top', t('Oben', 'Top')], ['bottom', t('Unten', 'Bottom')]];
-  const set = (v: Clear) => { change(setClear(d, ids, Object.values(v).some(Boolean) ? v : undefined)); setVis({ spaces: true }); };
+  const given = useMemo(() => (ids.length === 1 ? spaces(d, sol.net, sol.geo).filter((s) => s.owner === ids[0] && !s.own) : []), [ids, d, sol]);
+  const names: [Exclude<keyof Clear, 'use'>, string][] = [['front', t('Vorne', 'Front')], ['back', t('Hinten', 'Back')], ['left', t('Links', 'Left')], ['right', t('Rechts', 'Right')], ['top', t('Oben', 'Top')], ['bottom', t('Unten', 'Bottom')]];
+  const set = (v: Clear) => { change(setClear(d, ids, anyClear(v) ? v : undefined)); setVis({ spaces: true, hideSpaces: vis.hideSpaces.filter((k) => k !== (v.use ?? 'own')) }); };
   return (
     <Fold id="clear" title={t('Freiraum', 'Clear space')} note={now.some(Boolean) || given.length ? '●' : undefined}>
       {given.map((s, i) => <Row key={i} label={spaceName(s.kind, t)}>{s.max.map((v, k) => fmt(lang, (v - s.min[k]!) * 1000, 0)).join(' × ')} mm</Row>)}
       <p className="muted">{given.length ? t('Oben die Angaben des Herstellers, hier eigene Abstände dazu:', 'Above is what the manufacturer supplies. Own distances in addition:') : t('Eigene Abstände um den Hüllkörper, in mm.', 'Own distances around the envelope, in mm.')}</p>
       {mixed && <p className="muted">{t('Die gewählten Objekte haben verschiedene Werte. Eine Eingabe gilt für alle.', 'The selected objects have different values. An entry applies to all.')}</p>}
       <div className="grid3">{names.map(([k, l]) => <Num key={k} label={l} unit="mm" max={5000} value={c[k]} onChange={(v) => set({ ...c, [k]: v! })} />)}</div>
+      {now.some(Boolean) && <Pick<ClearUse | ''> label={t('Der Freiraum ist für', 'The space is for')} value={c.use ?? ''} options={[['', t('nicht angegeben', 'not stated')], ['service', t('Bedienung', 'Service')], ['assembly', t('Montage', 'Mounting')], ['maintenance', t('Wartung', 'Maintenance')]]} onChange={(use) => set({ ...c, use: use || undefined })} />}
       {now.some(Boolean) && <button onClick={() => set(NO_CLEAR)}>{t('Eigene Abstände entfernen', 'Remove own distances')}</button>}
     </Fold>
   );

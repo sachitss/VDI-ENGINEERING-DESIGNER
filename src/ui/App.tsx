@@ -38,6 +38,7 @@ import { ContextMenu, type MenuItem } from './ContextMenu';
 import { KitError, type KitErrorCode, type ProductDb } from '../products/types';
 import { BottomPanel, type BottomTab } from './BottomPanel';
 import { ClashFields, DimFields, GridFields } from './Measure';
+import { switchSpaces, type SpaceKind } from '../core/space';
 import { Ctx, DIM, VIS, type DimOptions, type Camera, type Placing, type Vis, type Form, type DrawTool, type Drawing, type PlanShow, type Snap, type Tool, type ZoomStep } from './context';
 import { FloorPlan } from './FloorPlan';
 import { freeRoom, HeaterFields, ITEM_NAME, OpeningFields, RoomFields, USE } from './House';
@@ -368,7 +369,7 @@ export function App() {
   const to3d = () => setView((v) => (v === 'schematic' || v === 'floor' ? 'persp' : v));
   const detail = (d: Vis['detail']) => { setVis({ detail: d }); if (!shown) to3d(); };
   const cam = (id: Camera, icon: string, label: string, key?: string, big?: boolean): Command => ({ icon, label, key, big, on: view === id, run: () => { setView(id); setFit((n) => n + 1); } });
-  const flag = (k: 'transparent' | 'colours' | 'ports' | 'insulation' | 'structure' | 'grid' | 'gridBack' | 'gridLeft' | 'envelopes' | 'spaces' | 'orbit' | 'spin' | 'byMaterial' | 'cover', icon: string, label: string): Command => ({ icon, label, on: vis[k], run: () => { setVis({ [k]: !vis[k] }); if (k !== 'spaces' || view !== 'floor') to3d(); } });
+  const flag = (k: 'transparent' | 'colours' | 'ports' | 'insulation' | 'structure' | 'grid' | 'gridBack' | 'gridLeft' | 'envelopes' | 'orbit' | 'spin' | 'byMaterial' | 'cover', icon: string, label: string): Command => ({ icon, label, on: vis[k], run: () => { setVis({ [k]: !vis[k] }); to3d(); } });
   const shade = (k: Vis['shade'], icon: string, label: string): Command => ({ icon, label, on: vis.shade === k, run: () => { setVis({ shade: k }); to3d(); } });
   const panel = (k: keyof typeof panels, icon: string, label: string): Command => ({ icon, label, on: panels[k], run: () => setPanels({ ...panels, [k]: !panels[k] }) });
   const cleaner: Command = { icon: 'broom', label: t('Projekt bereinigen', 'Clean up project'), hint: t('Findet ungenutzte Daten, doppelte und verlorene Objekte und alte Stände. Entfernt nur, was angekreuzt ist.', 'Finds unused data, duplicate and lost objects and old states. Removes only what is ticked.'), run: () => setCleaning(true) };
@@ -438,6 +439,18 @@ export function App() {
   } satisfies Record<string, Command>;
   const cameras = [cam('front', 'front', t('Vorne', 'Front'), '1'), cam('back', 'back', t('Hinten', 'Back'), '2'), cam('left', 'left', t('Links', 'Left'), '3'), cam('right', 'right', t('Rechts', 'Right'), '4'), cam('plan', 'top', t('Oben', 'Top'), '5'), cam('bottom', 'bottom', t('Unten', 'Bottom'), '6'), cam('iso', 'iso', t('Isometrie', 'Isometric'), '7'), cam('section', 'section', t('Schnitt', 'Section')), c.zoom, cam('persp', 'persp', t('Perspektive', 'Perspective'), 'P', true)];
   const shades = [...styles(t).map(([k, label]) => shade(k, k, label)), flag('transparent', 'glass', t('Transparenz', 'Transparency'))];
+  // ---- Clear spaces: one switch for each purpose ----
+  const SPACE_SWITCHES: [string, string, SpaceKind[]][] = [
+    ['areaservice', t('Bedienraum', 'Service area'), ['service']], ['areamount', t('Montageraum', 'Mounting area'), ['assembly']], ['areamaint', t('Wartungsraum', 'Maintenance area'), ['maintenance']],
+    ['areabring', t('Einbringraum', 'Delivery area'), ['delivery']], ['areaproduct', t('Produktraum', 'Product area'), ['product']], ['areaown', t('Eigene Freiräume', 'Own clear spaces'), ['own']],
+    ['areadoor', t('Türen und Fenster', 'Doors and windows'), ['door', 'window']], ['areahead', t('Kopfraum der Treppen', 'Headroom of stairs'), ['stair']]];
+  const EVERY_SPACE = SPACE_SWITCHES.flatMap((x) => x[2]);
+  const toSpaces = () => { if (view !== 'floor') to3d(); };
+  const allSpaces: Command = { icon: 'space', label: t('Alle Freiräume', 'All areas'), big: true, on: vis.spaces && !vis.hideSpaces.length, hint: t('Blendet alle Freiräume ein oder aus, in 3D und im Grundriss', 'Shows or hides all clear areas, in 3D and in the floor plan'), run: () => { setVis({ spaces: !(vis.spaces && !vis.hideSpaces.length), hideSpaces: [] }); toSpaces(); } };
+  const spaceItems: Command[] = [allSpaces, ...SPACE_SWITCHES.map(([icon, label, kinds]): Command => ({
+    icon, label, on: vis.spaces && kinds.some((x) => !vis.hideSpaces.includes(x)),
+    run: () => { setVis(switchSpaces(vis, kinds, EVERY_SPACE)); toSpaces(); },
+  })), { icon: 'areapick', label: t('Nur gewählte Objekte', 'Only selected objects'), on: vis.spacesPicked, hint: t('Zeigt nur die Freiräume der gewählten Objekte. Ohne Auswahl erscheinen alle.', 'Shows only the clear areas of the selected objects. Without a selection all appear.'), run: () => { setVis(vis.spacesPicked ? { spacesPicked: false } : { spacesPicked: true, spaces: true }); toSpaces(); } }];
   const partButton = (no: number, name: string): Command => { const n = inDb.get(no); return {
     icon: `p${no}`, label: `${no}  ${name}`,
     hint: asleep(no) ? t(`Blatt ${no}: Produktgruppe ist für dieses Projekt aus. Ein Klick schaltet sie ein.`, `Part ${no}: product group is off for this project. A click switches it on.`) : products ? `${t('Blatt', 'Part')} ${no}: ${n?.toLocaleString(lang)} ${t('Varianten', 'variants')}` : t(`Blatt ${no}: fragt zuerst nach der Produktdatenbank`, `Part ${no}: asks for the product database first`),
@@ -460,6 +473,7 @@ export function App() {
   const followers = units.slice(1).filter((u) => movable.includes(u.ids[0]!)).map((u) => u.ids);
   /** Objects that can be grouped: free products and plant components, no pipes. */
   const groupable = withBundles(design, picked.filter((id) => sol.net.components.has(id) || design.free?.some((x) => x.id === id)));
+  const enterSpace: Command = { icon: 'pright', label: t('Freiraum eingeben', 'Enter clear space'), off: !groupable.length && t('Zuerst ein Objekt wählen', 'Select an object first'), run: () => { setPanels((p) => ({ ...p, right: true })); setVis({ spaces: true }); setTimeout(() => { const f = document.querySelector('.fold[data-id=clear]'); f?.querySelector<HTMLElement>('h3 button[aria-expanded=false]')?.click(); f?.scrollIntoView({ block: 'center' }); }, 60); } };
   const parts = unitsOf(design, groupable);
   const lone = !followers.length && t('Zwei oder mehr Objekte wählen. Das erste ist der Bezug.', 'Select two or more objects. The first is the reference.');
   const loose = units.filter((u) => movable.includes(u.ids[0]!)).map((u) => u.ids);
@@ -652,8 +666,8 @@ export function App() {
       { label: t('Messraster', 'Measuring grid'), fields: <GridFields />, items: [flag('grid', 'grid', t('Boden', 'Floor')), flag('gridBack', 'grid', t('Rückwand', 'Back wall')), flag('gridLeft', 'grid', t('Linke Wand', 'Left wall'))] },
       { label: t('Räume', 'Spaces'), items: [
         { ...flag('envelopes', 'glass', t('Hüllkörper', 'Envelopes')), hint: t('Hüllkörper, mit denen Abstände und Kollisionen gerechnet werden', 'Envelopes used for distances and clashes') },
-        { ...flag('spaces', 'space', t('Freiräume', 'Clear spaces')), hint: t('Bedien-, Montage-, Einbring- und Produkträume nach VDI 3805 und eigene Freiräume', 'Service, assembly, delivery and product spaces of VDI 3805, and own clear spaces') },
-        { icon: 'pright', label: t('Freiraum eingeben', 'Enter clear space'), off: !groupable.length && t('Zuerst ein Objekt wählen', 'Select an object first'), run: () => { setPanels((p) => ({ ...p, right: true })); setVis({ spaces: true }); setTimeout(() => { const f = document.querySelector('.fold[data-id=clear]'); f?.querySelector<HTMLElement>('h3 button[aria-expanded=false]')?.click(); f?.scrollIntoView({ block: 'center' }); }, 60); } }] },
+        { ...allSpaces, label: t('Freiräume', 'Clear spaces'), on: vis.spaces, hint: t('Bedien-, Montage-, Einbring- und Produkträume nach VDI 3805 und eigene Freiräume', 'Service, mounting, delivery and product spaces of VDI 3805, and own clear spaces') },
+        enterSpace] },
       { label: t('Kollisionsprüfung', 'Clash test'), fields: <ClashFields />, items: [
         test('openings', 'door', t('Türen und Fenster', 'Doors and windows'), t('Die Öffnung und der Bereich davor bleiben frei. Tiefe unten im Register Kollisionen, gezeichnet mit „Freiräume“.', 'The opening and the area in front of it stay free. Depth in the tab Clashes below, drawn with “Clear spaces”.')), test('hard', 'hard', t('Hart', 'Hard'), t('Körper, die sich überschneiden', 'Bodies that overlap')), test('soft', 'soft', t('Weich', 'Soft'), t('Körper, die näher als der Mindestabstand sind', 'Bodies closer than the minimum distance')), test('space', 'space', t('Freiraum', 'Space'), t('Körper im Freiraum eines anderen Objekts', 'Bodies in the clear space of another object')),
         test('roof', 'roof-gable', t('Dach', 'Roof'), t('Dachtragwerk, Deckung, Solarfelder und Dacheinbauten', 'Roof structure, covering, solar fields and roof fittings')),
@@ -663,6 +677,7 @@ export function App() {
       { label: t('Kamera', 'Camera'), items: [c.fit, ...cameras, c.zoomIn, c.zoomOut] }, { label: t('Visualisierung', 'Visual style'), items: shades },
       { label: t('Drehen', 'Turn'), items: [flag('orbit', 'orbit', 'Orbit'), flag('spin', 'spin', t('Automatisch', 'Automatic'))] },
       { label: t('Anzeigen', 'Show'), items: [flag('insulation', 'insulation', t('Dämmung', 'Insulation')), flag('structure', 'structure', t('Baukörper', 'Structure')), flag('grid', 'grid', t('Messraster', 'Measuring grid'))] },
+      { label: t('Bedien-, Montage- und Wartungsräume', 'Service, mounting and maintenance areas'), items: spaceItems },
       colourGroup,
       { label: t('Fenster', 'Panels'), items: [panel('left', 'pleft', t('Anlage und Produkte', 'System and products')), panel('right', 'pright', t('Eigenschaften', 'Properties')), panel('bottom', 'pbottom', t('Unteres Fenster', 'Bottom panel'))] },
       themeGroup,
@@ -712,6 +727,7 @@ export function App() {
     { icon: 'fine', label: t('Detailstufe', 'Level of detail'), items: [c.symbol, c.coarse, c.fine] },
     { icon: 'iso', label: t('Ansicht', 'View'), items: [cameras[cameras.length - 1]!, ...cameras.filter((x) => x !== c.zoom).slice(0, -1), c.schema, c.floor] },
     { icon: 'edges', label: t('Darstellung', 'Visual style'), items: shades },
+    { icon: 'space', label: t('Freiräume', 'Clear areas'), items: picked.length ? [...spaceItems, enterSpace] : spaceItems },
     null,
     { ...c.zoomIn, run: () => zoomBy(1 / 1.4, menu ?? undefined) }, { ...c.zoomOut, run: () => zoomBy(1.4, menu ?? undefined) }, c.fit, c.zoom,
   ];

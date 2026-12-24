@@ -199,7 +199,8 @@ export interface ProductShape {
 /** Produktraum, Bedienraum, Einbringraum, Montageraum. */
 export type RoomKind = 'product' | 'service' | 'delivery' | 'assembly';
 /** Clear distances around an envelope in mm. Front is the side that faces the room. */
-export interface Clear { left: number; right: number; back: number; front: number; bottom: number; top: number }
+export interface Clear { left: number; right: number; back: number; front: number; bottom: number; top: number; /** What the space is for. Absent = not stated. */ use?: ClearUse }
+export type ClearUse = 'service' | 'assembly' | 'maintenance';
 
 /** A field of a data record with the names the kit has for it. */
 export interface DataField { code: string; de: string; en?: string; unit?: string; /** Values 0 and 1 mean no and yes. */ yesNo?: true }
