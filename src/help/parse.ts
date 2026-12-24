@@ -1,5 +1,6 @@
 /** Reads the manual. It is a small part of Markdown: chapters `# Title {#id}`, sections `## `, lists, tables in `| a | b |`, pictures and notes `> Tip: `. */
-export const NOTES = { Tip: 'tip', Careful: 'careful', Do: 'do', "Don't": 'dont' } as const;
+/** Words that begin a note, English and German, with the kind of the note. */
+export const NOTES = { Tip: 'tip', Careful: 'careful', Do: 'do', "Don't": 'dont', Tipp: 'tip', Achtung: 'careful', Richtig: 'do', Falsch: 'dont' } as const;
 export type Block =
   | { kind: 'head' | 'text'; text: string }
   | { kind: 'list'; ordered: boolean; items: string[] }

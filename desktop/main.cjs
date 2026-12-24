@@ -9,9 +9,11 @@ const printing = require('./printing.cjs');
 // An own address keeps saved projects and backups in one place, wherever the program is installed.
 protocol.registerSchemesAsPrivileged([{ scheme: 'designer', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 const HOME = 'designer://app/index.html';
-/** The help file with pictures, put in by the setup when desktop/help held one. Windows opens it with its own help viewer. */
-const HELP = 'designer://app/help.chm';
-const helpFile = () => path.join(app.isPackaged ? process.resourcesPath : __dirname, 'help', 'VDI-3805-BIM-Engineering-Designer.chm');
+/** The help files with pictures, one per language, put in by the setup when desktop/help held them. Windows opens them with its own help viewer. */
+const helpFile = (url) => {
+  const lang = /^designer:\/\/app\/help\.(de|en)\.chm$/.exec(url)?.[1];
+  return lang ? path.join(app.isPackaged ? process.resourcesPath : __dirname, 'help', `VDI-3805-BIM-Engineering-Designer-${lang}.chm`) : null;
+};
 const ALLOWED = new Set(['fileSystem', 'fullscreen', 'clipboard-sanitized-write', 'persistent-storage']);
 
 /** Standard printer of the user as Windows keeps it: "name,winspool,port". */
@@ -32,7 +34,8 @@ else {
     win.once('ready-to-show', () => { win.maximize(); win.show(); });
     win.on('closed', () => { win = null; });
     win.webContents.setWindowOpenHandler(({ url, frameName }) => {
-      if (url === HELP) { shell.openPath(helpFile()).then((e) => { if (e) dialog.showErrorBox('CHM', e); }); return { action: 'deny' }; }
+      const help = helpFile(url);
+      if (help) { shell.openPath(help).then((e) => { if (e) dialog.showErrorBox('CHM', e); }); return { action: 'deny' }; }
       if (/^https:\/\//.test(url)) shell.openExternal(url);
       // Windows of the program that the user puts beside it or on the next monitor. They stay in front of the main window and close with it.
       if (url === 'about:blank' && frameName.startsWith('ved-')) return { action: 'allow', overrideBrowserWindowOptions: { parent: win, minWidth: 560, minHeight: 360, backgroundColor: '#17252b', autoHideMenuBar: true } };
@@ -62,7 +65,8 @@ else {
       const { pathname } = new URL(request.url);
       if (pathname === '/index.html') return net.fetch(pathToFileURL(path.join(__dirname, 'app', 'index.html')).href);
       // Only the answer whether the help file is there; the window handler above opens it.
-      return new Response(null, { status: pathname === '/help.chm' && existsSync(helpFile()) ? 200 : 404 });
+      const help = helpFile(request.url);
+      return new Response(null, { status: help && existsSync(help) ? 200 : 404 });
     });
     // Nothing is loaded from the internet, dictionaries included.
     session.defaultSession.setSpellCheckerEnabled(false);

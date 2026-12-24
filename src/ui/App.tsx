@@ -80,7 +80,7 @@ const ON_ROOF: (DrawTool | null)[] = ['pv', 'thermal', 'roofWindow', 'chimney', 
 /** Narrowest and widest properties panel, px. */
 const WIDE = [280, 640] as const;
 /** Answered and opened by the Windows program, see desktop/main.cjs. */
-const CHM = 'designer://app/help.chm';
+const chm = (lang: string) => `designer://app/help.${lang}.chm`;
 const THEMES: Theme[] = ['light', 'dark', 'system'];
 
 export function App() {
@@ -164,7 +164,7 @@ export function App() {
   const openManual = (id: string) => { setChapter(id); setHelp('manual'); };
   /** The Windows program carries the help file with pictures; the single HTML file does not. */
   const [hasChm, setHasChm] = useState(false);
-  useEffect(() => { if (location.protocol === 'designer:') void fetch(CHM).then((r) => setHasChm(r.ok)).catch(() => undefined); }, []);
+  useEffect(() => { if (location.protocol === 'designer:') void fetch(chm(lang)).then((r) => setHasChm(r.ok)).catch(() => undefined); }, [lang]);
   const file = useRef<HTMLInputElement>(null);
   const projectFile = useRef<HTMLInputElement>(null);
   const t = useCallback((de: string, en: string) => (lang === 'de' ? de : en), [lang]);
@@ -749,7 +749,7 @@ export function App() {
       themeGroup,
     ] },
     { id: 'settings', label: t('Einstellungen', 'Settings'), groups: [{ label: t('Sprache', 'Language'), items: [c.language] }, themeGroup, colourGroup] },
-    { id: 'help', label: t('Hilfe', 'Help'), groups: [{ label: t('Hilfe', 'Help'), items: [{ icon: 'manual', label: t('Handbuch', 'Manual'), key: 'F1', big: true, on: help === 'manual', run: () => openManual('start') }, ...(hasChm ? [{ icon: 'chm', label: t('Hilfedatei (.chm)', 'Help file (.chm)'), big: true, run: () => { window.open(CHM); } }] : []), { icon: 'keys', label: t('Tastenkürzel', 'Shortcuts'), big: true, run: () => setHelp('keys') }, { icon: 'info', label: t('Über', 'About'), big: true, run: () => setHelp('about') }] }] },
+    { id: 'help', label: t('Hilfe', 'Help'), groups: [{ label: t('Hilfe', 'Help'), items: [{ icon: 'manual', label: t('Handbuch', 'Manual'), key: 'F1', big: true, on: help === 'manual', run: () => openManual('start') }, ...(hasChm ? [{ icon: 'chm', label: t('Hilfedatei (.chm)', 'Help file (.chm)'), big: true, run: () => { window.open(chm(lang)); } }] : []), { icon: 'keys', label: t('Tastenkürzel', 'Shortcuts'), big: true, run: () => setHelp('keys') }, { icon: 'info', label: t('Über', 'About'), big: true, run: () => setHelp('about') }] }] },
   ];
   // ---- Right mouse button ----
   /** Opens the menu. An object under the pointer that is not selected yet becomes the selection. */

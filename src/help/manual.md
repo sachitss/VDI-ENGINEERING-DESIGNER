@@ -866,7 +866,7 @@ In 3D, dragging with the right button still moves the picture. While you place o
 
 The tab **Help** has four entries:
 - **Manual** opens this text inside the program, with a search. **F1** opens the chapter for the tab you see.
-- **Help file (.chm)** opens the Windows help file with all pictures. It is part of the Windows program.
+- **Help file (.chm)** opens the Windows help file with all pictures. It is part of the Windows program. Manual and help file follow the language of the program.
 - **Shortcuts** shows all keys at a glance.
 - **About** shows the version.
 
