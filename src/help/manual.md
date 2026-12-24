@@ -302,7 +302,7 @@ Tab: **Insert**, or the key **I**. One button per VDI 3805 part, grouped by heat
 ## Place a product
 - **In a pipe:** valves and pumps go into the pipework. Click **Insert**, and then a highlighted pipe in the schematic. If you click a component of the same kind instead, that component gets the product.
 - **As the generator:** heat generators and heat pumps can become the generator of the plant.
-- **Free in the room:** everything else stands free. Choose the mounting: on the floor, on the wall or on the ceiling. Move the mouse to the place and click. **R** turns the product by 90°, **Esc** ends placing.
+- **Free in the room:** everything else stands free. Choose the mounting: on the floor, on the wall or on the ceiling. Move the mouse to the place and click. **R** turns the product by 90° clockwise, **Shift+R** anticlockwise, **Esc** ends placing.
 
 ![The product window with preview and filters](insertwin)
 
@@ -332,11 +332,24 @@ The object selected first is the reference for aligning and for fixed distances.
 - **Drag moves** is on by default. Drag a component in 3D or in the plan. Only this component moves, and its pipes follow.
 - Hold **Shift** while you drag in 3D to move only up or down.
 - The **arrow keys** move by the grid step, with **Shift** by 1 cm. **Page up** and **Page down** change the height.
-- **R** turns by 90°, **K** tilts a component on a pipe.
+- **K** tilts a component on a pipe.
 - **By distance** moves by exact values. **Point to point** picks a point on the object and then the target.
 - **Automatic position** puts a component back to the place the program chose.
 
 ![Several components are selected and moved together](moved)
+
+## Rotate
+All directions are seen from above. Several objects turn together around the centre of the selection.
+| Tool | What it does |
+| Turn 90° right (**R**) | A quarter turn clockwise |
+| Turn 90° left (**Shift+R**) | A quarter turn anticlockwise |
+| Rotate by angle | Your own angle, clockwise or anticlockwise, with a preview |
+| Angle, left and right arrow in the properties | Type the angle, then click the side |
+| Direction in the properties | Sets the direction of one free product, from 0 to 360° |
+
+Free products take any angle, for example 12.5°. Components on a pipe turn in steps of 90°, because their pipes run at right angles. The clash test, the floor plan and the exports use the real direction. Clear space around a turned product is tested with the box around its corners.
+
+> Careful: A pipe leaves a turned product along the wall direction that is closest to its connection.
 
 Radiators, floor zones and appliances of a house belong to their rooms. Move them in the floor plan.
 
@@ -622,7 +635,7 @@ Click a component with the right mouse button in the schematic, the floor plan o
 | Change type | Turns the component into another type. Locked while a product is assigned. |  |
 | Remove assigned product | The component stays, without manufacturer data. |  |
 | Product view, Properties | Shows the product large, or opens the right panel |  |
-| Move and rotate | By distance, point to point, turn, tilt, automatic position | R, K |
+| Move and rotate | By distance, point to point, turn to both sides, rotate by angle, tilt, automatic position | R, Shift+R, K |
 | Select similar, Select all, More selection | Extends the selection | Ctrl+A |
 | Level of detail | Symbol, coarse or fine |  |
 | View, Visual style | Cameras and display styles |  |
@@ -735,7 +748,8 @@ Read the key figures, the points to remember and the possible error sources, and
 | Ctrl+click, Ctrl+right-click | Add to or take out of the selection |
 | T | Assign or replace the product |
 | I | Insert a product |
-| R | Turn by 90°, also while placing a product |
+| R | Turn by 90° clockwise, also while placing a product |
+| Shift+R | Turn by 90° anticlockwise, also while placing a product |
 | K | Tilt a component on a pipe by 90° |
 | Arrow keys | Move the selection by the grid step, with Shift by 1 cm |
 | Page up, Page down | Move the selection up or down |

@@ -559,7 +559,9 @@ export function App() {
   const likeSize = alike('size', 'grid', t('Gleiche Art und Größe', 'Same type and size'), t('Gleiche Art mit derselben Nennweite oder denselben Maßen', 'Same type with the same nominal size or dimensions'));
   const wholeCircuit: Command = { icon: 'group', label: t('Ganzer Kreis', 'Whole circuit'), off: !lines.size && t('Zuerst ein Bauteil des Kreises wählen', 'Select a component of the circuit first'), hint: t('Alle Bauteile im selben Heizkreis oder Erzeugerkreis', 'All components in the same heating or generator circuit'), run: () => pick([...picked, ...[...sol.net.components.values()].filter((x) => lines.has(x.circuit) && sol.geo.spots.has(x.id) && !x.kind.startsWith('header') && !picked.includes(x.id)).map((x) => x.id)]) };
   const dragging: Command = { icon: 'move', label: t('Ziehen verschiebt', 'Drag moves'), big: true, on: snap.drag, hint: t('Objekt in 3D ziehen und ablegen. Mit Umschalt nur hoch und runter. Aus: Ziehen dreht die Ansicht.', 'Drag an object in 3D and drop it. With Shift only up and down. Off: dragging turns the view.'), run: () => setSnap({ ...snap, drag: !snap.drag }) };
-  const quarter: Command = { icon: 'turn', label: t('90° drehen', 'Turn 90°'), key: 'R', off: none, hint: t('Von oben gesehen, um die Mitte der Auswahl', 'Seen from above, around the centre of the selection'), run: () => onBoth(movable, (d) => turn(d, movable)) };
+  const quarter: Command = { icon: 'turn', label: t('90° rechts drehen', 'Turn 90° right'), key: 'R', off: none, hint: t('Im Uhrzeigersinn, von oben gesehen, um die Mitte der Auswahl', 'Clockwise, seen from above, around the centre of the selection'), run: () => onBoth(movable, (d) => turn(d, movable)) };
+  const quarterBack: Command = { icon: 'turnback', label: t('90° links drehen', 'Turn 90° left'), key: '⇧R', off: none, hint: t('Gegen den Uhrzeigersinn, von oben gesehen, um die Mitte der Auswahl', 'Anticlockwise, seen from above, around the centre of the selection'), run: () => onBoth(movable, (d) => turn(d, movable, -90)) };
+  const byAngle: Command = { icon: 'angle', label: t('Um Winkel drehen …', 'Rotate by angle …'), on: form === 'turn', off: none, hint: t('Rechts oder links herum, mit eigenem Wert', 'Clockwise or anticlockwise, with your own value'), run: () => setForm(form === 'turn' ? null : 'turn') };
   const tipping: Command = { icon: 'tilt', label: t('90° kippen', 'Tilt 90°'), key: 'K', off: !tiltable.length && t('Nur Bauteile auf einer Leitung', 'Components on a pipe only'), hint: t('Zwischen waagerechtem und senkrechtem Einbau', 'Between level and upright installation'), run: () => change(tilt(design, sol.geo, tiltable)) };
   const joining: Command = { icon: 'connect', label: t('Verbinden', 'Connect'), off: picked.length < 2 && t('Zuerst zwei oder mehr Bauteile wählen, zum Beispiel mit Strg und rechter Maustaste', 'Select two or more components first, for example with Ctrl and the right mouse button'),
     hint: t('Legt Rohre zwischen passende Anschlüsse der gewählten Bauteile, in der Reihenfolge der Auswahl', 'Lays pipes between matching connections of the selected components, in the order of selection'), run: () => {
@@ -585,7 +587,7 @@ export function App() {
     { label: t('Position', 'Position'), items: [
       { icon: 'points', label: t('Punkt auf Punkt', 'Point to point'), big: true, on: tool === 'points', off: none, hint: t('Zwei Punkte wählen: Ecken, Kantenmitten und Flächenmitten werden gefangen', 'Pick two points: corners, edge centres and face centres snap'), run: () => setTool(tool === 'points' ? null : 'points') },
       { icon: 'move', label: t('Um Wert', 'By distance'), on: form === 'move', off: none, run: () => setForm(form === 'move' ? null : 'move') },
-      quarter, tipping, spaced, back] },
+      quarter, quarterBack, byAngle, tipping, spaced, back] },
     { label: t('Ausrichten am ersten Objekt', 'Align with the first object'), items: [
       line(0, 'min', 'aleft', t('Links', 'Left')), line(0, 'mid', 'amidx', t('Mitte längs', 'Centre x')), line(0, 'max', 'aright', t('Rechts', 'Right')),
       line(1, 'min', 'aback', t('Hinten', 'Back')), line(1, 'mid', 'amidy', t('Mitte quer', 'Centre y')), line(1, 'max', 'afront', t('Vorne', 'Front')),
@@ -608,7 +610,7 @@ export function App() {
       { label: t('Datei', 'File'), items: [c.new, c.open, c.save,
         { icon: 'backup', label: t('Jetzt sichern', 'Back up now'), off: stored !== 'yes' && t('Hier kann nichts gespeichert werden', 'Nothing can be stored here'), run: () => { backUp('manual').then(() => setToast({ text: t('Sicherung angelegt.', 'Backup made.'), bad: false })).catch(() => setToast({ text: t('Die Sicherung hat nicht geklappt. Der Speicher ist voll oder gesperrt.', 'The backup failed. The storage is full or blocked.'), bad: true })); } },
         { icon: 'data', label: t('Sicherungen, Projekte', 'Backups, projects'), run: () => setSaving(true) }, cleaner] }, { label: t('Bearbeiten', 'Edit'), items: [c.undo, c.redo, c.del] },
-      { label: t('Auswahl und Lage', 'Selection and position'), items: [selectAll, byWindow, deselect, { ...dragging, big: false }, quarter, byValue] }, levels,
+      { label: t('Auswahl und Lage', 'Selection and position'), items: [selectAll, byWindow, deselect, { ...dragging, big: false }, quarter, byValue, byAngle] }, levels,
       { label: t('Ansicht', 'View'), items: [c.schema, ...(house ? [c.floor] : []), c.fit, ...cameras] }, { label: t('Darstellung', 'Display'), items: shades },
     ] },
     { id: 'insert', label: t('Einfügen', 'Insert'), groups: [
@@ -703,7 +705,7 @@ export function App() {
       ...((twin ?? product)?.shape ? [{ icon: 'product', label: t('Produktansicht', 'Product view'), run: () => show((twin ?? product)!) }] : []),
       { icon: 'pright', label: t('Eigenschaften', 'Properties'), run: () => setPanels((p) => ({ ...p, right: true })) },
       { ...c.del, on: undefined }, null,
-      ...(movable.length ? [{ icon: 'move', label: t('Verschieben und drehen', 'Move and rotate'), items: [byValue, { icon: 'points', label: t('Punkt auf Punkt', 'Point to point'), run: () => setTool('points') }, quarter, tipping, back] }] : [])] satisfies MenuItem[] : []),
+      ...(movable.length ? [{ icon: 'move', label: t('Verschieben und drehen', 'Move and rotate'), items: [byValue, { icon: 'points', label: t('Punkt auf Punkt', 'Point to point'), run: () => setTool('points') }, quarter, quarterBack, byAngle, tipping, back] }] : [])] satisfies MenuItem[] : []),
     ...(picked.length ? [likeType] : []), selectAll,
     { icon: 'window', label: t('Weitere Auswahl', 'More selection'), items: [...(picked.length ? [likeProduct, likeSize, wholeCircuit] : []), byWindow, deselect] },
     null,
@@ -735,7 +737,7 @@ export function App() {
     if (beside || (help && help !== 'manual') || saving || cleaning || catalogue) return;
     if (!mod && (k === '+' || k === '-')) { e.preventDefault(); run(k === '+' ? c.zoomIn : c.zoomOut); return; }
     if (menu) setMenu(null);
-    if (!mod && k === 'r' && placing?.mode === 'room') { setPlacing({ ...placing, turns: ((placing.turns + 1) % 4) as 0 | 1 | 2 | 3 }); return; }
+    if (!mod && k === 'r' && placing?.mode === 'room') { setPlacing({ ...placing, turns: ((placing.turns + (e.shiftKey ? 3 : 1)) % 4) as 0 | 1 | 2 | 3 }); return; }
     if (mod && k === 'a') { e.preventDefault(); (document.activeElement as HTMLElement | null)?.blur(); selectAll.run(); return; }
     if (mod) { if (k === 'z' || k === 'y') { e.preventDefault(); run(k === 'y' || e.shiftKey ? c.redo : c.undo); } return; }
     if (e.key === 'Delete') run(c.del);
@@ -750,6 +752,7 @@ export function App() {
       onBoth(movable, (d) => moveBy(d, movable, by));
       return;
     }
+    if (k === 'r' && e.shiftKey) { run(quarterBack); return; }
     const hit = [c.fit, c.zoom, c.measure, c.insert, replace, quarter, tipping, ...cameras].find((x) => x.key?.toLowerCase() === k);
     // The key must not reach the search field of a window that opens.
     if (hit) { e.preventDefault(); run(hit); }
@@ -766,7 +769,7 @@ export function App() {
   const closeCatalogue = useCallback(() => setCatalogue(false), []);
   const closeMenu = useCallback(() => setMenu(null), []);
   const closeProduct = useCallback(() => show(null), []);
-  const shortcuts = [c.open, c.save, c.undo, c.redo, c.del, selectAll, quarter, tipping, c.insert, { ...replace, label: t('Produkt tauschen oder zuordnen', 'Replace or assign product') }, c.coarse, c.fine, c.fit, c.zoomIn, c.zoomOut, ...cameras, c.measure].filter((x) => x.key);
+  const shortcuts = [c.open, c.save, c.undo, c.redo, c.del, selectAll, quarter, quarterBack, tipping, c.insert, { ...replace, label: t('Produkt tauschen oder zuordnen', 'Replace or assign product') }, c.coarse, c.fine, c.fit, c.zoomIn, c.zoomOut, ...cameras, c.measure].filter((x) => x.key);
 
   return (
     <Ctx.Provider value={{ lang, t, project, sol, selected, select, picked, pick, movable, tool, setTool, form, setForm, snap, ghosts, setGhosts, change, setProject: setProjectState, armed, arm: (k) => { arm(k); if (k) setView('schematic'); }, products, asleep, loadPart, choice, choices, pickChoice, menuAt, zoomStep, reading: reading || (unpacking ? '…' : ''), vis, setVis, show, placing, place, dim, setDim, addDims, look, storey, setStorey, goPlan, draw, setDraw, drawing: { ...drawing, fallback }, setDrawing, plan: planShow, setPlan: setPlanShow }}>

@@ -5,6 +5,7 @@ import { heaterSize, LOOP, unitSize } from '../core/house';
 import type { ItemKind } from '../core/model';
 import { lighter, onPaper, system, systemOf, type Shown } from '../core/systems';
 import { roofOf } from '../core/roof';
+import { hullOf } from '../core/solid';
 import { TRADE_ACI, TRADE_LAYER, type TradeLayer } from './trades';
 import type { Trade } from '../core/extra';
 import { stringsOf } from '../core/strings';
@@ -90,7 +91,12 @@ export function planOf(s: Solution, storey: number, lang: Lang, o: { loops?: boo
   }
   if (items) for (const i of b.items) if (i.storey === st.id) { box('EQUIPMENT', ...turned(i.x, i.y, i.size[0] / 1000, i.size[1] / 1000, i.turns), i.id); if (ITEM[i.kind]) { out.push({ layer: 'EQUIPMENT', t: 'circle', c: [i.x, i.y], r: 0.2, id: i.id }); text('EQUIPMENT', [i.x, i.y], ITEM[i.kind], 0.16, false, i.id); } }
 
-  for (const v of s.geo.free) if (v.shape.type === 'box' && v.shape.min[2] > z0 - 0.05 && v.shape.min[2] < z0 + st.height) box('EQUIPMENT', v.shape.min[0] + f.ox, v.shape.min[1] + f.oy, v.shape.max[0] + f.ox, v.shape.max[1] + f.oy, v.comp);
+  for (const v of s.geo.free) {
+    const [min, max] = hullOf(v.shape);
+    if (min[2] <= z0 - 0.05 || min[2] >= z0 + st.height) continue;
+    if (v.shape.type === 'convex') out.push({ layer: 'EQUIPMENT', t: 'poly', close: true, id: v.comp, pts: v.shape.points.slice(0, 4).map((p): P2 => [p[0] + f.ox, p[1] + f.oy]) });
+    else box('EQUIPMENT', min[0] + f.ox, min[1] + f.oy, max[0] + f.ox, max[1] + f.oy, v.comp);
+  }
   for (const c of d.circuits) {
     if (c.manifold?.storey === st.id) {
       const q = s.geo.bodies.find((x) => x.comp === `manifold:${c.id}`)?.shape;

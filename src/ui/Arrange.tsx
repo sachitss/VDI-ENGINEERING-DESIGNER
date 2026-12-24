@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { arranged, automatic, boxes, canTilt, circleArray, copies, dissolve, editGroup, gridArray, groupsOf, MAX_COPIES, membersOf, mirror, mirrored, moveBy, putAt, removeAll, tilt, toggle, turn, union, unitsOf, type Box } from '../core/arrange';
-import { freeBox, type Vec3 } from '../core/geometry';
+import { degrees, freeBox, heading, type Vec3 } from '../core/geometry';
 import { fullName, type Group } from '../core/model';
 import type { Solution } from '../core/engine';
+import { editFree } from '../core/edit';
 import { fmt, nameOf } from '../i18n';
 import { useApp } from './context';
 import { BetweenRows, ClearFold, DistanceForm } from './Measure';
@@ -12,7 +13,7 @@ import { Check, Num, Pick, Row, Text } from './fields';
 /** Values for moving, repeating or mirroring the selection. The result is shown in the 3D view before it is applied. */
 export function ArrangeForm() {
   const { form } = useApp();
-  return form === 'move' ? <MoveForm /> : form === 'array' ? <ArrayForm /> : form === 'mirror' ? <MirrorForm /> : form === 'distance' ? <DistanceForm /> : null;
+  return form === 'move' ? <MoveForm /> : form === 'array' ? <ArrayForm /> : form === 'mirror' ? <MirrorForm /> : form === 'distance' ? <DistanceForm /> : form === 'turn' ? <TurnForm /> : null;
 }
 
 type Result = { design: Parameters<typeof moveBy>[0]; ids: string[]; added: string[]; placed: Box[] } | null;
@@ -27,7 +28,7 @@ export function Frame({ title, result, children }: { title: string; result: Resu
     <section className="arrange">
       <h3>{title}</h3>
       {children}
-      {outside > 0 && <div className="note warning">{t(`${outside} Objekte liegen dann außerhalb des Raums.`, `${outside} objects would be outside the room.`)}</div>}
+      {outside > 0 && <div className="note warning">{outside === 1 ? t('Ein Objekt liegt dann außerhalb des Raums.', 'One object would be outside the room.') : t(`${outside} Objekte liegen dann außerhalb des Raums.`, `${outside} objects would be outside the room.`)}</div>}
       <div className="addrow">
         <button className="primary" disabled={!result} onClick={() => { change(result!.design); pick([...movable, ...result!.added]); setForm(null); }}>{t('Anwenden', 'Apply')}</button>
         <button onClick={() => setForm(null)}>{t('Abbrechen', 'Cancel')}</button>
@@ -68,6 +69,52 @@ function MoveForm() {
   );
 }
 
+/** Last angle that was typed; the next object usually needs the same one. */
+let lastAngle = 90;
+/** Components on a pipe stand at right angles because their pipes run along the walls. */
+const upright = (d: NonNullable<Result>['design'], ids: string[], deg: number) => deg % 90 === 0 || ids.every((id) => d.free?.some((x) => x.id === id));
+
+function OnlyRight() {
+  const { t } = useApp();
+  return <div className="note warning">{t('Bauteile auf einer Leitung drehen sich nur in Schritten von 90°, weil ihre Rohre rechtwinklig laufen. Freie Produkte drehen sich um jeden Winkel.', 'Components on a pipe turn only in steps of 90° because their pipes run at right angles. Free products turn by any angle.')}</div>;
+}
+
+/** Turns objects by a typed angle to either side; a single free product also shows its direction. */
+export function TurnRow({ ids }: { ids: string[] }) {
+  const { project: { design: d }, sol, change, t } = useApp();
+  const [by, setBy] = useState(lastAngle);
+  const x = ids.length === 1 ? d.free?.find((f) => f.id === ids[0]) : undefined;
+  const ok = upright(d, ids, by);
+  const go = (s: 1 | -1) => change(arranged(d, sol.geo, ids, (q) => turn(q, ids, s * by)));
+  return <>
+    <div className="turnrow">
+      <button disabled={!ok || !by} onClick={() => go(-1)} aria-label={t('Gegen den Uhrzeigersinn drehen', 'Rotate anticlockwise')} title={t('Gegen den Uhrzeigersinn, von oben gesehen', 'Anticlockwise, seen from above')}>↺ {t('Links', 'Left')}</button>
+      <Num label={t('Winkel', 'Angle')} unit="°" min={0} max={360} value={by} onChange={(v) => { lastAngle = v!; setBy(v!); }} />
+      <button disabled={!ok || !by} onClick={() => go(1)} aria-label={t('Im Uhrzeigersinn drehen', 'Rotate clockwise')} title={t('Im Uhrzeigersinn, von oben gesehen', 'Clockwise, seen from above')}>↻ {t('Rechts', 'Right')}</button>
+      {x && <Num label={t('Richtung', 'Direction')} unit="°" min={-360} max={360} value={degrees(x)} onChange={(v) => change(editFree(d, x.id, heading(v!)))} />}
+    </div>
+    {!ok && <OnlyRight />}
+  </>;
+}
+
+function TurnForm() {
+  const { project, sol, movable, t } = useApp();
+  const [by, setBy] = useState(lastAngle);
+  const [side, setSide] = useState<'cw' | 'ccw'>('cw');
+  const ok = upright(project.design, movable, by);
+  const deg = side === 'cw' ? by : -by;
+  const result = useMemo<Result>(() => (ok && deg % 360 ? preview(project.design, sol.geo, movable, (x) => turn(x, movable, deg)) : null), [project.design, sol, movable, deg, ok]);
+  return (
+    <Frame title={t('Um einen Winkel drehen', 'Rotate by an angle')} result={result}>
+      <Pick label={t('Drehsinn, von oben gesehen', 'Direction, seen from above')} value={side} options={[['cw', t('Im Uhrzeigersinn', 'Clockwise')], ['ccw', t('Gegen den Uhrzeigersinn', 'Anticlockwise')]]} onChange={setSide} />
+      <Num label={t('Winkel', 'Angle')} unit="°" min={0} max={360} value={by} onChange={(v) => { lastAngle = v!; setBy(v!); }} />
+      <div className="addrow">{[15, 30, 45, 90, 180].map((v) => <button key={v} onClick={() => { lastAngle = v; setBy(v); }}>{v}°</button>)}</div>
+      <p className="muted">{t('Mehrere Objekte drehen sich gemeinsam um die Mitte der Auswahl.', 'Several objects turn together around the centre of the selection.')}</p>
+      {!ok && <OnlyRight />}
+    </Frame>
+  );
+}
+
 function ArrayForm() {
   const { project, t } = useApp();
   const movable = useFree();
@@ -104,7 +151,7 @@ function ArrayForm() {
           <Num label={t('Mittelpunkt y', 'Centre y')} unit="m" min={-100} max={100} value={centre[1]} onChange={(v) => setCentre([centre[0], v!])} />
         </div>
         <button onClick={() => setAngle(r3(360 / n))}>{t('Auf den ganzen Kreis verteilen', 'Spread over the full circle')}</button>
-        <p className="muted">{angle % 90 ? t('Die Produkte behalten ihre Richtung. Mitdrehen geht nur in Schritten von 90°.', 'The products keep their direction. They turn along only in steps of 90°.') : t('Die Produkte drehen sich mit.', 'The products turn along.')}</p>
+        <p className="muted">{angle % 90 ? t('Die Produkte behalten ihre Richtung. Bei Schritten von 90° drehen sie sich mit.', 'The products keep their direction. In steps of 90° they turn along.') : t('Die Produkte drehen sich mit.', 'The products turn along.')}</p>
       </>}
       {over && <div className="note warning">{t(`Höchstens ${MAX_COPIES} Kopien in einem Schritt.`, `At most ${MAX_COPIES} copies in one step.`)}</div>}
     </Frame>
@@ -170,8 +217,8 @@ export function SelectionProps() {
       <ArrangeForm />
       <BetweenRows />
       {(movable.length > 0 || group) && <section>
+        {movable.length > 0 && <TurnRow ids={movable} />}
         <div className="addrow">
-          {movable.length > 0 && <button onClick={() => change(arranged(d, sol.geo, movable, (x) => turn(x, movable)))}>{t('90° drehen', 'Turn 90°')}</button>}
           {movable.some((x) => d.places?.[x]) && <button onClick={() => change(automatic(d, movable))}>{t('Automatische Lage', 'Automatic position')}</button>}
           {group && !fixed && free.length === movable.length && <button onClick={() => change(editGroup(d, group.id, { kind: group.kind === 'bundle' ? 'group' : 'bundle' }))}>{group.kind === 'bundle' ? t('In Gruppe umwandeln', 'Change to group') : t('In Bündel umwandeln', 'Change to bundle')}</button>}
           {group && <button onClick={() => change(dissolve(d, group.id))}>{t('Auflösen', 'Dissolve')}</button>}
@@ -195,9 +242,9 @@ export function PlaceRows({ id }: { id: string }) {
   return <>
     <div className="grid3">{([t('Mitte x', 'Centre x'), t('Mitte y', 'Centre y'), t('Höhe z', 'Height z')]).map((l, k) => <Num key={l} label={l} unit="m" min={-100} max={100} value={r3(s.at[k]!)} onChange={(v) => change(putAt(d, sol.geo, id, { [k]: v! }))} />)}</div>
     <p className="muted">{s.own ? t('Von Hand gesetzt. Die Rohre folgen, Länge und Bögen gehen in die Berechnung ein.', 'Set by hand. The pipes follow; their length and elbows enter the calculation.') : t('Automatisch gesetzt. In der 3D-Ansicht ziehen oder hier Werte eingeben.', 'Placed automatically. Drag it in the 3D view or enter values here.')}</p>
+    <TurnRow ids={[id]} />
     <div className="addrow">
       <button onClick={() => setForm('move')}>{t('Um Wert', 'By distance')}</button>
-      <button onClick={() => change(arranged(d, sol.geo, [id], (x) => turn(x, [id])))}>{t('90° drehen', 'Turn 90°')}</button>
       {canTilt(d, sol.geo, id) && <button onClick={() => change(tilt(d, sol.geo, [id]))}>{t('90° kippen', 'Tilt 90°')}</button>}
       {s.own && <button onClick={() => change(automatic(d, [id]))}>{t('Automatische Lage', 'Automatic position')}</button>}
     </div>

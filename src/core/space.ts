@@ -1,4 +1,5 @@
-import { freeBox, type Geometry, type Vec3 } from './geometry';
+import { freeBox, quarters, type Geometry, type Vec3 } from './geometry';
+import { cosSin } from './joints';
 import { frameOf } from './building';
 import { stairsOf } from './stairs';
 import { bodyOf } from './fixtures';
@@ -16,6 +17,12 @@ export const NO_CLEAR: Clear = { left: 0, right: 0, back: 0, front: 0, bottom: 0
 /** Quarter turns seen from above, as free products turn. */
 function turned(min: Vec3, max: Vec3, turns: number): [Vec3, Vec3] {
   let [a, b] = [min, max];
+  // At a free angle the space is the box around its corners, which is on the safe side.
+  if (!Number.isInteger(turns)) {
+    const [c, s] = cosSin(turns);
+    const at = [min, max].flatMap((p) => [min, max].map((q) => [p[0] * c - q[1] * s, p[0] * s + q[1] * c] as const));
+    return [[Math.min(...at.map((p) => p[0])), Math.min(...at.map((p) => p[1])), a[2]], [Math.max(...at.map((p) => p[0])), Math.max(...at.map((p) => p[1])), b[2]]];
+  }
   for (let i = 0; i < turns; i++) [a, b] = [[-b[1], a[0], a[2]], [-a[1], b[0], b[2]]];
   return [a, b];
 }
@@ -40,8 +47,8 @@ export function spaces(design: Design, net: Network, geo: Geometry): Space[] {
   const rooms = (owner: string, shape: ProductShape | undefined, box: { min: Vec3; max: Vec3 }, base: Vec3, turns: number) => { for (const r of shape?.rooms ?? []) add(owner, r.kind, place(r, box, base, turns)); };
   for (const x of design.free ?? []) {
     const b = freeBox(x);
-    rooms(x.id, x.product.shape, x.box, [x.x, x.y, x.z], x.turns);
-    if (any(x.clear)) add(x.id, 'own', around(b.min, b.max, x.clear, x.turns));
+    rooms(x.id, x.product.shape, x.box, [x.x, x.y, x.z], quarters(x));
+    if (any(x.clear)) add(x.id, 'own', around(b.min, b.max, x.clear, quarters(x)));
   }
   for (const c of net.components.values()) {
     const o = design.overrides[c.id];

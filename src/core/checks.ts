@@ -1,5 +1,6 @@
 import { heatingJoints } from './joints';
 import type { Clash } from './clash';
+import { hullOf } from './solid';
 import { beyond, partBoxes, undrawn } from './parts';
 import { isMixed, type FlowResult } from './flows';
 import { supportOf, type Geometry } from './geometry';
@@ -118,8 +119,8 @@ export function evaluate(design: Design, net: Network, flows: FlowResult, sizes:
   const front = design.places ? geo.spots.get('hr')!.box.max[1] : geo.extent.y;
   if (front + (design.building ? 0.7 : 0.8) > room.width) add('warning', 'geometry', 'noAccess', 'hr', { need: f(front + 0.8, 2), have: room.width });
   for (const [id, x] of geo.spots) if (x.own && (x.box.min.some((v) => v < -0.005) || x.box.max[0] > room.length + 0.005 || x.box.max[1] > room.width + 0.005 || x.box.max[2] > room.height + 0.005)) add('warning', 'geometry', 'partOutside', id);
-  for (const b of geo.free) if (b.shape.type === 'box') {
-    const { min, max } = b.shape;
+  for (const b of geo.free) {
+    const [min, max] = hullOf(b.shape);
     const e = 1e-4;
     if (design.building && !inside(design, min, max)) { add('warning', 'geometry', 'outsideRoom', b.comp); continue; }
     if (design.building) continue;

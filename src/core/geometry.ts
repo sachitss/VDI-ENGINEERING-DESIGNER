@@ -5,6 +5,7 @@ import type { Sizes } from './sizing';
 import { frameOf, plantRoom } from './building';
 import { connect, hullOf, rotate, settle, type End, type Spot as Seat } from './place';
 import { branchAt, heatingJoints, placeJoints } from './joints';
+import { prism, type AnyShape } from './solid';
 import { buildHouse, isRouted, unitSize, SECOND, type HouseResult } from './house';
 
 /** Metres. x along the manifold, y from the back wall into the room, z up. */
@@ -26,7 +27,7 @@ export interface Body {
 export interface Geometry {
   bodies: Body[];
   /** Envelopes of the free-standing products. */
-  free: Body[];
+  free: (Omit<Body, 'shape'> & { shape: AnyShape })[];
   ports: Map<string, Vec3>;
   routes: Map<string, Vec3[]>;
   /** Modelled length (m) and number of 90° elbows per pipe. */
@@ -72,15 +73,38 @@ function inlineRadius(c: Component, dn: number, design: Design): number {
   return (mm(flangeOd(dn)) / 2) * (c.kind === 'pump' ? 1.2 : 1);
 }
 
-/** Envelope of a free-standing product in the room. */
+type Heading = Pick<FreeProduct, 'turns' | 'angle'>;
+/** Direction of a free product in quarter turns, with the part of a turn that is left. */
+export const quarters = (p: Heading): number => p.turns + (p.angle ?? 0) / 90;
+/** Direction in degrees from 0 to below 360, clockwise seen from above. */
+export const degrees = (p: Heading): number => { const v = Math.round((p.turns * 90 + (p.angle ?? 0)) * 1000) / 1000; return ((v % 360) + 360) % 360; };
+/** The stored form of a direction in degrees. */
+export function heading(deg: number): Heading {
+  const v = ((Math.round(deg * 1000) / 1000 % 360) + 360) % 360;
+  const n = Math.max(0, Math.ceil(v / 90 - 0.5));
+  const rest = Math.round((v - n * 90) * 1000) / 1000;
+  return { turns: (n % 4) as FreeProduct['turns'], angle: rest || undefined };
+}
+const radians = (p: Heading) => (quarters(p) * Math.PI) / 2;
+
+/** Body of a free-standing product: an upright box in its real direction. */
+export function freeShape(p: Omit<FreeProduct, 'id' | 'product'>): AnyShape {
+  if (!p.angle) return freeBox(p);
+  const [l, w, h] = [0, 1, 2].map((k) => mm(p.box.max[k]! - p.box.min[k]!)) as Vec3;
+  const [c, s] = [Math.cos(radians(p)), Math.sin(radians(p))];
+  return prism(([[-l, -w], [l, -w], [l, w], [-l, w]] as const).map(([x, y]): [number, number] => [p.x + (x * c - y * s) / 2, p.y + (x * s + y * c) / 2]), p.z, p.z + h)!;
+}
+
+/** Smallest box parallel to the walls around a free-standing product. */
 export function freeBox(p: Omit<FreeProduct, 'id' | 'product'>): Extract<Shape, { type: 'box' }> {
   const [l, w, h] = [0, 1, 2].map((k) => mm(p.box.max[k]! - p.box.min[k]!)) as Vec3;
-  const [dx, dy] = p.turns % 2 ? [w / 2, l / 2] : [l / 2, w / 2];
+  const [c, s] = p.angle ? [Math.abs(Math.cos(radians(p))), Math.abs(Math.sin(radians(p)))] : p.turns % 2 ? [0, 1] : [1, 0];
+  const [dx, dy] = [(l * c + w * s) / 2, (l * s + w * c) / 2];
   return { type: 'box', min: [p.x - dx, p.y - dy, p.z], max: [p.x + dx, p.y + dy, p.z + h] };
 }
 
 type Room = Design['room'];
-type Spot = Pick<FreeProduct, 'x' | 'y' | 'z' | 'turns'>;
+type Spot = Pick<FreeProduct, 'x' | 'y' | 'z' | 'turns' | 'angle'>;
 const TOUCH = 0.005;
 const round = (v: number) => Math.round(v * 1000) / 1000;
 
@@ -103,7 +127,7 @@ export function onWall(room: Room, x: Omit<FreeProduct, 'id' | 'product'>): Spot
     [room.width - x.y, { x: within(x.x, room.length), y: room.width - w / 2, z, turns: 2 }],
     [x.x, { x: w / 2, y: within(x.y, room.width), z, turns: 3 }],
   ];
-  return walls.reduce((a, b) => (b[0] < a[0] ? b : a))[1];
+  return { ...walls.reduce((a, b) => (b[0] < a[0] ? b : a))[1], angle: undefined };
 }
 
 /** Geometry engine: places the plant-room equipment and routes every plant-room pipe orthogonally. */
@@ -384,7 +408,7 @@ export function buildGeometry(design: Design, net: Network, sizes: Sizes): Geome
   const moved = [...spots.values()].filter((x) => x.own).map((x) => x.box.max);
   const reach = (k: 0 | 1 | 2) => Math.max(...[...spots.values()].map((x) => x.box.max[k]));
   return {
-    bodies, free: (design.free ?? []).map((x) => ({ comp: x.id, shape: freeBox(x), basis: x.basis === 'placeholder' ? 'placeholder' : 'catalogue' })), ports, routes, measured, spots,
+    bodies, free: (design.free ?? []).map((x) => ({ comp: x.id, shape: freeShape(x), basis: x.basis === 'placeholder' ? 'placeholder' : 'catalogue' })), ports, routes, measured, spots,
     top: Math.max(built ? Math.max(...tops) + 0.05 : zExit + maxBranchOd / 2 + ins, ...moved.map((x) => x[2]), ...later.flatMap((x) => routes.get(x.id)!.map((q) => q[2] + radius(x.id) + ins))),
     extent: placed ? { x: reach(0), y: reach(1) } : { x: headX + headLen, y: Math.max(yRet + maxFlange, split ? yRet : rowY + genSize[1] / 2) },
     ...(built && { house: built }),

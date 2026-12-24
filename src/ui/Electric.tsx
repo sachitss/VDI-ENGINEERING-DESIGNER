@@ -105,7 +105,7 @@ function FixtureProps({ id }: { id: string }) {
     {type.mount === 'wall' && <Num label={t('Höhe der Mitte über dem Boden', 'Height of the middle above the floor')} unit="m" value={x.z ?? type.z} min={0} max={s?.height ?? 5} onChange={(z) => set({ z: z ?? undefined })} />}
     <div className="grid3">{[t('Breite', 'Width'), t('Tiefe', 'Depth'), t('Höhe', 'Height')].map((l, i) => <Num key={i} label={l} unit="mm" value={size[i]} min={5} max={8000} onChange={(v) => { const q: [number, number, number] = [...size]; q[i] = v!; set({ size: q }); }} />)}</div>
     <p className="muted">{t('Eigene Startgröße, kein Produkt.', 'Own starting size, not a product.')}</p>
-    {type.mount !== 'wall' && <div className="addrow"><button onClick={() => set({ turns: ((x.turns + 1) % 4) as Fixture['turns'] })}>{t('90° drehen', 'Turn 90°')}</button></div>}
+    {type.mount !== 'wall' && <div className="addrow"><button onClick={() => set({ turns: ((x.turns + 3) % 4) as Fixture['turns'] })}>↺ {t('90° links', '90° left')}</button><button onClick={() => set({ turns: ((x.turns + 1) % 4) as Fixture['turns'] })}>↻ {t('90° rechts', '90° right')}</button></div>}
     {(type.mains || type.poe) && type.mains !== 'switch' && type.mains !== 'board' && <Num label={t('Leistung aus dem Datenblatt', 'Power from the data sheet')} unit="W" nullable value={x.watts} max={50000} onChange={(watts) => set({ watts })} />}
     {type.mains === 'board' && x.kind !== 'meter' && <Num label={t('Sicherung der Zuleitung', 'Fuse of the feeder')} unit="A" value={x.amps ?? type.amps} min={6} max={125} onChange={(amps) => set({ amps: amps ?? undefined })} />}
     {x.kind === 'camera' && <><div className="grid2">

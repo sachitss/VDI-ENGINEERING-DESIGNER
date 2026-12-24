@@ -1,4 +1,6 @@
-import type { Shape, Vec3 } from './geometry';
+import type { Vec3 } from './geometry';
+import { cosSin } from './joints';
+import { prism, type AnyShape } from './solid';
 import type { P3, ProductShape, ShapeLevel, Solid } from './model';
 
 export interface Extent { min: P3; max: P3 }
@@ -65,12 +67,17 @@ export function partBoxes(shape: ProductShape | undefined): Extent[] | null {
 export const beyond = (parts: Extent[], hull: Extent): number => Math.max(0, ...parts.flatMap((p) => [0, 1, 2].flatMap((k) => [hull.min[k]! - p.min[k]!, p.max[k]! - hull.max[k]!])));
 
 /** The blocks in the room. `base` is the middle of the underside of the envelope, `turns` are quarter turns seen from above. */
-export function placeParts(parts: Extent[], hull: Extent, base: Vec3, turns: number): Shape[] {
-  const [cos, sin] = ([[1, 0], [0, 1], [-1, 0], [0, -1]] as const)[turns as 0 | 1 | 2 | 3];
+export function placeParts(parts: Extent[], hull: Extent, base: Vec3, turns: number): AnyShape[] {
+  const [cos, sin] = cosSin(turns);
   const [cx, cy] = [(hull.min[0] + hull.max[0]) / 2, (hull.min[1] + hull.max[1]) / 2];
   // Product coordinates look at the front, the plan looks from above: y changes its sign.
   const spin = (x: number, y: number, z: number): Vec3 => [base[0] + ((x - cx) * cos + (y - cy) * sin) / 1000, base[1] + ((x - cx) * sin - (y - cy) * cos) / 1000, base[2] + (z - hull.min[2]) / 1000];
   return parts.map(({ min, max }) => {
+    if (!Number.isInteger(turns)) {
+      const flat = ([[min[0], min[1]], [max[0], min[1]], [max[0], max[1]], [min[0], max[1]]] as const).map(([x, y]) => { const q = spin(x, y, 0); return [q[0], q[1]] as [number, number]; });
+      const body = prism(flat, spin(0, 0, min[2])[2], Math.max(spin(0, 0, max[2])[2], spin(0, 0, min[2])[2] + 1e-4));
+      if (body) return body;
+    }
     const [p, q] = [spin(...min), spin(...max)];
     return { type: 'box', min: p.map((v, k) => Math.min(v, q[k]!)) as Vec3, max: p.map((v, k) => Math.max(v, q[k]!)) as Vec3 };
   });

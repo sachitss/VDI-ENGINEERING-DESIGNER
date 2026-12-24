@@ -56,7 +56,7 @@ export const DIM: DimOptions = { show: true, keep: true, unit: 'mm', decimals: 0
 /** A product waiting for its place: on a pipe of the schematic, or free in the room. */
 export type Placing =
   | { mode: 'pipe'; kind: Kind; product: ProductSnapshot }
-  | ({ mode: 'room'; /** Existing item that is moved. */ move?: string; /** Surface the pointer snaps to; without it the height z is kept. */ mount: Mount | null } & Pick<FreeProduct, 'product' | 'box' | 'basis' | 'turns' | 'z'>);
+  | ({ mode: 'room'; /** Existing item that is moved. */ move?: string; /** Surface the pointer snaps to; without it the height z is kept. */ mount: Mount | null } & Pick<FreeProduct, 'product' | 'box' | 'basis' | 'turns' | 'angle' | 'z'>);
 
 /** window = drag a selection window, points = move from one picked point to another, mirror = pick the mirror line, objects = measure between two objects. */
 export type Tool = 'window' | 'points' | 'mirror' | 'objects' | null;
@@ -64,7 +64,7 @@ export type Tool = 'window' | 'points' | 'mirror' | 'objects' | null;
 export type DrawTool = 'room' | 'door' | 'window' | 'radiator' | 'floor' | 'dhw' | 'manifold' | 'shaft' | 'outdoor' | 'pv' | 'thermal' | 'roofWindow' | 'chimney' | 'vent' | `stair:${StairType}` | ItemKind | FixtureKind | `open:${OpeningType}`;
 export interface Drawing { use: RoomUse; name: string; /** Name used while the field is empty. */ fallback: string; /** Radiator, mm. */ length: number; height: number; /** 0 = usual spacing of the room. */ spacing: number; door: number; window: number; /** Solar field. */ rows: number; cols: number; upright: boolean }
 export interface PlanShow { loops: boolean; pipes: boolean; devices: boolean; dims: boolean; items: boolean; /** Structure in the roof plan. */ frame: boolean; /** Other trades by name; absent = shown. */ trades: Partial<Record<Trade, boolean>> }
-export type Form = 'move' | 'array' | 'mirror' | 'distance' | null;
+export type Form = 'move' | 'array' | 'mirror' | 'distance' | 'turn' | null;
 export interface Snap { objects: boolean; walls: boolean; grid: boolean; /** m */ step: number; /** Dragging moves objects; without it, it turns the view. */ drag: boolean }
 
 /** One step of zooming, k > 1 shows more. `at` is the place on the screen that stays where it is, otherwise the middle. */

@@ -1,5 +1,5 @@
 import { cloneDesign } from './edit';
-import { freeBox, type Geometry, type Vec3 } from './geometry';
+import { degrees, freeBox, heading, type Geometry, type Vec3 } from './geometry';
 import type { Clear, Design, FreeProduct, Group } from './model';
 import { hullOf, rotate } from './place';
 import { uid } from './template';
@@ -170,7 +170,7 @@ export function freeName(d: Design, word: string): string {
 
 // ---- Position ----
 
-type Patch = (x: FreeProduct) => Partial<Pick<FreeProduct, 'x' | 'y' | 'z' | 'turns'>>;
+type Patch = (x: FreeProduct) => Partial<Pick<FreeProduct, 'x' | 'y' | 'z' | 'turns' | 'angle'>>;
 function edit(d: Design, ids: string[], patch: Patch): Design {
   const next = cloneDesign(d);
   for (const x of next.free ?? []) if (ids.includes(x.id)) Object.assign(x, patch(x));
@@ -205,10 +205,15 @@ const spin = (x: FreeProduct, c: readonly [number, number], n: number): Partial<
   for (let i = 0; i < ((n % 4) + 4) % 4; i++) [dx, dy] = [-dy, dx];
   return { x: round(c[0] + dx), y: round(c[1] + dy), turns: turnedBy(x.turns, n) };
 };
-/** Quarter turn of the whole selection around its centre. */
-export function turn(d: Design, ids: string[]): Design {
+/** Turns the whole selection around its centre, by default a quarter clockwise seen from above. */
+export function turn(d: Design, ids: string[], deg = 90): Design {
   const b = boxOf(d, ids);
-  return edit(d, ids, (x) => spin(x, [mid(b, 0), mid(b, 1)], 1));
+  // The box around one turned product changes, its own middle does not.
+  const one = ids.length === 1 ? d.free!.find((x) => x.id === ids[0]) : undefined;
+  const c: [number, number] = one ? [one.x, one.y] : [mid(b, 0), mid(b, 1)];
+  if (deg % 90 === 0) return edit(d, ids, (x) => spin(x, c, deg / 90));
+  const [cos, sin] = [Math.cos(deg * Math.PI / 180), Math.sin(deg * Math.PI / 180)];
+  return edit(d, ids, (x) => { const [dx, dy] = [x.x - c[0], x.y - c[1]]; return { x: round(c[0] + dx * cos - dy * sin), y: round(c[1] + dx * sin + dy * cos), ...heading(degrees(x) + deg) }; });
 }
 
 export type Side = 'min' | 'mid' | 'max';
@@ -270,8 +275,8 @@ export function gridArray(count: Vec3, step: Vec3): Patch[] {
 }
 
 /**
- * Around a point, seen from above. `count` includes the original. Products stand at quarter turns only,
- * so they turn along only if every step is a multiple of 90°; otherwise they keep their direction.
+ * Around a point, seen from above. `count` includes the original. They turn along if every
+ * step is a multiple of 90°; otherwise they keep their direction.
  */
 export function circleArray(d: Design, ids: string[], count: number, centre: readonly [number, number], step: number): Patch[] {
   const b = boxOf(d, ids);
@@ -287,7 +292,7 @@ export function circleArray(d: Design, ids: string[], count: number, centre: rea
 /** Mirrored place and direction at the plane x = at or y = at. The product itself is never mirrored: left and right versions are different articles. */
 export const mirrored = (k: 0 | 1, plane: number): Patch => (x) => ({
   ...(k ? { y: round(2 * plane - x.y) } : { x: round(2 * plane - x.x) }),
-  turns: x.turns % 2 === (k ? 0 : 1) ? turnedBy(x.turns, 2) : x.turns,
+  ...heading((k ? 180 : 360) - degrees(x)),
 });
 export const mirror = (d: Design, ids: string[], k: 0 | 1, plane: number): Design => edit(d, ids, mirrored(k, plane));
 

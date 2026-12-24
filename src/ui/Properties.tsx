@@ -1,5 +1,5 @@
 import { groupsOf, membersOf, removeAll } from '../core/arrange';
-import { ArrangeForm, PlaceRows, SelectionProps } from './Arrange';
+import { ArrangeForm, PlaceRows, SelectionProps, TurnRow } from './Arrange';
 import { editFree, removeItem, setOverride } from '../core/edit';
 import { onWall, supportOf, type Vec3 } from '../core/geometry';
 import { Swatch } from './Library';
@@ -306,10 +306,10 @@ function FreeProps({ id }: { id: string }) {
       <ArrangeForm />
       {bundle ? <section><div className="note">{t(`Fester Teil des Bündels „${bundle.name}“. Zum Ändern das Bündel wählen und verschieben oder auflösen.`, `Fixed part of the bundle “${bundle.name}”. Select the bundle to move or dissolve it.`)}</div></section> : <Fold id="position" title={t('Lage, Mitte und Unterkante', 'Position, centre and underside')} open>
         <div className="grid3">{(['x', 'y', 'z'] as const).map((a) => <Num key={a} label={{ x: t('Länge x', 'Length x'), y: t('Tiefe y', 'Depth y'), z: t('Höhe z', 'Height z') }[a]} unit="m" min={-100} max={100} value={x[a]} onChange={(v) => set({ [a]: v! })} />)}</div>
+        <TurnRow ids={[id]} />
         <Row label={t('Befestigung', 'Mounting')}>{support ? { floor: t('auf dem Boden', 'on the floor'), wall: t('an der Wand', 'on the wall'), ceiling: t('an der Decke', 'on the ceiling') }[support] : t('keine, hängt frei', 'none, hangs free')}</Row>
         <div className="addrow">
-          <button onClick={() => place({ mode: 'room', move: id, mount: support, product: x.product, box: x.box, basis: x.basis, turns: x.turns, z: x.z })}>{t('Verschieben', 'Move')}</button>
-          <button onClick={() => set({ turns: ((x.turns + 1) % 4) as 0 | 1 | 2 | 3 })}>{t('90° drehen', 'Turn 90°')}</button>
+          <button onClick={() => place({ mode: 'room', move: id, mount: support, product: x.product, box: x.box, basis: x.basis, turns: x.turns, angle: x.angle, z: x.z })}>{t('Verschieben', 'Move')}</button>
           <button onClick={() => set({ z: 0 })}>{t('Auf den Boden', 'To the floor')}</button>
           <button onClick={() => set(onWall(sol.design.room, x))}>{t('An die Wand', 'To the wall')}</button>
           <button onClick={() => set({ z: Math.round((sol.design.room.height - height) * 1000) / 1000 })}>{t('An die Decke', 'To the ceiling')}</button>

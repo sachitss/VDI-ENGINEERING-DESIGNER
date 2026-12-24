@@ -16,7 +16,7 @@ import { addDimension, between, dimensionOf, withRoom } from '../core/measure';
 import { spaces } from '../core/space';
 import { arranged, axisBoxes, boxes, clickSelects, copies, groupsOf, intoRoom, isMovable, mirror, mirrored, moveBy, snapBox, toggle, union, unitsOf, withBundles, type Axis, type Box, type SnapOptions } from '../core/arrange';
 import { addFree, editFree } from '../core/edit';
-import { freeBox, onWall, supportOf } from '../core/geometry';
+import { freeBox, onWall, quarters, supportOf } from '../core/geometry';
 import { fullName, type Dimension, type FreeProduct, type Pipe, type ShapeLevel } from '../core/model';
 import { nameOf } from '../i18n';
 import { useApp, type Camera, type Placing, type Vis } from './context';
@@ -108,7 +108,7 @@ export function placed(sol: Solution, id: string, detail: Vis['detail']): { leve
   if (free && (free.basis === 'dimensions' || !picked)) return null;
   if (free && picked) {
     const { min, max } = free.box;
-    return { ...picked, matrix: new THREE.Matrix4().setPosition(V([free.x, free.y, free.z])).multiply(new THREE.Matrix4().makeRotationY(-free.turns * Math.PI / 2)).multiply(new THREE.Matrix4().makeScale(0.001, 0.001, 0.001)).multiply(UPRIGHT)
+    return { ...picked, matrix: new THREE.Matrix4().setPosition(V([free.x, free.y, free.z])).multiply(new THREE.Matrix4().makeRotationY(-quarters(free) * Math.PI / 2)).multiply(new THREE.Matrix4().makeScale(0.001, 0.001, 0.001)).multiply(UPRIGHT)
       .multiply(new THREE.Matrix4().setPosition(-(min[0] + max[0]) / 2, -(min[1] + max[1]) / 2, -min[2])) };
   }
   if (!shape || !picked || !c) return null;
@@ -215,7 +215,7 @@ function buildScene(sol: Solution, vis: Vis, ink: string): THREE.Group {
     const m = mesh(b.shape, paint(face, vis));
     m.userData.id = b.comp;
     g.add(m);
-    if (drawn || b.shape.type === 'box' || c?.kind === 'separator') for (const e of linesOf(m.geometry, vis.shade, drawn ? (c?.kind.startsWith('header') ? colour : ink) : 0x24333a)) {
+    if (drawn || b.shape.type !== 'cyl' || c?.kind === 'separator') for (const e of linesOf(m.geometry, vis.shade, drawn ? (c?.kind.startsWith('header') ? colour : ink) : 0x24333a)) {
       e.position.copy(m.position); e.quaternion.copy(m.quaternion);
       g.add(e);
     }
@@ -605,7 +605,7 @@ export function View3D({ preset, fit, focus }: { preset: Camera; fit: number; fo
     canvas.addEventListener('contextmenu', (e) => { e.preventDefault(); if (e.button !== 2 && !right) ask(e); });
     addEventListener('keydown', cancel, true);
     /** Place under the pointer: on the wall it points at, or on the level where the product will stand. Null outside the room. */
-    const spotAt = (e: MouseEvent, p: Extract<Placing, { mode: 'room' }>): Pick<FreeProduct, 'x' | 'y' | 'z' | 'turns'> | null => {
+    const spotAt = (e: MouseEvent, p: Extract<Placing, { mode: 'room' }>): Pick<FreeProduct, 'x' | 'y' | 'z' | 'turns' | 'angle'> | null => {
       aim(e);
       if (p.mount === 'wall') {
         // The surface behind the pointer is where the ray leaves the room.
@@ -623,7 +623,7 @@ export function View3D({ preset, fit, focus }: { preset: Camera; fit: number; fo
       if (!h || h.x < -0.5 || h.z < -0.5 || h.x > length + 0.5 || h.z > width + 0.5) return null;
       const { max } = freeBox({ ...p, x: 0, y: 0 });
       const inside = (v: number, half: number, size: number) => Math.round(Math.max(half, Math.min(size - half, v)) * 1000) / 1000;
-      return { x: inside(h.x, max[0], length), y: inside(h.z, max[1], width), z: p.z, turns: p.turns };
+      return { x: inside(h.x, max[0], length), y: inside(h.z, max[1], width), z: p.z, turns: p.turns, angle: p.angle };
     };
     /** The same, held by the snap settings. */
     const snappedSpot = (e: MouseEvent, p: Extract<Placing, { mode: 'room' }>) => {
@@ -635,7 +635,7 @@ export function View3D({ preset, fit, focus }: { preset: Camera; fit: number; fo
       const { by, guides } = snapBox(b, axes, othersThan(p.move ? [p.move] : []), room, snapping(), pixels(9, V(b.min)));
       const back = intoRoom({ min: b.min.map((v, k) => v + by[k]!) as Vec3, max: b.max.map((v, k) => v + by[k]!) as Vec3 }, room);
       const r = (v: number, k: Axis) => Math.round((v + (axes.includes(k) ? by[k] + back[k] : 0)) * 1000) / 1000;
-      return { at: { x: r(at.x, 0), y: r(at.y, 1), z: r(at.z, 2), turns: at.turns }, guides };
+      return { at: { x: r(at.x, 0), y: r(at.y, 1), z: r(at.z, 2), turns: at.turns, angle: at.angle }, guides };
     };
     /** Mirror plane through a drawn line. Products turn only in steps of 90°, so the plane is x = or y = constant. */
     const planeOf = (a: Vec3, b: Vec3): { k: 0 | 1; at: number } => {

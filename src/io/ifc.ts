@@ -5,7 +5,7 @@ import { frameOf } from '../core/building';
 import { colourOf, type Extra } from '../core/extra';
 import { shellOf } from '../core/house';
 import { roofOf, roofSolids, type RoofSolid } from '../core/roof';
-import type { AnyShape } from '../core/solid';
+import { hullOf, type AnyShape } from '../core/solid';
 import { APP_NAME, VERSION } from '../brand';
 import { materialType, objectColour, objectOf, objectOfPart, objectType } from '../core/objects';
 import { PIPE_STANDARD } from '../core/pipes';
@@ -220,7 +220,7 @@ export function exportIfc(s: Solution, project: { id: string; name: string; auth
     const low = new Map<string, number>();
     for (const b of geo.bodies) low.set(b.comp, Math.min(low.get(b.comp) ?? Infinity, b.shape.type === 'box' ? b.shape.min[2] : Math.min(b.shape.a[2], b.shape.b[2])));
     for (const [id, r] of geo.routes) low.set(id, Math.min(...r.map((p) => p[2])));
-    for (const b of geo.free) low.set(b.comp, b.shape.type === 'box' ? b.shape.min[2] : 0);
+    for (const b of geo.free) low.set(b.comp, hullOf(b.shape)[0][2]);
     const idOf = new Map([...ifcOf, ...pipeOf].map(([k, v]) => [v, k]));
     const put = (n: number, el: string) => groupsOfStorey.set(n, [...(groupsOfStorey.get(n) ?? []), el]);
     for (const el of elements) put(at(low.get(idOf.get(el) ?? '') ?? 0), el);

@@ -28,7 +28,7 @@ export interface Finding {
 }
 
 const size = (x: unknown) => new TextEncoder().encode(JSON.stringify(x) ?? '').length;
-const same = (a: FreeProduct, b: FreeProduct) => a.product.key === b.product.key && a.product.manufacturer === b.product.manufacturer && (['x', 'y', 'z'] as const).every((k) => Math.abs(a[k] - b[k]) < 0.001) && a.turns === b.turns;
+const same = (a: FreeProduct, b: FreeProduct) => a.product.key === b.product.key && a.product.manufacturer === b.product.manufacturer && (a.angle ?? 0) === (b.angle ?? 0) && (['x', 'y', 'z'] as const).every((k) => Math.abs(a[k] - b[k]) < 0.001) && a.turns === b.turns;
 
 /** Library entries that say the same as the delivered library or name nothing in it. */
 function idleColours(l: Library | undefined): string[] {

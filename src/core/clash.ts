@@ -1,4 +1,4 @@
-import type { Body, Geometry, Shape, Vec3 } from './geometry';
+import { quarters, type Body, type Geometry, type Shape, type Vec3 } from './geometry';
 import { groupsOf } from './arrange';
 import { gaps } from './openings';
 import { frameOf } from './building';
@@ -14,7 +14,7 @@ import type { Sizes } from './sizing';
 /** space: `a` stands in the clear space of `b`, or the clear space of `a` is cut by the room (`b` = 'room'). */
 export interface Clash { a: string; b: string; kind: 'hard' | 'clearance' | 'space'; /** Negative = overlap, m. */ distance: number; at: Vec3; /** Which clear space, or the edge of a roof slope. */ space?: Space['kind'] | 'edge'; /** Only the catalogue envelopes overlap; `distance` is measured between the drawn blocks. */ hull?: true }
 
-interface Solid { owner: string; group: ClashGroup; near: Set<string>; shape: AnyShape; insulated: number; structure?: boolean; /** Drawn blocks of a product and whether they leave its envelope. */ parts?: { list: Shape[]; out: boolean } }
+interface Solid { owner: string; group: ClashGroup; near: Set<string>; shape: AnyShape; insulated: number; structure?: boolean; /** Drawn blocks of a product and whether they leave its envelope. */ parts?: { list: AnyShape[]; out: boolean } }
 
 /** Distance of a point to a box. */
 function pointBox(p: Vec3, min: Vec3, max: Vec3): number {
@@ -60,7 +60,17 @@ function distance(a: AnyShape, b: AnyShape): { d: number; at: Vec3 } {
 /** Smallest distance between two sets of shapes. */
 function nearest(a: AnyShape[], b: AnyShape[]): { d: number; at: Vec3 } {
   let best = { d: Infinity, at: [0, 0, 0] as Vec3 };
-  for (const p of a) for (const q of b) { const r = distance(p, q); if (r.d < best.d) best = r; }
+  const boxes = b.map(hullOf);
+  for (const p of a) {
+    const [lo, hi] = hullOf(p);
+    b.forEach((q, i) => {
+      // Boxes that are further apart than the best pair cannot be closer; this saves most of the exact tests.
+      const [from, to] = boxes[i]!;
+      if (Math.max(from[0] - hi[0], lo[0] - to[0], from[1] - hi[1], lo[1] - to[1], from[2] - hi[2], lo[2] - to[2]) > Math.max(0, best.d)) return;
+      const r = distance(p, q);
+      if (r.d < best.d) best = r;
+    });
+  }
   return best;
 }
 
@@ -99,7 +109,7 @@ export function findClashes(design: Design, net: Network, geo: Geometry, sizes: 
   }
   for (const b of geo.free) {
     const x = design.free?.find((q) => q.id === b.comp);
-    solids.push({ owner: b.comp, group: 'free', near: new Set(), insulated: 0, shape: b.shape, ...(x?.basis === 'catalogue' && drawnParts(x.product, x.box, [x.x, x.y, x.z], x.turns)) });
+    solids.push({ owner: b.comp, group: 'free', near: new Set(), insulated: 0, shape: b.shape, ...(x?.basis === 'catalogue' && drawnParts(x.product, x.box, [x.x, x.y, x.z], quarters(x))) });
   }
   // Appliances of a building are bodies as well; their size is entered.
   if (design.building) {

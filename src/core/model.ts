@@ -278,6 +278,8 @@ export interface FreeProduct {
   x: number; y: number; z: number;
   /** Quarter turns seen from above. */
   turns: 0 | 1 | 2 | 3;
+  /** Rest of the direction in degrees, more than −45 and up to 45, clockwise seen from above like the quarter turns. */
+  angle?: number | undefined;
   /** Envelope in product coordinates, mm. */
   box: { min: P3; max: P3 };
   /** dimensions = length, depth and height stated by the manufacturer; the product is then drawn as a plain box. */

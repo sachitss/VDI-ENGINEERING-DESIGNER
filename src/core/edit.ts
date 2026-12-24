@@ -98,7 +98,7 @@ export function addFree(d: Design, item: Omit<FreeProduct, 'id'>): Design {
   return next;
 }
 
-export function editFree(d: Design, id: string, patch: Partial<Pick<FreeProduct, 'x' | 'y' | 'z' | 'turns'>>): Design {
+export function editFree(d: Design, id: string, patch: Partial<Pick<FreeProduct, 'x' | 'y' | 'z' | 'turns' | 'angle'>>): Design {
   const next = cloneDesign(d);
   Object.assign(next.free!.find((x) => x.id === id)!, patch);
   return next;

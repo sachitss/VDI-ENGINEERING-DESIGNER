@@ -1,12 +1,12 @@
 import { frameOf } from './building';
 import { cloneDesign } from './edit';
 import type { Extra } from './extra';
-import { clean, type Geometry, type Vec3 } from './geometry';
+import { clean, quarters, type Geometry, type Vec3 } from './geometry';
 import type { Design, Link, LinkEnd, Network } from './model';
 import { PIPE_STANDARD, sizeByDn } from './pipes';
 import type { Sizes } from './sizing';
 import { hullOf } from './solid';
-import { placeJoints } from './joints';
+import { cosSin, placeJoints } from './joints';
 import { isSystem, systemId } from './systems';
 import { uid } from './template';
 
@@ -32,6 +32,17 @@ export function envelope(geo: Geometry, id: string): Box | null {
   return out;
 }
 
+/** Middles of the sides of a body, as a box. At a free angle they lie closer to the middle than the corners. */
+function sidesOf(d: Design, geo: Geometry, id: string): Box | null {
+  const body = envelope(geo, id);
+  const x = d.free?.find((q) => q.id === id);
+  if (!body || !x?.angle) return body;
+  const [l, w] = [(x.box.max[0] - x.box.min[0]) / 2000, (x.box.max[1] - x.box.min[1]) / 2000];
+  const [c, s] = cosSin(quarters(x)).map(Math.abs) as [number, number];
+  const [dx, dy] = [Math.min(l / c, w / s), Math.min(l / s, w / c)];
+  return [[x.x - dx, x.y - dy, body[0][2]], [x.x + dx, x.y + dy, body[1][2]]];
+}
+
 /** Connections of a component in the room. */
 export function jointsOf(d: Design, net: Network, geo: Geometry, id: string): Joint[] {
   const free = d.free?.find((x) => x.id === id);
@@ -40,7 +51,7 @@ export function jointsOf(d: Design, net: Network, geo: Geometry, id: string): Jo
   const body = envelope(geo, id);
   if (shape?.ports.length && (free ? free.basis !== 'dimensions' : id === 'gen' && shape.box)) {
     const box = free ? free.box : shape.box!;
-    const turns = free ? free.turns : d.building?.outdoor?.turns ?? geo.spots.get(id)?.turns ?? 0;
+    const turns = free ? quarters(free) : d.building?.outdoor?.turns ?? geo.spots.get(id)?.turns ?? 0;
     const base: Vec3 | null = free ? [free.x, free.y, free.z] : body && [(body[0][0] + body[1][0]) / 2, (body[0][1] + body[1][1]) / 2, body[0][2]];
     if (base) return placeJoints(shape.ports, box, base, turns).map((j, i) => ({ ...j, port: `p${i}`, no: i + 1, flow: shape.ports[i]!.flow, basis: 'catalogue' as const }));
   }
@@ -78,7 +89,7 @@ const lineOf = (geo: Geometry, id: string): Vec3[] | null => { const r = geo.rou
 
 function jointAt(d: Design, net: Network, geo: Geometry, e: LinkEnd): Joint | null {
   if (e.port.startsWith('t:')) { const l = lineOf(geo, e.id); const [f, side] = e.port.slice(2).split(':').map(Number); return l && onLine(l, f!, side); }
-  if (e.port.startsWith('f')) { const b = envelope(geo, e.id); const [face, up] = e.port.slice(1).split(':').map(Number) as [number, number]; return b && FACES[face] && up >= 0 && up <= 1 ? onFace(b, face, up) : null; }
+  if (e.port.startsWith('f')) { const b = sidesOf(d, geo, e.id); const [face, up] = e.port.slice(1).split(':').map(Number) as [number, number]; return b && FACES[face] && up >= 0 && up <= 1 ? onFace(b, face, up) : null; }
   const all = jointsOf(d, net, geo, e.id);
   const same = all.find((j) => j.port === e.port);
   if (same) return same;
@@ -86,7 +97,7 @@ function jointAt(d: Design, net: Network, geo: Geometry, e: LinkEnd): Joint | nu
   const taken = new Set((d.links ?? []).flatMap((l) => [l.a, l.b]).filter((x) => x !== e && x.id === e.id).map((x) => x.port));
   const free = all.filter((j) => !taken.has(j.port));
   const next = free.find((j) => j.flow === e.port.slice(2)) ?? free[0] ?? all[0];
-  const body = envelope(geo, e.id);
+  const body = sidesOf(d, geo, e.id);
   return next ? { ...next, basis: 'assumed' } : body && onFace(body, 1, 0.5);
 }
 
@@ -267,7 +278,7 @@ export function connect(d: Design, net: Network, geo: Geometry, sizes: Sizes, id
         if (all.length || !box) return all;
         const m = middle(id, box);
         const face = Math.abs(c[0] - m[0]) > Math.abs(c[1] - m[1]) ? (c[0] < m[0] ? 0 : 1) : c[1] < m[1] ? 2 : 3;
-        return [onFace(box, face, one ? 0.5 : back ? 0.25 : 0.75)];
+        return [onFace(sidesOf(d, geo, id)!, face, one ? 0.5 : back ? 0.25 : 0.75)];
       };
       const [A, B] = [options(from, from === a ? ba : bb, to, 'out'), options(to, to === a ? ba : bb, from, 'in')];
       let best: { c: number; p: Joint & { on?: string }; q: Joint & { on?: string } } | null = null;

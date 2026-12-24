@@ -5,9 +5,12 @@ type Box = NonNullable<ProductShape['box']>;
 const dot = (a: P3, b: P3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const sub = (a: P3, b: P3): P3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 
-/** Connections of a standing product in the room. `base` is the middle of its underside, `turns` are quarter turns seen from above. */
+/** Exact for whole quarter turns. */
+export const cosSin = (turns: number): readonly [number, number] => (Number.isInteger(turns) ? ([[1, 0], [0, 1], [-1, 0], [0, -1]] as const)[((turns % 4) + 4) % 4]! : [Math.cos((turns * Math.PI) / 2), Math.sin((turns * Math.PI) / 2)]);
+
+/** Connections of a standing product in the room. `base` is the middle of its underside, `turns` are quarter turns seen from above, also parts of one. */
 export function placeJoints(ports: ShapePort[], box: Box, base: Vec3, turns: number): { at: Vec3; dir: Vec3 }[] {
-  const [cos, sin] = ([[1, 0], [0, 1], [-1, 0], [0, -1]] as const)[turns as 0 | 1 | 2 | 3];
+  const [cos, sin] = cosSin(turns);
   // Product coordinates look at the front, the plan looks from above: y changes its sign.
   const spin = ([x, y, z]: P3): Vec3 => [x * cos + y * sin, x * sin - y * cos, z];
   return ports.map((p) => {

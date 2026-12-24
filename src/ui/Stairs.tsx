@@ -76,7 +76,8 @@ export function StairProps({ id }: { id: string }) {
       <Num label={t('Durchgangshöhe', 'Headroom')} unit="mm" value={mm(s.headroom)} min={1500} max={3000} onChange={(v) => set({ headroom: v! / 1000 })} />
     </div>
     <div className="addrow">
-      <button onClick={() => set({ turns: ((s.turns + 1) % 4) as Stair['turns'] })}>{t('90° drehen', 'Turn 90°')}</button>
+      <button onClick={() => set({ turns: ((s.turns + 3) % 4) as Stair['turns'] })}>↺ {t('90° links', '90° left')}</button>
+      <button onClick={() => set({ turns: ((s.turns + 1) % 4) as Stair['turns'] })}>↻ {t('90° rechts', '90° right')}</button>
       {s.type !== 'straight' && s.type !== 'straightLanding' && <button onClick={() => set({ hand: s.hand === 'left' ? 'right' : 'left' })}>{t('Andere Drehrichtung', 'Turn the other way')}</button>}
       {x && <button title={t('Steigungen automatisch, Auftritt nach der Schrittmaßregel', 'Automatic risers, going by the step rule')} onClick={() => { const n = stepsFor(x.height, s.use); set({ steps: null, going: goodGoing({ ...x, rise: x.height / n }) }); }}>{t('Bequem auslegen', 'Set comfortable steps')}</button>}
     </div>
