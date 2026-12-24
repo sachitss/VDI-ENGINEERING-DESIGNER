@@ -164,7 +164,7 @@ export function findClashes(design: Design, net: Network, geo: Geometry, sizes: 
       const prev = best.get(key);
       if (!prev || d < prev.distance) best.set(key, { a: b.owner, b: s.owner, kind: 'space', distance: d, at, space: s.kind });
     }
-    if (gap || s.kind === 'stair') continue;
+    if (gap || s.kind === 'stair' || design.building?.fixtures?.some((x) => x.id === s.owner)) continue;
     // Walls, floor and ceiling limit a clear space as well.
     const { room } = design;
     const size: Vec3 = [room.length, room.width, room.height];

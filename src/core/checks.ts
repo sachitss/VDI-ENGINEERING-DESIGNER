@@ -13,7 +13,9 @@ import { LOOP_ID, solarLoopOf } from './solarLoop';
 import { stairsOf } from './stairs';
 import { stringsOf } from './strings';
 import { shareOf } from './sun';
-import { DOOR_HEAD, WINDOW } from './openings';
+import { darkRooms, scheduleOf } from './doors';
+import { PARKING, parkingOf } from './garage';
+import { OPENINGS, overlap, rangeOf, typeOf } from './openings';
 import { roomAt, wallsOf, area, badRooms, frameOf, plantRoom } from './building';
 import { isPlaced } from './house';
 import { radiatorOutputs } from './radiator';
@@ -208,7 +210,8 @@ function house(d: Design, geo: Geometry, sizes: Sizes, add: (severity: Severity,
   const el = electricPlan(d);
   if (el) {
     const all = b.fixtures!;
-    for (const o of el.orphans) add('warning', 'data', 'noHub', o.parts[0]!.id, { hub: o.hub, n: o.parts.length });
+    // A gate drive works with its own control; the link to an automation station is optional.
+    for (const o of el.orphans) if (o.parts.some((x) => x.kind !== 'gateDrive')) add('warning', 'data', 'noHub', o.parts[0]!.id, { hub: o.hub, n: o.parts.length });
     for (const c of el.circuits) for (const p of c.problems) add(p === 'drop' ? 'warning' : 'error', 'data', 'circuit', `elt:${c.key}`, { name: c.name, p, a: c.amps, mm2: String(c.mm2), iz: f(c.capacity, 1), i: f(c.current, 1), drop: f(c.drop, 1), limit: f(c.limit, 1), far: f(c.far, 0) });
     const blank = el.circuits.filter((c) => c.unknown);
     if (blank.length) add('info', 'data', 'loadUnknown', blank[0]!.parts.find((x) => !x.watts)!.id, { n: blank.reduce((s, c) => s + c.unknown, 0) });
@@ -229,6 +232,19 @@ function house(d: Design, geo: Geometry, sizes: Sizes, add: (severity: Severity,
     if (bare.length) add('info', 'data', 'smokeMissing', bare[0]!.id, { n: bare.length });
     if (el.circuits.length) add('info', 'data', 'electricLimits', 'electric');
   }
+  for (const x of parkingOf(d)) {
+    if (x.width < x.need - 0.005) add('warning', 'geometry', 'carTight', x.id, { name: x.name, have: f(x.width, 2), need: f(x.need, 2), side: 0 });
+    if (x.length < PARKING.length - 0.005) add('warning', 'geometry', 'carTight', x.id, { name: x.name, have: f(x.length, 2), need: f(PARKING.length, 2), side: 1 });
+  }
+  const rows = scheduleOf(b);
+  for (const [i, x] of rows.entries()) {
+    const other = rows.slice(i + 1).find((q) => q.storey === x.storey && overlap(q.o, x.o));
+    if (other) add('error', 'geometry', 'openingOverlap', x.o.id, { a: x.no, b: other.no });
+    if (x.sill + x.height > x.storey.height + 0.005) add('error', 'geometry', 'openingHigh', x.o.id, { no: x.no, head: f(x.sill + x.height, 2), h: f(x.storey.height, 2) });
+    if (OPENINGS[typeOf(x.o)].outer && !x.outer) add('warning', 'geometry', 'openingInner', x.o.id, { no: x.no });
+  }
+  const dark = darkRooms(b);
+  if (dark.length && b.storeys.some((s) => s.openings.some((o) => o.kind === 'window'))) add('info', 'geometry', 'daylight', dark[0]!.room.id, { n: dark.length, name: dark[0]!.room.name, have: f(dark[0]!.have, 1), need: f(dark[0]!.need, 1) });
   const loop = solarLoopOf(d, geo, sizes);
   if (loop?.gap) add('error', 'geometry', 'loopGap', LOOP_ID, { gap: loop.gap });
   else if (loop) {
@@ -243,7 +259,7 @@ function house(d: Design, geo: Geometry, sizes: Sizes, add: (severity: Severity,
     // In an open storey the top of a door or window has to stay below the slopes.
     if (roof.roof.open) for (const o of b.storeys[roof.storey]!.openings) {
       const { ox, oy } = frameOf(b);
-      const top = roof.floor + (o.kind === 'door' ? DOOR_HEAD : WINDOW[1]);
+      const top = roof.floor + rangeOf(o)[1];
       const end = (k: 1 | -1) => roof.under(Math.min(b.length, Math.max(0, o.x + (o.dir ? 0 : (k * o.width) / 2))) - ox, Math.min(b.width, Math.max(0, o.y + (o.dir ? (k * o.width) / 2 : 0))) - oy) ?? top;
       if (Math.min(end(1), end(-1)) < top - 0.01) add('warning', 'geometry', 'openingRoof', o.id, { cm: f((top - Math.min(end(1), end(-1))) * 100, 0) });
     }

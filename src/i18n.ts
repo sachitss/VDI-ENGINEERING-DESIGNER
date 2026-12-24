@@ -1,3 +1,4 @@
+import { OPENINGS } from './core/openings';
 import { FUNCTIONS } from './core/electric';
 import { FIXTURES } from './core/fixtures';
 import type { FixtureKind } from './core/model';
@@ -75,7 +76,7 @@ export function nameOf(s: Solution, id: string, lang: Lang): string {
   if (id === 'electric') return lang === 'de' ? 'Elektroplanung' : 'Electrical planning';
   if (id === 'solar:loop') return lang === 'de' ? 'Solarkreis' : 'Solar circuit';
   if (id === 'stairs') return lang === 'de' ? 'Treppenplanung' : 'Stair manager';
-  const extra = s.extras.find((x) => x.id === id);
+  const extra = s.extras.find((x) => x.id === id && x.trade !== 'opening');
   if (extra) return L(extra.name);
   if (id === 'roof') return lang === 'de' ? 'Dach' : 'Roof';
   if (id.startsWith('roof:')) {
@@ -101,7 +102,7 @@ export function nameOf(s: Solution, id: string, lang: Lang): string {
     const st = b!.storeys.find((x) => x.openings.includes(open))!;
     // The room next to it tells which one is meant.
     const beside = st.rooms.find((r) => open.x > r.x - 0.1 && open.x < r.x + r.l + 0.1 && open.y > r.y - 0.1 && open.y < r.y + r.w + 0.1);
-    return `${open.kind === 'door' ? (lang === 'de' ? 'Tür' : 'Door') : (lang === 'de' ? 'Fenster' : 'Window')}, ${beside?.name ?? st.name}`;
+    return `${open.type ? L(OPENINGS[open.type].name) : open.kind === 'door' ? (lang === 'de' ? 'Tür' : 'Door') : (lang === 'de' ? 'Fenster' : 'Window')}, ${beside?.name ?? st.name}`;
   }
   const p = s.net.pipes.get(id);
   if (p) {
@@ -204,6 +205,11 @@ export const ISSUES: Record<string, Msg> = {
   poeShort: (a) => ({ title: [`Switch speist ${a.has} W, nötig ${a.need} W`, `Switch feeds ${a.has} W, needed ${a.need} W`], fix: ['Switch mit mehr PoE-Leistung oder eigene Netzteile vorsehen.', 'Provide a switch with more PoE power or separate power supplies.'] }),
   smokeMissing: (a) => ({ title: [`${a.n} Schlafräume oder Flure ohne Rauchwarnmelder`, `${a.n} bedrooms or halls without a smoke alarm`], fix: ['Die Bauordnungen der Länder verlangen sie dort. „Räume ausstatten“ setzt sie.', 'German building codes require them there. “Equip rooms” places them.'] }),
   electricLimits: () => ({ title: ['Elektroplanung ist eine Vorplanung', 'The electrical planning is a preliminary design'], fix: ['Hausanschluss, Selektivität, Kurzschluss, Schleifenimpedanz, Schutzbereiche im Bad, Erdung und Überspannungsschutz weist die Elektrofachkraft nach. Leitungen sind nicht im Kollisionstest.', 'The electrician proves service connection, selectivity, short circuit, loop impedance, bathroom zones, earthing and surge protection. Cables are not in the clash test.'] }),
+  carTight: (a) => ({ title: a.side ? [`${a.name}: Raum nur ${a.have} m lang, nötig ${a.need} m`, `${a.name}: room only ${a.have} m long, needed ${a.need} m`] : [`${a.name}: Platz nur ${a.have} m breit, nötig ${a.need} m`, `${a.name}: place only ${a.have} m wide, needed ${a.need} m`], fix: ['Maß nach der Muster-Garagenverordnung. Es gilt die Verordnung des Bundeslands.', 'Size after the German model garage regulation. The regulation of the state counts.'] }),
+  openingHigh: (a) => ({ title: [`${a.no}: Oberkante ${a.head} m, Raum nur ${a.h} m hoch`, `${a.no}: head at ${a.head} m, room only ${a.h} m high`], fix: ['Höhe oder Brüstung verkleinern.', 'Reduce the height or the sill.'] }),
+  openingOverlap: (a) => ({ title: [`${a.a} und ${a.b} liegen übereinander`, `${a.a} and ${a.b} overlap`], fix: ['Eine Öffnung verschieben, schmaler machen oder löschen.', 'Move one opening, make it narrower or delete it.'] }),
+  openingInner: (a) => ({ title: [`${a.no}: Diese Art gehört in eine Außenwand`, `${a.no}: this type belongs in an outer wall`], fix: ['Andere Art wählen oder an eine Außenwand ziehen.', 'Choose another type or drag it to an outer wall.'] }),
+  daylight: (a) => ({ title: [`${a.n} Aufenthaltsräume haben weniger Fensterfläche als 1/8 der Grundfläche`, `${a.n} habitable rooms have less window area than 1/8 of the floor area`], fix: [`${a.name}: ${a.have} m², nötig ${a.need} m² nach § 47 Musterbauordnung. Es gilt die Bauordnung des Bundeslands. Dachfenster zählen hier nicht mit.`, `${a.name}: ${a.have} m², needed ${a.need} m² after § 47 of the German model building code. The code of the state counts. Roof windows are not included here.`] }),
   loopGap: (a) => {
     const why: Record<string, [Pair, Pair]> = {
       tank: [['kein Speicher im Haus', 'no tank in the house'], ['Trinkwarmwasser-Speicher in einen Raum setzen und im Solarkreis wählen.', 'Place a hot water tank in a room and choose it in the solar circuit.']],

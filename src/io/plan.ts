@@ -1,4 +1,4 @@
-import { opensTo } from '../core/openings';
+import { OPENINGS, opensTo, rangeOf, typeOf } from '../core/openings';
 import { ALONG, area, FACE, frameOf, wallPieces } from '../core/building';
 import type { Solution } from '../core/engine';
 import { heaterSize, LOOP, unitSize } from '../core/house';
@@ -52,6 +52,19 @@ export function planOf(s: Solution, storey: number, lang: Lang, o: { loops?: boo
   for (const x of st.openings) {
     const h = x.width / 2;
     if (x.kind === 'window') { box('GLASS', x.dir ? x.x - 0.06 : x.x - h, x.dir ? x.y - h : x.y - 0.06, x.dir ? x.x + 0.06 : x.x + h, x.dir ? x.y + h : x.y + 0.06, x.id); continue; }
+    const type = typeOf(x);
+    const kind = OPENINGS[type];
+    const far0 = opensTo(b, x) * (type === 'swingGate' ? -1 : 1);
+    // Along the wall and into the room, from the middle of the opening.
+    const p = (u: number, n: number): P2 => (x.dir ? [x.x + n, x.y + u] : [x.x + u, x.y + n]);
+    const door = { layer: 'DOOR' as const, id: x.id };
+    if (kind.glazed && type !== 'front') { const [q, r] = [p(-h, -0.06), p(h, 0.06)]; box('GLASS', q[0], q[1], r[0], r[1], x.id); }
+    if (type === 'slide' || type === 'pocket') { const s = x.mirror ? -1 : 1; const n = type === 'slide' ? far0 * (b.innerWall / 2 + 0.04) : 0; out.push({ ...door, t: 'poly', pts: [p(-h, 0), p(h, 0)], dash: true }, { ...door, t: 'poly', pts: [p(s * h, n), p(s * 3 * h, n)], width: 0.04 }); continue; }
+    if (type === 'terrace') { out.push({ ...door, t: 'poly', pts: [p(-h, -0.03), p(0.05, -0.03)], width: 0.03 }, { ...door, t: 'poly', pts: [p(-0.05, 0.03), p(h, 0.03)], width: 0.03 }); continue; }
+    if (type === 'sectional' || type === 'roller') { const deep = far0 * (type === 'sectional' ? rangeOf(x)[1] : 0.35); out.push({ ...door, t: 'poly', pts: [p(-h, 0), p(h, 0)], width: 0.05 }, { ...door, t: 'poly', close: true, fill: false, dash: true, pts: [p(-h, 0), p(h, 0), p(h, deep), p(-h, deep)] }); continue; }
+    if (type === 'fold') { const w = x.width / 2; const e = x.mirror ? 1 : -1; out.push({ ...door, t: 'poly', pts: [p(-h, 0), p(h, 0)], dash: true }, { ...door, t: 'poly', pts: [p(e * h, 0), p(e * (h - 0.06), far0 * w), p(e * (h - 0.12), 0)] }); continue; }
+    if (type === 'double' || type === 'swingGate') { for (const e of [-1, 1]) out.push({ ...door, t: 'poly', pts: [p(e * h, 0), p(e * h, far0 * h)] }, { ...door, t: 'arc', c: p(e * h, 0), r: h, from: p(e * h, far0 * h), to: p(0, 0) }); continue; }
+    if (type === 'front' || x.mirror) { const w = x.width * kind.swing; const e = x.mirror ? 1 : -1; out.push({ ...door, t: 'poly', pts: [p(e * h, 0), p(e * h, far0 * w)] }, { ...door, t: 'arc', c: p(e * h, 0), r: w, from: p(e * h, far0 * w), to: p(e * (h - w), 0) }); if (type === 'front') { const [q, r] = [p(e * (h - w), -0.05), p(-e * h, 0.05)]; box('GLASS', Math.min(q[0], r[0]), Math.min(q[1], r[1]), Math.max(q[0], r[0]), Math.max(q[1], r[1]), x.id); } continue; }
     const hinge: P2 = x.dir ? [x.x, x.y - h] : [x.x - h, x.y];
     const shut: P2 = x.dir ? [x.x, x.y + h] : [x.x + h, x.y];
     const far = opensTo(b, x);
@@ -217,7 +230,7 @@ const lanes = (s: Solution) => { const n = s.design.building!.storeys.length; re
 export const alongOf = (turns: number) => ALONG[turns]!;
 
 const INK: Record<Layer, [stroke: string, fill: string, width: number, colour: number]> = {
-  WALL: ['#37474f', '#5f7078', 0.015, 7], GLASS: ['#4a90b8', '#cfe6f2', 0.012, 4], DOOR: ['#78909c', 'none', 0.015, 8], ROOM: ['none', '#fbfcfc', 0, 9], HEATER: ['#9a3412', '#f6c9ae', 0.015, 30],
+  WALL: ['#37474f', '#5f7078', 0.015, 7], OPENING: ['#78909c', '#eef2f3', 0.012, TRADE_ACI.OPENING], GLASS: ['#4a90b8', '#cfe6f2', 0.012, 4], DOOR: ['#78909c', 'none', 0.015, 8], ROOM: ['none', '#fbfcfc', 0, 9], HEATER: ['#9a3412', '#f6c9ae', 0.015, 30],
   LOOP: ['#e8a27c', 'none', 0.02, 31], SUPPLY: ['#c8402f', '#c8402f', 0.03, 1], RETURN: ['#2f69b3', '#2f69b3', 0.03, 5], EQUIPMENT: ['#455a64', '#d9e2e5', 0.015, 3], DEVICE: ['#5b3f9e', '#e5dcf7', 0.015, 6], SHAFT: ['#8d6e63', 'none', 0.02, 34],
   ROOF: ['#7a4a3a', '#f3e4dc', 0.03, 14], RAFTER: ['#b08a55', 'none', 0.012, 42], PURLIN: ['#8a5a20', '#e6d3b5', 0.02, 32], FITTING: ['#37474f', '#cfe6f2', 0.025, 4], SOLAR: ['#8fb3dc', '#1d3557', 0.02, 150], DIM: ['#607d8b', 'none', 0.01, 8],
   STAIR: ['#6d5a45', '#efe7db', 0.012, TRADE_ACI.STAIR], SOLAR_CIRCUIT: ['#c2570c', '#f7d9bf', 0.02, TRADE_ACI.SOLAR_CIRCUIT], POWER: ['#a86a00', '#ffefc2', 0.016, TRADE_ACI.POWER], AUTOMATION: ['#6a3fa0', '#e6daf5', 0.016, TRADE_ACI.AUTOMATION],

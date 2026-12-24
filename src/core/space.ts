@@ -1,6 +1,8 @@
 import { freeBox, type Geometry, type Vec3 } from './geometry';
 import { frameOf } from './building';
 import { stairsOf } from './stairs';
+import { bodyOf } from './fixtures';
+import { CAR_CLEAR } from './garage';
 import { gaps } from './openings';
 import { clashRules, type Clear, type Design, type Network, type ProductShape, type RoomKind } from './model';
 
@@ -55,6 +57,13 @@ export function spaces(design: Design, net: Network, geo: Geometry): Space[] {
   }
   // The space in front of doors and windows.
   if (clashRules(design.rules).openings) for (const g of gaps(design)) for (const z of g.zones) out.push({ owner: g.id, kind: g.kind, ...z });
+  // Doors of a parked car open on both sides.
+  if (design.building?.fixtures?.some((x) => x.kind === 'car')) for (const x of design.building.fixtures) {
+    const body = x.kind === 'car' ? bodyOf(design, x) : null;
+    if (!body) continue;
+    const { ox, oy } = frameOf(design.building);
+    add(x.id, 'own', around([body.min[0] - ox, body.min[1] - oy, body.min[2] + 0.1], [body.max[0] - ox, body.max[1] - oy, body.max[2] - 0.4], CAR_CLEAR, x.turns));
+  }
   // Clear height above the treads of a stair.
   if (design.building?.stairs) {
     const { levels } = frameOf(design.building);

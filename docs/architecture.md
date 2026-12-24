@@ -53,7 +53,7 @@ Limits: the whole file is loaded into memory, so large databases need a 64-bit b
 
 Components have named ports (`in`, `out`, `a`, `b`, `mid`); a pipe joins exactly two ports and its direction is the design flow. IDs are built from circuit and component (`c1.s.pump`), so assignments survive any recalculation. A component dropped on a pipe is inserted into the chain at that point. Mixing valve and bypass tee are joined by the bypass automatically; missing bypass, wrong order or reversed direction are findings, not silent repairs.
 
-Objects that are neither plant nor house (stairs, pipes between free products, later electrical and automation) are `Extra` objects (`src/core/extra.ts`): one list from the solver that plan, 3D, clash test, bill of materials, IFC, DXF and meshes all read. `src/core/links.ts` lays the pipes of the *Connect* command.
+Objects that are neither plant nor house (stairs, pipes between free products, electrical and garage parts, doors and windows) are `Extra` objects (`src/core/extra.ts`): one list from the solver that plan, 3D, clash test, bill of materials, IFC, DXF and meshes all read. `src/core/links.ts` lays the pipes of the *Connect* command.
 
 ## Calculation
 
@@ -89,3 +89,5 @@ Each number carries its origin: input, catalogue, calculated, estimate or missin
 ## Pipes and product connections
 
 `src/core/joints.ts` turns the connections of a product (record 970.01) into places in the room. `geometry.ts` lays the plant first and then runs the pipes to the generator's own connections, leaving 0.3 m beside and behind it. Pipes laid with *Connect* move to the most similar connection when a product changes and never disappear. `test/joints.test.ts` checks that every pipe ends where the product has its connection.
+
+A building with `unheated` set, no heating circuit and no plant room is solved as usual, but the solution carries an empty network, so no plant is drawn, listed, exported or reported. A plant room or a circuit brings it back.

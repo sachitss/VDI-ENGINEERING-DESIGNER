@@ -40,12 +40,13 @@ import { BottomPanel, type BottomTab } from './BottomPanel';
 import { ClashFields, DimFields, GridFields } from './Measure';
 import { Ctx, DIM, VIS, type DimOptions, type Camera, type Placing, type Vis, type Form, type DrawTool, type Drawing, type PlanShow, type Snap, type Tool, type ZoomStep } from './context';
 import { FloorPlan } from './FloorPlan';
-import { freeRoom, HeaterFields, ITEM_NAME, RoomFields, USE } from './House';
+import { freeRoom, HeaterFields, ITEM_NAME, OpeningFields, RoomFields, USE } from './House';
 import { Dialog } from './Dialog';
 import { InsertDialog } from './InsertDialog';
 import { equip, FIXTURES } from '../core/fixtures';
 import type { FixtureKind } from '../core/model';
-import { FixturePick } from './Electric';
+import { FixturePick, GarageNew } from './Electric';
+import { GARAGES, garageDesign } from '../core/garage';
 import { LOOP_ID, newLoop, setLoop, tanksOf } from '../core/solarLoop';
 import { STAIR, STAIR_TYPES } from '../core/stairs';
 import { SHORT } from './Stairs';
@@ -334,6 +335,7 @@ export function App() {
     [t('Schema SVG', 'Schematic SVG'), 'svg', () => download('.svg', schematicSvg(sol, layoutSchematic(sol), lang), 'image/svg+xml')],
     [t('Stückliste CSV', 'Bill of materials CSV'), 'bom', () => download('_bom.csv', csv(tables(sol, lang).bom, lang), 'text/csv')],
     [t('Teilstrecken CSV', 'Sections CSV'), 'sections', () => download('_sections.csv', csv(tables(sol, lang).sections, lang), 'text/csv')],
+    [t('Türen- und Fensterliste CSV', 'Door and window list CSV'), 'openings', () => download('_openings.csv', csv(tables(sol, lang).openings, lang), 'text/csv')],
     [t('Stromkreise CSV', 'Circuits CSV'), 'circuits', () => download('_circuits.csv', csv(tables(sol, lang).circuits, lang), 'text/csv')],
     [t('Datenpunkte CSV', 'Data points CSV'), 'points', () => download('_points.csv', csv(tables(sol, lang).points, lang), 'text/csv')],
     [t('Regelung CSV', 'Controls CSV'), 'controls', () => download('_controls.csv', csv(tables(sol, lang).controls, lang), 'text/csv')],
@@ -501,6 +503,8 @@ export function App() {
       { icon: 'house', label: t('Neues Haus', 'New house'), big: true, hint: t('Neues Projekt mit Keller, Erdgeschoss und zwei Obergeschossen, noch ohne Räume', 'New project with a cellar, a ground floor and two upper floors, still without rooms'), run: () => { load({ ...newProject(t('Neues Haus', 'New house'), lang), design: emptyHouse(lang) }); setStorey(0); setVis({ only: 'house' }); setLeftTab('house'); setView('floor'); } }, c.floor] },
     { label: t('Räume', 'Rooms'), fields: house && <RoomFields />, items: [draws('room', 'room', t('Raum zeichnen', 'Draw room'), t('Nutzung wählen, dann im Grundriss ein Rechteck aufziehen', 'Choose the use, then drag a rectangle in the floor plan'), true),
       draws('door', 'door', t('Tür', 'Door'), t('Neben eine Wand klicken', 'Click next to a wall'), false, anyRoom), draws('window', 'pane', t('Fenster', 'Window'), t('Neben eine Außenwand klicken', 'Click next to an outer wall'), false, anyRoom)] },
+    { label: t('Modulare Türen und Fenster', 'Modular doors and windows'), fields: house && <OpeningFields />, items: [{ icon: 'schedule', label: t('Türen- und Fensterliste', 'Door and window list'), off: !house?.storeys.some((s) => s.openings.length) && t('Zuerst Türen oder Fenster setzen', 'Place doors or windows first'), on: panels.bottom && bottomTab === 'openings', run: () => { setBottomTab('openings'); setPanels((p) => ({ ...p, bottom: true })); } }] },
+    { label: t('Garage', 'Garage'), fields: <div style={{ display: 'grid', gap: 4 }}>{house && <FixturePick trades={['garage']} />}<GarageNew onPick={(g) => { load({ ...newProject(GARAGES[g].name[lang === 'de' ? 0 : 1], lang), design: garageDesign(g, 'sectional', lang) }); setStorey(0); setVis({ only: 'house' }); setLeftTab('house'); setView('floor'); }} /></div>, items: [] },
     { label: t('Treppen', 'Stairs'), items: [{ icon: 'stairs', label: t('Treppenplanung', 'Stair manager'), big: true, off: noHouse || anyRoom, on: selected === 'stairs', hint: t('Alle Treppen des Hauses, Maße und Prüfung', 'All stairs of the house, sizes and checks'), run: () => { select('stairs'); setPanels((p) => ({ ...p, right: true })); } },
       ...STAIR_TYPES.map((k) => draws(`stair:${k}`, `stair-${k}`, SHORT[k][lang === 'de' ? 0 : 1], `${STAIR[k][lang === 'de' ? 0 : 1]}: ${t('in den Raum klicken, in dem sie beginnt', 'click in the room where it starts')}`, false, anyRoom))] },
     { label: t('Heizung', 'Heating'), fields: house && <HeaterFields />, items: [
@@ -622,7 +626,7 @@ export function App() {
       { label: t('Austausch', 'Exchange'), items: [{ ...cleaner, big: true }, exporter('ifc', true), exporter('dxf'), exporter('svg'), exporter('project')] },
       { label: t('CAD, 3D-Modell', 'CAD, 3D model'), items: [exporter('dxf3d', true), exporter('stl'), exporter('obj')] },
       ...(house ? [{ label: t('CAD, Grundrisse', 'CAD, floor plans'), items: [exporter('plans', true), exporter('plansvg', true)] }] : []),
-      { label: t('Auswertung', 'Reports'), items: [{ ...exporter('report', true), label: t('Bericht', 'Report') }, exporter('bom'), exporter('sections'), ...(sol.devices.length ? [exporter('controls')] : []), ...(house?.fixtures?.length ? [exporter('circuits'), exporter('points')] : []),
+      { label: t('Auswertung', 'Reports'), items: [{ ...exporter('report', true), label: t('Bericht', 'Report') }, exporter('bom'), exporter('sections'), ...(sol.devices.length ? [exporter('controls')] : []), ...(house?.storeys.some((s) => s.openings.length) ? [exporter('openings')] : []), ...(house?.fixtures?.length ? [exporter('circuits'), exporter('points')] : []),
         { icon: 'info', label: t('Zusammenfassung', 'Summary'), big: true, run: () => { setBottomTab('summary'); setPanels((p) => ({ ...p, bottom: true })); } }] },
     ] },
     { id: 'measure', label: t('Messen', 'Measure'), groups: [
@@ -770,7 +774,7 @@ export function App() {
           <nav className="tabs" role="tablist">
             {([['schematic', t('Schema', 'Schematic')], ...(house ? [['floor', t('Grundriss', 'Floor plan')]] : []), ['persp', '3D'], ['iso', t('Isometrie', 'Isometric')], ['plan', house ? t('Von oben', 'From above') : t('Aufstellplan', 'Plan')], ['section', t('Schnitt', 'Section')]] as [View, string][]).map(([k, l]) => <button key={k} role="tab" aria-selected={view === k || (k === 'persp' && ['front', 'back', 'left', 'right', 'bottom'].includes(view))} onClick={() => setView(k)}>{l}</button>)}
           </nav>
-          {view === 'schematic' ? <SchematicView key={project.id} fit={fit} /> : view === 'floor' ? (house && <FloorPlan key={project.id} fit={fit} />) : <View3D preset={view} fit={fit} focus={focus} />}
+          {view === 'schematic' && !sol.net.components.size ? <p className="muted" style={{ padding: 24 }}>{t('Dieses Gebäude hat keine Heizung. Ein Raum mit der Nutzung Technikraum oder ein Heizkreis bringt die Anlage und das Schema.', 'This building has no heating. A room used as plant room or a heating circuit adds the plant and the schematic.')}</p> : view === 'schematic' ? <SchematicView key={project.id} fit={fit} /> : view === 'floor' ? (house && <FloorPlan key={project.id} fit={fit} />) : <View3D preset={view} fit={fit} focus={focus} />}
         </main>
         {panels.right && <div className="grip" role="separator" aria-orientation="vertical" tabIndex={0} aria-label={t('Breite der Eigenschaften', 'Width of the properties')} aria-valuenow={wide} aria-valuemin={WIDE[0]} aria-valuemax={WIDE[1]}
           onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)} onPointerMove={(e) => { if (e.currentTarget.hasPointerCapture(e.pointerId)) widen(innerWidth - e.clientX); }}

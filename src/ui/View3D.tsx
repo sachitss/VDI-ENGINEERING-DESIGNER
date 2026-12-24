@@ -267,10 +267,11 @@ function buildScene(sol: Solution, vis: Vis, ink: string): THREE.Group {
   }
   for (const x of sol.extras) {
     const here = !house || vis.only === 'house' || x.storey === (vis.only === 'plant' ? frameOf(house).plant : vis.only);
-    if (!here || (x.trade === 'stair' && !vis.structure)) continue;
+    if (!here || ((x.trade === 'stair' || x.trade === 'opening') && !vis.structure)) continue;
     const colour = intOf(vis.byMaterial && x.material ? materialType(lib, x.material).colour : colourOf(lib, x));
     const put = (m: THREE.Mesh) => { m.userData.id = x.id; g.add(m); for (const e of linesOf(m.geometry, vis.shade, drawn ? ink : 0x24333a)) { e.position.copy(m.position); e.quaternion.copy(m.quaternion); g.add(e); } };
     for (const q of x.shapes) put(mesh(q, bodyMaterial(colour, vis)));
+    if (x.glass && !x.glass.shown) for (const q of x.glass.shapes) put(mesh(q, mat(shade('glass'), { wireframe: false, transparent: true, opacity: 0.4, depthWrite: false })));
     if (x.line && x.line.pts.length > 1) { const m = new THREE.Mesh(new THREE.TubeGeometry(pipeCurve(x.line.pts, x.line.r * 2), Math.max(2, (x.line.pts.length - 1) * 6), x.line.r, 8), bodyMaterial(colour, vis)); m.userData.id = x.id; g.add(m); }
   }
   const { room } = sol.design;

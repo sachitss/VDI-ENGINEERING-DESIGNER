@@ -4,10 +4,12 @@ import { evaluate, type Issue } from './checks';
 import { solveFlows, type FlowResult } from './flows';
 import { buildGeometry, type Geometry } from './geometry';
 import { solveHydraulics, type Hydraulics } from './hydraulics';
+import { heatless } from './building';
 import type { Extra } from './extra';
 import type { Design, Network } from './model';
 import { buildNetwork } from './network';
 import { linkExtras } from './links';
+import { openingExtras } from './doors';
 import { fixtureExtras } from './electric';
 import { solarExtras } from './solarLoop';
 import { stairExtras } from './stairs';
@@ -23,14 +25,20 @@ export interface Solution {
 
 /** The whole pipeline: topology → flows → sizes → geometry → pressure losses → clashes → checks. Pure function. */
 export function solve(design: Design): Solution {
-  const net = buildNetwork(design);
-  const flows = solveFlows(design, net);
-  const sizes = sizeNetwork(design, net, flows);
-  const geo = buildGeometry(design, net, sizes);
-  const hyd = solveHydraulics(design, net, flows, sizes, geo);
-  const extras = [...stairExtras(design), ...linkExtras(design, net, geo, sizes), ...solarExtras(design, geo, sizes), ...fixtureExtras(design)];
+  const all = buildNetwork(design);
+  const none = heatless(design);
+  const net: Network = none ? { components: new Map(), pipes: new Map() } : all;
+  const flows = solveFlows(design, all);
+  const sizes = sizeNetwork(design, all, flows);
+  const whole = buildGeometry(design, all, sizes);
+  const full = solveHydraulics(design, all, flows, sizes, whole);
+  // Without heating the plant is neither drawn nor listed nor checked; free products stay.
+  const geo: Geometry = none ? { ...whole, bodies: [], ports: new Map(), routes: new Map(), measured: new Map(), spots: new Map(), top: 0, extent: { x: 0, y: 0 } } : whole;
+  const hyd: Hydraulics = none ? { sections: new Map(), comps: new Map(), consumers: new Map(), pumps: new Map() } : full;
+  const extras = [...stairExtras(design), ...linkExtras(design, net, geo, sizes), ...solarExtras(design, geo, sizes), ...fixtureExtras(design), ...openingExtras(design)];
   const clashes = findClashes(design, net, geo, sizes, extras);
   const devices = devicesOf(design, net, geo);
-  const issues = evaluate(design, net, flows, sizes, hyd, geo, clashes);
+  const placeholders = geo.free.some((x) => !x.detail && x.basis === 'placeholder');
+  const issues = evaluate(design, all, flows, sizes, full, none ? { ...whole, bodies: [] } : geo, clashes).filter((x) => !none || !(all.components.has(x.target) || all.pipes.has(x.target)) || (x.code === 'placeholders' && placeholders));
   return { design, net, flows, sizes, geo, hyd, clashes, issues, devices, extras };
 }

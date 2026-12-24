@@ -1,3 +1,4 @@
+import { GARAGES, type GarageSize } from '../core/garage';
 import type { ReactNode } from 'react';
 import { roomAt } from '../core/building';
 import { capacityOf, electricPlan, FUNCTIONS, missingFor, poeOf, storageOf, type Circuit } from '../core/electric';
@@ -16,9 +17,18 @@ export function FixturePick({ trades }: { trades: FixtureType['trade'][] }) {
     const title = { power: t('Elektro', 'Electrical'), auto: t('Automation', 'Automation'), safe: t('Sicherheit', 'Security'), data: t('Daten', 'Data'), garage: t('Garage', 'Garage') }[tr];
     const list = FIXTURE_KINDS.filter((x) => FIXTURES[x].trade === tr);
     return <label key={tr}><span style={{ minWidth: 72 }}>{title}</span><select aria-label={title} style={{ width: 210 }} value={list.includes(draw as FixtureKind) ? (draw as string) : ''} onChange={(e) => setDraw((e.target.value || null) as FixtureKind | null)}>
-      <option value="">{t('Teil wählen, dann im Grundriss klicken', 'Choose a part, then click in the plan')}</option>{list.map((x) => <option key={x} value={x}>{FIXTURES[x].name[k]}</option>)}
+      <option value="">{t('Teil wählen, dann klicken', 'Choose a part, then click')}</option>{list.map((x) => <option key={x} value={x}>{FIXTURES[x].name[k]}</option>)}
     </select></label>;
   })}</div>;
+}
+
+/** Starts a garage as a project of its own. */
+export function GarageNew({ onPick }: { onPick: (g: GarageSize) => void }) {
+  const { t, lang } = useApp();
+  const label = t('Neue Garage', 'New garage');
+  return <div className="rfields two"><label title={t('Neues Projekt: Garage mit Tor, Tür, Stellplatz, Licht und Strom. Das jetzige Projekt bleibt gespeichert.', 'New project: garage with gate, door, parking space, light and power. The present project stays saved.')}><span style={{ minWidth: 72 }}>{label}</span><select aria-label={label} style={{ width: 210 }} value="" onChange={(e) => { if (e.target.value) onPick(e.target.value as GarageSize); }}>
+    <option value="">{t('Größe wählen, neues Projekt', 'Choose a size, new project')}</option>{(Object.keys(GARAGES) as GarageSize[]).map((g) => <option key={g} value={g}>{`${GARAGES[g].name[lang === 'de' ? 0 : 1]}, ${GARAGES[g].length} × ${GARAGES[g].width} m`}</option>)}
+  </select></label></div>;
 }
 
 export function electricProps(d: Design, id: string): (() => ReactNode) | null {

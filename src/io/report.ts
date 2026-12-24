@@ -1,3 +1,5 @@
+import { scheduleOf } from '../core/doors';
+import { OPENINGS, typeOf } from '../core/openings';
 import { CABLE, electricPlan, pointsOf, SIGNALS } from '../core/electric';
 import { FIXTURES } from '../core/fixtures';
 import type { Solution } from '../core/engine';
@@ -17,7 +19,7 @@ const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 type Row = string[];
 export interface Table { title: string; head: string[]; rows: Row[]; numeric: number[] }
 
-export function tables(s: Solution, lang: Lang): { pumps: Table; consumers: Table; sections: Table; valves: Table; bom: Table; controls: Table; circuits: Table; points: Table; cables: Table; issues: Table } {
+export function tables(s: Solution, lang: Lang): { pumps: Table; consumers: Table; sections: Table; valves: Table; bom: Table; controls: Table; openings: Table; circuits: Table; points: Table; cables: Table; issues: Table } {
   const t = (de: string, en: string) => (lang === 'de' ? de : en);
   const f = (x: number | null | undefined, d = 1) => fmt(lang, x, d);
   const q = (k: keyof typeof QUALITY) => QUALITY[k][lang === 'de' ? 0 : 1];
@@ -57,6 +59,11 @@ export function tables(s: Solution, lang: Lang): { pumps: Table; consumers: Tabl
       title: t('Regelung', 'Controls'), numeric: [],
       head: [t('Kennz.', 'Tag'), t('Gerät', 'Device'), t('Raum', 'Room'), t('Gehört zu', 'Belongs to'), 'Signal', t('Regler', 'Controller'), t('Kabel, Vorschlag', 'Cable, proposal'), t('Produkt', 'Product')],
       rows: s.devices.map((v) => [v.tag, DEVICE[v.kind][lang === 'de' ? 0 : 1], v.room ? nm(v.room) : v.storey ? nm(v.storey) : v.kind === 'outdoorSensor' ? t('außen', 'outside') : '', v.on === 'gen' ? t('Anlage', 'System') : nm(v.on), SIGNAL[v.signal][lang === 'de' ? 0 : 1], v.to, v.cable, design.overrides[v.id]?.product ? `${design.overrides[v.id]!.product!.manufacturer} ${design.overrides[v.id]!.product!.name}` : '']),
+    },
+    openings: {
+      title: t('Türen- und Fensterliste', 'Door and window list'), numeric: [4, 5, 6, 7],
+      head: ['Nr.', t('Art', 'Type'), t('Geschoss', 'Storey'), t('Räume', 'Rooms'), t('Breite mm', 'Width mm'), t('Höhe mm', 'Height mm'), t('Brüstung mm', 'Sill mm'), t('Wand mm', 'Wall mm'), t('Brandschutz', 'Fire'), t('Einbruch', 'Security'), t('Sonnenschutz', 'Sun protection'), 'U W/(m²·K)'],
+      rows: design.building ? scheduleOf(design.building).map((x) => [x.no, OPENINGS[typeOf(x.o)].name[lang === 'de' ? 0 : 1], x.storey.name, x.rooms.map((r) => r?.name ?? (x.outer ? t('außen', 'outside') : '?')).join(' / '), f(x.o.width * 1000, 0), f(x.height * 1000, 0), x.o.kind === 'door' ? '' : f(x.sill * 1000, 0), f(x.wall * 1000, 0), x.o.fire ?? '', x.o.rc ?? '', x.o.shade ? { roller: t('Rollladen', 'Roller shutter'), venetian: t('Raffstore', 'Venetian blind'), screen: 'Screen' }[x.o.shade] : '', x.o.u ? f(x.o.u, 2) : t('fehlt', 'missing')]) : [],
     },
     circuits: {
       title: t('Stromkreise', 'Circuits'), numeric: [3, 6, 7, 8, 9],
@@ -130,7 +137,7 @@ footer{margin-top:26px;border-top:1px solid #cfd8dc;padding-top:10px;display:fle
 ${design.building ? design.building.storeys.map((x, i) => (x.rooms.length ? `<h2>${esc(x.name)}</h2>${planSvg(s, i, lang, x.name)}` : '')).join('') + (design.building.roof ? `<h2>${t('Dach', 'Roof')}</h2>${planSvg(s, design.building.storeys.length, lang, t('Dach', 'Roof'))}` : '') : ''}
 <h2>${t('Anlagenschema', 'System schematic')}</h2>${svg}
 <h2>${t('Systeme und Farben', 'Systems and colours')}</h2><table><thead><tr><th></th><th>Code</th><th>System</th><th>${t('Durchflussstoff nach DIN 2403', 'Medium after DIN 2403')}</th><th class=n>${t('Rohr m', 'Pipe m')}</th><th class=n>${t('AutoCAD-Farbe', 'AutoCAD colour')}</th></tr></thead><tbody>${systemTable(s).map(({ x, metres }) => `<tr><td><svg width="46" height="8"><line x1="0" x2="46" y1="4" y2="4" stroke="${onPaper(x.colour)}" stroke-width="4"${x.dashed ? ' stroke-dasharray="10 4"' : ''}/></svg></td><td>${esc(x.code)}</td><td>${esc(x.name[k])}</td><td>${x.din === undefined ? '' : esc(`${x.din} ${DIN[x.din].name[k]}, ${DIN[x.din].ral}`)}</td><td class=n>${f(metres)}</td><td class=n>${x.aci}</td></tr>`).join('')}</tbody></table><p>${esc(SCHEMES[design.library?.scheme ?? 'drawing'][k])}.</p>
-${table(T.pumps)}${table(T.valves)}${table(T.consumers)}${table(T.issues)}${table(T.sections)}${table(T.bom)}${[T.controls, T.circuits, T.points, T.cables].map((x) => (x.rows.length ? table(x) : '')).join('')}
+${table(T.pumps)}${table(T.valves)}${table(T.consumers)}${table(T.issues)}${table(T.sections)}${table(T.bom)}${[T.openings, T.controls, T.circuits, T.points, T.cables].map((x) => (x.rows.length ? table(x) : '')).join('')}
 ${list(t('Zu beachten', 'Points to remember'), O.remember)}${list(t('Mögliche Fehlerquellen', 'Potential error sources'), O.risks)}${list(t('Nächste Schritte', 'Next steps'), O.next)}
 <h2>${t('Verfahren', 'Methods')}</h2><p>${t('Rohrreibung: Darcy-Weisbach mit Reibungszahl nach Colebrook-White (laminar 64/Re, Übergang linear zwischen Re 2320 und 4000). Stoffwerte: reines Wasser, Dichte nach Kell, Viskosität nach Vogel, cp = 4,19 kJ/(kg·K). Ventile: Δp = 100 kPa · (V̇/kv)² · ρ/1000. Glykolgemische werden nicht berechnet.', 'Pipe friction: Darcy-Weisbach with the Colebrook-White friction factor (64/Re when laminar, linear transition between Re 2320 and 4000). Fluid: pure water, density after Kell, viscosity after Vogel, cp = 4.19 kJ/(kg·K). Valves: Δp = 100 kPa · (V̇/kv)² · ρ/1000. Glycol mixtures are not calculated.')}</p>
 <footer><span>${APP_NAME} ${VERSION}<br>Powered by${logos.length ? '' : ` ${POWERED_BY}`}</span>${logos.map((x) => `<img src="${esc(x)}" alt="">`).join('')}</footer></html>`;

@@ -7,7 +7,7 @@ import { system, type Library, type Pair } from './systems';
  * One description for everything that stands in the building beside the heating plant: stairs, the solar circuit,
  * electrical devices and more. The plan, the 3D view, the clash test, the lists and all exports read the same entries.
  */
-export type Trade = 'stair' | 'solar' | 'power' | 'auto' | 'safe' | 'data' | 'garage' | 'link';
+export type Trade = 'opening' | 'stair' | 'solar' | 'power' | 'auto' | 'safe' | 'data' | 'garage' | 'link';
 /** Symbol in the floor plan, in building coordinates. */
 export type Mark =
   | { t: 'poly'; pts: P2[]; close?: boolean; fill?: boolean; dash?: boolean; width?: number; /** System that gives the colour. */ sys?: string }
@@ -26,6 +26,10 @@ export interface Extra {
   storey: number;
   /** Plant coordinates. */
   shapes: AnyShape[];
+  /** Panes of a door or window. `shown` = the wall model draws them already. */
+  glass?: { shapes: AnyShape[]; shown: boolean };
+  /** Attributes of IFC doors and windows behind the tag. */
+  ifcTail?: string;
   /** Pipe or cable: axis and outer radius. */
   line?: { pts: Vec3[]; r: number; insulated: number; sys: string };
   /** Part type or material that gives the colour. */

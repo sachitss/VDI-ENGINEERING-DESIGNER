@@ -96,7 +96,7 @@ describe('stairs', () => {
     const s = solve(made.design);
     expect(planOf(s, used, 'en').shapes.filter((x) => x.id === made.id).length).toBeGreaterThan(10);
     expect(planOf(s, used + 1, 'en').shapes.some((x) => x.id === made.id && x.t === 'poly' && x.dash)).toBe(true);
-    expect(billOfMaterials(s).filter((x) => x.kind === 'extra')).toHaveLength(1);
+    expect(billOfMaterials(s).filter((x) => x.kind === 'extra' && x.spec === s.extras.find((q) => q.id === made.id)!.list!.spec)).toHaveLength(1);
     const ifc = exportIfc(s, { id: 'p', name: 'P', author: '' }, 'en');
     expect(ifc.match(/IFCSTAIR\(/g)).toHaveLength(1);
     expect(ifc).toContain('.HALF_WINDING_STAIR.');

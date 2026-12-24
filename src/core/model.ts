@@ -304,7 +304,23 @@ export interface HouseRoom {
   /** Heat demand per floor area in W/m², entered by the engineer. Not a heat load calculation. */
   demand: number;
 }
-export interface Opening { id: string; kind: 'door' | 'window'; /** Middle, on a wall axis. */ x: number; y: number; /** Wall runs in x or in y direction. */ dir: 0 | 1; width: number; /** Door in an inner wall that opens towards lower x or y. */ flip?: boolean }
+export type DoorType = 'swing' | 'double' | 'front' | 'slide' | 'pocket' | 'fold' | 'terrace' | 'sectional' | 'roller' | 'swingGate';
+export type WindowType = 'turnTilt' | 'sashes' | 'fixed' | 'strip' | 'floorLength' | 'cellar';
+export type OpeningType = DoorType | WindowType;
+export interface Opening {
+  /** Absent = swing door or turn-and-tilt window. */
+  type?: OpeningType;
+  /** Clear height and height of the sill above the floor, m. Absent = usual ones of the type. */
+  height?: number; sill?: number;
+  /** Heat transfer from the data sheet, W/(m²·K). */
+  u?: number | null;
+  /** Fire protection and burglary resistance the engineer asks for. */
+  fire?: string; rc?: string;
+  /** Sun protection. */
+  shade?: 'roller' | 'venetian' | 'screen';
+  /** Hinge at the other end. */
+  mirror?: boolean;
+  id: string; kind: 'door' | 'window'; /** Middle, on a wall axis. */ x: number; y: number; /** Wall runs in x or in y direction. */ dir: 0 | 1; width: number; /** Door in an inner wall that opens towards lower x or y. */ flip?: boolean }
 export interface Storey {
   id: string; name: string;
   /** Clear height, m. */
@@ -355,6 +371,8 @@ export interface Building {
   shaft?: { x: number; y: number };
   /** Distance of the pipe axes below the ceiling of the plant storey, m. */
   drop: number;
+  /** Building without heating, such as a garage. A plant room or a heating circuit brings the plant back. */
+  unheated?: boolean;
   items: Item[];
   /** Outdoor unit of a split heat pump, middle of its footprint. */
   outdoor?: { x: number; y: number; turns: 0 | 1 | 2 | 3 };

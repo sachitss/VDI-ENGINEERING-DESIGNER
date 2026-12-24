@@ -365,7 +365,7 @@ function passes(design: Design, net: Network, sizes: Sizes, routes: Map<string, 
   return out;
 }
 
-export const USE_ORDER: RoomUse[] = ['plant', 'storage', 'laundry', 'living', 'dining', 'kitchen', 'study', 'bedroom', 'bath', 'hall', 'other'];
+export const USE_ORDER: RoomUse[] = ['plant', 'storage', 'laundry', 'living', 'dining', 'kitchen', 'study', 'bedroom', 'bath', 'hall', 'garage', 'other'];
 /** Building parts in plant coordinates, for the 3D view and the exports. A roof brings its own walls. */
 export function shellOf(design: Design): { shape: AnyShape; kind: 'outer' | 'inner' | 'glass' | 'slab'; storey: number; /** Belongs to the roof storey. */ roof?: boolean }[] {
   const b = design.building!;

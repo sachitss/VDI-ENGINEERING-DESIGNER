@@ -46,7 +46,7 @@ function Content() {
   if (selected && sol.design.free?.some((x) => x.id === selected)) return <FreeProps id={selected} />;
   const f = sol.flows;
   return (
-    <div className="scroll">{sol.design.building && <HouseFields />}<Fold id="plant" title={t('Anlage', 'System')} open>
+    <div className="scroll">{sol.design.building && <HouseFields />}{sol.net.components.size > 0 && <><Fold id="plant" title={t('Anlage', 'System')} open>
       <Row label={t('Gesamtleistung', 'Total load')}>{fmt(lang, f.totalKw)} kW</Row>
       <Row label={t('Erzeugerstrom', 'Generator flow')}>{fmt(lang, f.generatorMass, 0)} kg/h</Row>
       <Row label={t('Verbraucherstrom', 'Consumer flow')}>{fmt(lang, f.secondaryMass, 0)} kg/h</Row>
@@ -55,7 +55,7 @@ function Content() {
       <Row label={t('Erzeuger Rücklauf', 'Generator return')}>{fmt(lang, f.generatorReturnT)} °C</Row>
       <Row label={t('Verteiler', 'Header')}>DN {sol.sizes.header.dn}</Row>
     </Fold>
-    <Fold id="plantfacts" title={t('Mengen und Raum', 'Quantities and room')} open><PlantFacts /></Fold>
+    <Fold id="plantfacts" title={t('Mengen und Raum', 'Quantities and room')} open><PlantFacts /></Fold></>}
     <DimList />
     <section><p className="muted">{t('Bauteil oder Leitung anklicken, um Werte zu sehen und zu ändern.', 'Click a component or pipe to see and change its values.')}</p></section></div>
   );

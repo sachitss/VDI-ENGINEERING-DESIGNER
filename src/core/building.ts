@@ -1,8 +1,8 @@
 import { moveStair, removeStair } from './stairs';
-import { DOOR_HEAD, WINDOW } from './openings';
+import { OPENINGS, overlap as sameHole, rangeOf, typeOf } from './openings';
 import { cloneDesign } from './edit';
 import { moveFixture, removeFixtures } from './fixtures';
-import type { Building, CircuitInput, ConsumerInput, Design, HouseRoom, Item, ItemKind, Opening, Placement, RoomUse, Storey } from './model';
+import type { Building, CircuitInput, ConsumerInput, Design, HouseRoom, Item, ItemKind, Opening, OpeningType, Placement, RoomUse, Storey } from './model';
 import { moveOnRoof, onRoofId, removeOnRoof } from './roof';
 import { circuitTemplate, uid } from './template';
 
@@ -54,6 +54,9 @@ export function emptyHouse(lang: 'de' | 'en'): Design {
   };
 }
 type ConsumerKind = CircuitInput['supply'][number]['kind'];
+
+/** A building that has no heating plant at all. */
+export const heatless = (d: Design): boolean => !!d.building?.unheated && !d.circuits.length && !plantRoom(d.building);
 
 /** Keeps the plant room of the calculation equal to the room drawn in the plan. */
 function sync(d: Design): Design {
@@ -254,7 +257,7 @@ export function moveTo(d: Design, storey: string, id: string, x: number, y: numb
       return true;
     }
     const opening = s.openings.find((q) => q.id === id);
-    if (opening) { const at = besideWall(b, s, opening.kind, x, y, opening.width); if (!at) return false; Object.assign(opening, at); return true; }
+    if (opening) { const at = besideWall(b, s, opening.kind, x, y, opening.width, OPENINGS[typeOf(opening)].outer); if (!at) return false; Object.assign(opening, at); return true; }
     if (!r) return false;
     const item = b.items.find((q) => q.id === id);
     if (item) { Object.assign(item, { storey }, onRoomWall(b, r, x, y, item.size, 0.02)); return true; }
@@ -304,10 +307,10 @@ export function addItem(d: Design, storey: string, kind: ItemKind, name: string,
 export const editItem = (d: Design, id: string, patch: Partial<Item>) => edit(d, (b) => { const i = b.items.find((x) => x.id === id); if (!i) return false; Object.assign(i, patch); return true; });
 
 /** Place of an opening in the nearest wall that is long enough. Windows go into outer walls only. */
-function besideWall(b: Building, s: Storey, kind: Opening['kind'], x: number, y: number, width: number): Pick<Opening, 'dir' | 'x' | 'y'> | null {
+function besideWall(b: Building, s: Storey, kind: Opening['kind'], x: number, y: number, width: number, outer = kind === 'window'): Pick<Opening, 'dir' | 'x' | 'y'> | null {
   let best: { d: number; o: Pick<Opening, 'dir' | 'x' | 'y'> } | null = null;
   for (const w of wallsOf(b, s)) {
-    if (kind === 'window' && !w.outer) continue;
+    if ((outer || kind === 'window') && !w.outer) continue;
     const [u, v] = w.dir ? [y, x] : [x, y];
     if (w.to - w.from < width || u < w.from - 0.3 || u > w.to + 0.3) continue;
     const mid = snap(Math.max(w.from + width / 2 + 0.05, Math.min(w.to - width / 2 - 0.05, u)));
@@ -318,13 +321,15 @@ function besideWall(b: Building, s: Storey, kind: Opening['kind'], x: number, y:
 }
 
 /** Door or window in the wall next to the point. */
-export function addOpening(d: Design, storey: string, kind: Opening['kind'], x: number, y: number, width = kind === 'door' ? 0.9 : 1.2): { design: Design; id: string } | null {
+export function addOpening(d: Design, storey: string, kind: Opening['kind'], x: number, y: number, width = kind === 'door' ? 0.9 : 1.2, type?: OpeningType): { design: Design; id: string } | null {
   const id = uid('op');
   const design = edit(d, (b) => {
     const s = storeyOf(b, storey);
-    const best = besideWall(b, s, kind, x, y, width);
+    const best = besideWall(b, s, kind, x, y, width, !!type && !!OPENINGS[type].outer);
     if (!best) return false;
-    s.openings.push({ id, kind, width, ...best });
+    const made: Opening = { id, kind, width, ...(type && { type }), ...best };
+    if (s.openings.some((o) => sameHole(o, made))) return false;
+    s.openings.push(made);
     return true;
   });
   return design && { design, id };
@@ -405,7 +410,7 @@ export function wallPieces(b: Building, s: Storey): { min: [number, number, numb
     for (const o of own) {
       const m = o.dir ? o.y : o.x;
       const [f, t] = [m - o.width / 2, m + o.width / 2];
-      const [sill, head] = o.kind === 'door' ? [0, DOOR_HEAD] : WINDOW;
+      const [sill, head] = rangeOf(o);
       put(at, f, 0, s.height);
       put(f, t, 0, sill); put(f, t, Math.min(head, s.height), s.height);
       if (o.kind === 'window') put(f, t, sill, Math.min(head, s.height), true);

@@ -3,7 +3,7 @@ import { addHeater, addItem, addManifold, addOpening, addOutdoor, addRoom, editB
 import { arranged, moveBy, toggle } from '../core/arrange';
 import type { Vec3 } from '../core/geometry';
 import { addFixture, FIXTURES, isFixture, seatOf, sizeOf } from '../core/fixtures';
-import type { Design, FixtureKind, HouseRoom, ItemKind, StairType, Storey } from '../core/model';
+import type { Design, FixtureKind, HouseRoom, ItemKind, OpeningType, StairType, Storey } from '../core/model';
 import { addStair, canStair, stairsOf } from '../core/stairs';
 import { TRADES } from './trades';
 import { addFitting, addSolar, FITTING, MODULE, onRoofId, roofOf } from '../core/roof';
@@ -11,7 +11,7 @@ import { fmt, nameOf, ROOF_PART } from '../i18n';
 import { SystemLegend } from './Library';
 import { deviceTitle, planOf, shapeSvg, type P2, type Shape2 } from '../io/plan';
 import { useApp, type DrawTool } from './context';
-import { gaps } from '../core/openings';
+import { gaps, OPENINGS } from '../core/openings';
 import { SPACE_COLOUR } from './Measure';
 import { useZoomSteps } from './zoom';
 import { ITEM_NAME } from './House';
@@ -20,6 +20,7 @@ type Rect = { x: number; y: number; l: number; w: number };
 const CATCH = 12;
 
 const stairType = (d: DrawTool) => (d.startsWith('stair:') ? (d.slice(6) as StairType) : null);
+const openType = (d: DrawTool) => (d.startsWith('open:') ? (d.slice(5) as OpeningType) : null);
 const isItem = (d: DrawTool): d is ItemKind => d in ITEM_SIZE;
 
 /** Stands for the roof, which has no rooms. */
@@ -78,7 +79,7 @@ export function FloorPlan({ fit }: { fit: number }) {
     room: t('Hier passt kein Raum: mindestens 0,8 m, im Haus und ohne Überschneidung.', 'No room fits here: at least 0.8 m, inside the house and without overlap.'),
     none: t('Zuerst einen Raum anklicken, der schon gezeichnet ist.', 'Click inside a room that is already drawn.'),
     floor: t('Dieser Raum hat schon eine Fußbodenheizung.', 'This room already has floor heating.'),
-    wall: t('Näher an eine Wand klicken, die lang genug ist. Fenster nur in Außenwände.', 'Click closer to a wall that is long enough. Windows only in outer walls.'),
+    wall: t('Näher an eine Wand klicken, die lang genug und frei ist. Fenster nur in Außenwände.', 'Click closer to a wall that is long enough and free. Windows only in outer walls.'),
     stair: t('Von hier führt keine Treppe nach oben: im nächsten Geschoss Räume zeichnen oder ein geneigtes Dach mit geschlossener Decke wählen.', 'No stair can go up from here: draw rooms on the next storey or choose a pitched roof with a closed ceiling.'),
     roof: t('Auf das Dach klicken.', 'Click on the roof.'),
     manifold: t('Zuerst die Fußbodenzonen setzen, dann den Verteiler an eine Wand.', 'Set the floor heating zones first, then the manifold on a wall.'),
@@ -91,6 +92,7 @@ export function FloorPlan({ fit }: { fit: number }) {
     if (draw === 'pv' || draw === 'thermal') { const n = design.building!.roof!.solar.filter((s) => s.kind === draw).length + 1; done(addSolar(design, draw, `${draw === 'pv' ? 'PV' : t('Solarthermie', 'Solar thermal')} ${n}`, x, y, { rows: drawing.rows, cols: drawing.cols, upright: drawing.upright }), refuse.roof); }
     else if (draw === 'roofWindow' || draw === 'chimney' || draw === 'vent') { const kind = FIT[draw]; done(addFitting(design, kind, `${ROOF_PART[kind][k]} ${design.building!.roof!.fittings.filter((f) => f.kind === kind).length + 1}`, x, y), refuse.roof); }
     else if (stairType(draw)) { const r = addStair(design, st.id, stairType(draw)!, `${t('Treppe', 'Stair')} ${(b.stairs?.length ?? 0) + 1}`, x, y); done(r, canStair(design, at) ? refuse.none : refuse.stair); if (r) setDraw(null); }
+    else if (openType(draw)) { const o = openType(draw)!; done(addOpening(design, st.id, OPENINGS[o].kind, x, y, OPENINGS[o].width, o), OPENINGS[o].outer ? t('Diese Art gehört in eine Außenwand, die lang genug und frei ist.', 'This type belongs in an outer wall that is long enough and free.') : refuse.wall); }
     else if (draw === 'door' || draw === 'window') done(addOpening(design, st.id, draw, x, y, drawing[draw]), refuse.wall);
     else if (draw === 'radiator' || draw === 'floor' || draw === 'dhw') done(addHeater(design, st.id, draw, x, y, lang, draw === 'radiator' ? { size: [drawing.length, 100, drawing.height] } : draw === 'floor' && drawing.spacing ? { spacing: drawing.spacing } : {}), draw === 'floor' && roomAt(st, x, y) ? refuse.floor : refuse.none);
     else if (draw === 'shaft') { change(editBuilding(design, { shaft: { x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 } })); select('shaft'); setDraw(null); }
@@ -130,7 +132,7 @@ export function FloorPlan({ fit }: { fit: number }) {
       if (w) return field(1, 1, true, [w.size[1], w.size[0]], 0);
       if (b.stairs?.some((q) => q.id === moving)) { const d = moveTo(design, st.id, moving, x, y); return d && outline(d, moving); }
       const o = st.openings.find((q) => q.id === moving);
-      if (o) return inWall(o.kind === 'door', o.width);
+      if (o) return inWall(o.kind === 'door' && !(o.type && OPENINGS[o.type].outer), o.width);
       const fx = b.fixtures?.find((q) => q.id === moving);
       if (fx) return part(fx.kind, sizeOf(fx), fx.turns);
       const spot = sol.geo.spots.get(moving);
@@ -153,6 +155,7 @@ export function FloorPlan({ fit }: { fit: number }) {
     if (draw === 'manifold') return wall([900, 130]);
     if (draw === 'shaft') return box(x + 0.4, y, 0.9, 0.3);
     if (draw === 'outdoor') return box(x, y, 1.3, 0.55);
+    if (openType(draw)) { const o = OPENINGS[openType(draw)!]; return inWall(o.kind === 'door' && !o.outer, o.width); }
     if (draw === 'door' || draw === 'window') return inWall(draw === 'door', drawing[draw]);
     if (stairType(draw)) { const r = addStair(design, st.id, stairType(draw)!, '', x, y); return r && outline(r.design, r.id); }
     if (isFixture(draw)) return part(draw, FIXTURES[draw].size, draw === 'car' && r && r.l > r.w ? 1 : 0);

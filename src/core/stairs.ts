@@ -3,7 +3,7 @@ import { cloneDesign } from './edit';
 import type { Extra, Hole, Mark } from './extra';
 import type { Vec3 } from './geometry';
 import type { Building, Design, Stair, StairType } from './model';
-import { DOOR_HEAD } from './openings';
+import { rangeOf } from './openings';
 import { roofOf } from './roof';
 import { clip, prism, rect, type AnyShape, type P2 } from './solid';
 import type { Pair } from './systems';
@@ -237,8 +237,8 @@ function build(d: Design, b: Building, s: Stair): Stairway | null {
         const over = Math.min(hi[k] - (c - b.innerWall / 2), c + b.innerWall / 2 - lo[k]);
         const side = Math.min(hi[m], w.to - q) - Math.max(lo[m], w.from - q);
         if (over < 0.02 || side < 0.02) continue;
-        const door = b.storeys[st]!.openings.some((x) => x.kind === 'door' && x.dir === w.dir && Math.abs((x.dir ? x.x : x.y) - w.at) < 0.06 && (x.dir ? x.y : x.x) - x.width / 2 - q <= lo[m] + 0.02 && (x.dir ? x.y : x.x) + x.width / 2 - q >= hi[m] - 0.02);
-        if (!(door && low + s.headroom <= DOOR_HEAD)) deep = Math.max(deep, Math.min(over, side));
+        const door = b.storeys[st]!.openings.find((x) => x.kind === 'door' && x.dir === w.dir && Math.abs((x.dir ? x.x : x.y) - w.at) < 0.06 && (x.dir ? x.y : x.x) - x.width / 2 - q <= lo[m] + 0.02 && (x.dir ? x.y : x.x) + x.width / 2 - q >= hi[m] - 0.02);
+        if (!(door && low + s.headroom <= rangeOf(door)[1])) deep = Math.max(deep, Math.min(over, side));
       }
       return deep;
     };

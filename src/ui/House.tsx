@@ -1,3 +1,5 @@
+import { DOOR_HEIGHTS, scheduleOf, toModule } from '../core/doors';
+import { OPENINGS, typeOf } from '../core/openings';
 import { electricProps, EquipButtons } from './Electric';
 import { addStorey, area, badRooms, copyRooms, editBuilding, editHeater, editItem, editRoom, editStorey, removeHouse, surface } from '../core/building';
 import { radiatorOutputs } from '../core/radiator';
@@ -5,7 +7,7 @@ import { LOOP, USE_ORDER } from '../core/house';
 import { assignProduct } from '../core/edit';
 import { sameMaker } from '../products/changes';
 import { snapshotOf } from '../products/kit';
-import type { Building, Design, ItemKind, Opening, RoomUse } from '../core/model';
+import type { Building, Design, ItemKind, Opening, OpeningType, RoomUse } from '../core/model';
 import { DEVICE, fmt, nameOf, SIGNAL } from '../i18n';
 import { STAIR } from '../core/stairs';
 import { heightsOf, ratingOf, roofOf, setRoof } from '../core/roof';
@@ -197,16 +199,54 @@ function StoreyProps({ id }: { id: string }) {
   </section></div>;
 }
 
+/** Doors and windows for the ribbon: choose the type, then click next to a wall. */
+export function OpeningFields() {
+  const { t, lang, draw, setDraw } = useApp();
+  const k = lang === 'de' ? 0 : 1;
+  return <div className="rfields two">{(['door', 'window'] as const).map((kind) => {
+    const list = (Object.keys(OPENINGS) as OpeningType[]).filter((x) => OPENINGS[x].kind === kind);
+    const label = kind === 'door' ? t('Türen und Tore', 'Doors and gates') : t('Fensterarten', 'Window types');
+    const now = draw?.startsWith('open:') ? draw.slice(5) : '';
+    return <label key={kind}><span style={{ minWidth: 92 }}>{label}</span><select aria-label={label} style={{ width: 200 }} value={list.some((x) => x === now) ? now : ''} onChange={(e) => setDraw(e.target.value ? `open:${e.target.value as OpeningType}` : null)}>
+      <option value="">{t('Art wählen, dann klicken', 'Choose a type, then click')}</option>{list.map((x) => <option key={x} value={x}>{OPENINGS[x].name[k]}</option>)}
+    </select></label>;
+  })}</div>;
+}
+
 function OpeningProps({ id }: { id: string }) {
-  const { sol, change, t } = useApp();
+  const { sol, change, t, lang, select } = useApp();
+  const k = lang === 'de' ? 0 : 1;
   const d = sol.design;
-  const o = d.building!.storeys.flatMap((s) => s.openings).find((x) => x.id === id)!;
-  const set = (p: Partial<Opening>) => change(editBuilding(d, { storeys: d.building!.storeys.map((s) => ({ ...s, openings: s.openings.map((x) => (x.id === id ? { ...x, ...p } : x)) })) }));
+  const b = d.building!;
+  const row = scheduleOf(b).find((x) => x.o.id === id)!;
+  const { o } = row;
+  const type = typeOf(o);
+  const kind = OPENINGS[type];
+  const door = o.kind === 'door';
+  const edit = (ids: string[], p: Partial<Opening>) => change(editBuilding(d, { storeys: b.storeys.map((s) => ({ ...s, openings: s.openings.map((x) => { if (!ids.includes(x.id)) return x; const next = { ...x, ...p }; for (const q of Object.keys(p) as (keyof Opening)[]) if (p[q] === undefined || p[q] === '') delete next[q]; return next; }) })) }));
+  const set = (p: Partial<Opening>) => edit([id], p);
+  const same = b.storeys.flatMap((s) => s.openings).filter((x) => x.id !== id && x.kind === o.kind && typeOf(x) === type).map((x) => x.id);
+  const types = (Object.keys(OPENINGS) as OpeningType[]).filter((x) => OPENINGS[x].kind === o.kind && (row.outer || !OPENINGS[x].outer || x === type));
   return <div className="scroll"><section><Head id={id} />
-    <Num label={t('Breite', 'Width')} unit="m" value={o.width} min={0.4} max={6} onChange={(v) => set({ width: v! })} />
-    {o.kind === 'door' && (o.dir ? o.x > 0.5 && o.x < d.building!.length - 0.5 : o.y > 0.5 && o.y < d.building!.width - 0.5) && <Check label={t('Öffnet zur anderen Seite', 'Opens to the other side')} checked={!!o.flip} onChange={(v) => set({ flip: v || undefined })} />}
-    <p className="muted">{t('Die Kollisionsprüfung hält die Öffnung und den Bereich davor frei. Tiefe unten im Register Kollisionen.', 'The clash test keeps the opening and the area in front of it free. Its depth is set in the tab Clashes below.')}</p>
-    <Remove id={id} label={t('Löschen', 'Delete')} /></section></div>;
+    <Row label={t('Nummer in der Liste', 'Number in the list')}>{row.no}</Row>
+    <Row label={t('Zwischen', 'Between')}>{row.rooms.map((r) => r?.name ?? (row.outer ? t('außen', 'outside') : '?')).join(' / ')}</Row>
+    <Pick label={t('Art', 'Type')} value={type} options={types.map((x) => [x, OPENINGS[x].name[k]] as const)} onChange={(v) => { const n = OPENINGS[v]; set({ type: v, height: undefined, sill: undefined, ...(n.width > 1.4 !== kind.width > 1.4 && { width: n.width }) }); }} />
+    <div className="grid2">
+      <Num label={t('Breite', 'Width')} unit="m" value={o.width} min={0.4} max={6} onChange={(v) => set({ width: v! })} />
+      <Num label={t('Höhe', 'Height')} unit="m" value={Math.round(row.height * 1000) / 1000} min={0.3} max={6} onChange={(v) => set({ height: v! })} />
+      {!door && <Num label={t('Brüstung', 'Sill')} unit="m" value={row.sill} min={0} max={5} onChange={(v) => set({ sill: v! })} />}
+      <Num label={t('U-Wert aus dem Datenblatt', 'U-value from the data sheet')} unit="W/(m²·K)" nullable value={o.u} min={0.1} max={7} onChange={(u) => set({ u: u ?? undefined })} />
+    </div>
+    <div className="addrow"><button title={t('12,5 cm Raster plus 1 cm Fuge', '12.5 cm steps plus 1 cm joint')} onClick={() => set({ width: toModule(o.width), ...(door && !kind.outer && { height: DOOR_HEIGHTS.reduce((p, q) => (Math.abs(q - row.height) < Math.abs(p - row.height) ? q : p)) }) })}>{t('Auf Mauermaß runden', 'Round to brick module')}</button></div>
+    {door && type !== 'swingGate' && (kind.swing > 0 || (kind.beside && !row.outer)) && <Check label={row.outer ? t('Öffnet nach außen', 'Opens to the outside') : t('Öffnet zur anderen Seite', 'Opens to the other side')} checked={!!o.flip} onChange={(v) => set({ flip: v || undefined })} />}
+    {door && ['swing', 'front', 'slide', 'pocket', 'fold'].includes(type) && <Check label={t('Anschlag am anderen Ende', 'Hinge at the other end')} checked={!!o.mirror} onChange={(v) => set({ mirror: v || undefined })} />}
+    {door && <Pick label={t('Brandschutz, gefordert', 'Fire protection, required')} value={o.fire ?? ''} options={[['', t('keine Angabe', 'not stated')], ['RS', t('RS, rauchdicht', 'RS, smoke-tight')], ['T30', 'T30'], ['T30-RS', 'T30-RS'], ['T60', 'T60'], ['T90', 'T90']]} onChange={(fire) => set({ fire })} />}
+    {row.outer && <Pick label={t('Einbruchhemmung, gefordert', 'Burglary resistance, required')} value={o.rc ?? ''} options={[['', t('keine Angabe', 'not stated')], ...['RC 1 N', 'RC 2 N', 'RC 2', 'RC 3'].map((x) => [x, x] as const)]} onChange={(rc) => set({ rc })} />}
+    {row.outer && kind.glazed && <Pick label={t('Sonnenschutz', 'Sun protection')} value={o.shade ?? ''} options={[['', t('ohne', 'none')], ['roller', t('Rollladen', 'Roller shutter')], ['venetian', t('Raffstore', 'Venetian blind')], ['screen', t('Textilscreen', 'Fabric screen')]]} onChange={(v) => set({ shade: (v || undefined) as Opening['shade'] })} />}
+    {same.length > 0 && <div className="addrow"><button onClick={() => edit(same, { width: o.width, height: o.height, sill: o.sill, u: o.u ?? undefined, fire: o.fire, rc: o.rc, shade: o.shade })}>{t(`Maße und Angaben auf ${same.length} gleiche übertragen`, `Copy sizes and data to ${same.length} of the same type`)}</button></div>}
+    <Row label={t('Fläche', 'Area')}>{fmt(lang, row.area, 2)} m²</Row>
+    <p className="muted">{t('Eingegebene Maße, keine Herstellerdaten. Die Kollisionsprüfung hält die Öffnung und den Bereich davor frei. Tiefe unten im Register Kollisionen.', 'Entered sizes, no manufacturer data. The clash test keeps the opening and the area in front of it free. Its depth is set in the tab Clashes below.')}</p>
+    <button className="danger" onClick={() => { change(removeHouse(d, id)); select(null); }}>{t('Löschen', 'Delete')}</button></section></div>;
 }
 
 function ItemProps({ id }: { id: string }) {

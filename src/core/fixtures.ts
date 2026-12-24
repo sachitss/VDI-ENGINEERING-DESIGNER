@@ -3,6 +3,7 @@ import { cloneDesign } from './edit';
 import type { Trade } from './extra';
 import type { Signal } from './controls';
 import type { Building, Design, Electric, Fixture, FixtureKind, HouseRoom, Opening, RoomUse, Storey } from './model';
+import { rangeOf } from './openings';
 import type { Pair } from './systems';
 import { uid } from './template';
 
@@ -203,7 +204,7 @@ function wallPlaces(d: Design, s: Storey, r: HouseRoom, from: number, to: number
   const bodies = [...b.items.filter((i) => i.storey === s.id).map((i) => ({ x: i.x, y: i.y, size: i.size, turns: i.turns, low: 0, high: i.size[2] / 1000 })),
     ...d.circuits.filter((c) => c.type !== 'floor').flatMap((c) => c.consumers.filter((u) => u.place?.storey === s.id).map((u) => ({ x: u.place!.x, y: u.place!.y, size: u.place!.size, turns: u.place!.turns, low: 0, high: 1.2 }))),
     ...(b.fixtures ?? []).filter((q) => q.storey === s.id).map((q) => { const [low, high] = heightOf(q, s); return { x: q.x, y: q.y, size: sizeOf(q), turns: q.turns, low, high }; })];
-  const clear = (x: number, y: number, dir: 0 | 1) => !own.some((o) => o.dir === dir && (dir ? Math.abs(o.x - x) < 0.3 : Math.abs(o.y - y) < 0.3) && (o.kind === 'door' || to > 0.85) && Math.abs(dir ? o.y - y : o.x - x) < o.width / 2 + 0.2)
+  const clear = (x: number, y: number, dir: 0 | 1) => !own.some((o) => o.dir === dir && (dir ? Math.abs(o.x - x) < 0.3 : Math.abs(o.y - y) < 0.3) && rangeOf(o)[0] < to && rangeOf(o)[1] > from && Math.abs(dir ? o.y - y : o.x - x) < o.width / 2 + 0.2)
     && !bodies.some((q) => { const [a, c] = q.turns % 2 ? [q.size[1]! / 2000, q.size[0]! / 2000] : [q.size[0]! / 2000, q.size[1]! / 2000]; return q.low < to && q.high > from && Math.abs(q.x - x) < a + 0.12 && Math.abs(q.y - y) < c + 0.12; });
   const out: [number, number][] = [];
   const e = 0.12;

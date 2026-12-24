@@ -209,7 +209,7 @@ export function exportIfc(s: Solution, project: { id: string; name: string; auth
     if (!x.ifc[0] || (!x.shapes.length && !x.line)) return null;
     const colour = colourOf(lib, x);
     const parts = [...x.shapes, ...(x.line ? x.line.pts.slice(1).map((p, i): AnyShape => ({ type: 'cyl', a: x.line!.pts[i]!, b: p, r: x.line!.r })) : [])];
-    const el = e(`${x.ifc[0]}(${gid(x.key)},${oh},${str(x.name[lang === 'de' ? 0 : 1])},$,$,${place(stP)},${shape(parts.map((q) => solid(q, colour)), parts[0]!.type === 'convex' ? 'Tessellation' : undefined)},${str(x.tag ?? x.key)},${x.ifc[1]})`);
+    const el = e(`${x.ifc[0]}(${gid(x.key)},${oh},${str(x.name[lang === 'de' ? 0 : 1])},$,$,${place(stP)},${shape([...parts.map((q) => solid(q, colour)), ...(x.glass?.shapes ?? []).map((q) => solid(q, materialType(lib, 'glass').colour))], parts[0]!.type === 'convex' ? 'Tessellation' : undefined)},${str(x.tag ?? x.key)},${x.ifcTail ?? x.ifc[1]})`);
     if (x.props?.length) pset(el, x.key, `VED_${x.trade[0]!.toUpperCase()}${x.trade.slice(1)}`, x.props);
     return el;
   };
@@ -238,9 +238,8 @@ export function exportIfc(s: Solution, project: { id: string; name: string; auth
       const [x, y, z] = [i.x - f.ox, i.y - f.oy, f.levels[n]!];
       put(n, e(`${i.kind === 'sink' ? 'IFCSANITARYTERMINAL' : i.kind === 'shelf' ? 'IFCFURNITURE' : 'IFCELECTRICAPPLIANCE'}(${gid(i.id)},${oh},${str(i.name)},$,$,${place(stP)},${shape([solid({ type: 'box', min: [x - a, y - c, z], max: [x + a, y + c, z + i.size[2] / 1000] }, objectColour(lib, objectType('appliance')))])},${str(i.id)},${i.kind === 'washer' ? '.WASHINGMACHINE.' : i.kind === 'dryer' ? '.TUMBLEDRYER.' : i.kind === 'freezer' ? '.FREEZER.' : i.kind === 'sink' ? '.SINK.' : '.SHELF.'})`));
     }
-    shellOf(design).forEach((w, k) => put(w.storey, w.kind === 'glass'
-      ? e(`IFCWINDOW(${gid(`shell|${k}`)},${oh},${str(lang === 'de' ? 'Fenster' : 'Window')},$,$,${place(stP)},${shape([solid(w.shape, materialType(lib, 'glass').colour)], w.shape.type === 'convex' ? 'Tessellation' : undefined)},$,$,$,.WINDOW.,$,$)`)
-      : e(`${w.kind === 'slab' ? 'IFCSLAB' : 'IFCWALL'}(${gid(`shell|${k}`)},${oh},${str(w.kind === 'slab' ? (lang === 'de' ? 'Decke' : 'Slab') : lang === 'de' ? 'Wand' : 'Wall')},$,$,${place(stP)},${shape([solid(w.shape, w.kind === 'slab' ? materialType(lib, 'concrete').colour : WALLS)], w.shape.type === 'convex' ? 'Tessellation' : undefined)},$,${w.kind === 'slab' ? '.FLOOR.' : '.STANDARD.'})`)));
+    // Windows come from the list of openings, with their frame.
+    shellOf(design).forEach((w, k) => { if (w.kind !== 'glass') put(w.storey, e(`${w.kind === 'slab' ? 'IFCSLAB' : 'IFCWALL'}(${gid(`shell|${k}`)},${oh},${str(w.kind === 'slab' ? (lang === 'de' ? 'Decke' : 'Slab') : lang === 'de' ? 'Wand' : 'Wall')},$,$,${place(stP)},${shape([solid(w.shape, w.kind === 'slab' ? materialType(lib, 'concrete').colour : WALLS)], w.shape.type === 'convex' ? 'Tessellation' : undefined)},$,${w.kind === 'slab' ? '.FLOOR.' : '.STANDARD.'})`)); });
     for (const x of s.extras) { const el = extra(x); if (el) put(Math.min(x.storey, house.storeys.length - 1), el); }
     const roof = roofOf(design);
     if (roof) {

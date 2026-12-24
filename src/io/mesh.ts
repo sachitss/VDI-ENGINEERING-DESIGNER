@@ -84,9 +84,10 @@ export function meshes(s: Solution, name: (id: string) => string, o: { shell?: b
     if (shell) for (const x of roofSolids(s.design)) add(x.group === 'cover' ? 'ROOF' : x.group === 'solar' ? 'SOLAR' : 'ROOF_FRAME', name(x.id), x.shape, x.object ? object(x.object) : material(x.material));
   }
   for (const x of s.extras) {
-    if (x.trade === 'stair' && !shell) continue;
+    if ((x.trade === 'stair' || x.trade === 'opening') && !shell) continue;
     const [layer, colour, label] = [TRADE_LAYER[x.trade], colourOf(lib, x), o.pair ? x.name[o.pair] : x.name[0]];
     for (const q of x.shapes) add(layer, label, q, colour);
+    if (x.glass && !x.glass.shown) for (const q of x.glass.shapes) add('GLASS', label, q, material('glass'));
     if (x.line) for (let i = 1; i < x.line.pts.length; i++) add(layer, label, { type: 'cyl', a: x.line.pts[i - 1]!, b: x.line.pts[i]!, r: x.line.r }, colour, 8);
   }
   return out;

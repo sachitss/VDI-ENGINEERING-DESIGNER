@@ -1,3 +1,4 @@
+import { scheduleOf } from '../core/doors';
 import { electricPlan, pointsOf } from '../core/electric';
 import { useMemo, useState } from 'react';
 import { assignProduct, cloneDesign } from '../core/edit';
@@ -14,7 +15,7 @@ import { Fold } from './ProductData';
 import { placementBox } from './solids';
 import { PROP } from './Properties';
 
-export type BottomTab = 'library' | 'issues' | 'clashes' | 'pumps' | 'consumers' | 'sections' | 'bom' | 'controls' | 'circuits' | 'points' | 'cables' | 'summary' | 'updates' | 'revisions';
+export type BottomTab = 'library' | 'issues' | 'clashes' | 'pumps' | 'consumers' | 'sections' | 'bom' | 'controls' | 'circuits' | 'points' | 'cables' | 'openings' | 'summary' | 'updates' | 'revisions';
 
 type Tab = BottomTab;
 
@@ -55,7 +56,7 @@ export function BottomPanel({ tab, setTab, onHide }: { tab: Tab; setTab: (t: Tab
   const updates = useMemo(() => affectedComponents(project, products), [project, products]);
   const n = (s: string) => sol.issues.filter((i) => i.severity === s).length;
   const tabs: [Tab, string][] = [
-    ['issues', t('Prüfung', 'Checks')], ['clashes', `${t('Kollisionen', 'Clashes')}${sol.clashes.length ? ` (${sol.clashes.length})` : ''}`], ['pumps', t('Pumpen und Ventile', 'Pumps and valves')], ['consumers', t('Abgleich', 'Balancing')], ['sections', t('Teilstrecken', 'Sections')], ['bom', t('Stückliste', 'Bill of materials')], ...(sol.design.building ? [['controls', t('Regelung', 'Controls')] as [Tab, string]] : []), ...(sol.design.building?.fixtures?.length ? ([['circuits', t('Stromkreise', 'Circuits')], ['points', t('Datenpunkte', 'Data points')], ['cables', t('Daten- und Steuerleitungen', 'Data and control cables')]] as [Tab, string][]) : []), ['summary', t('Zusammenfassung', 'Summary')],
+    ['issues', t('Prüfung', 'Checks')], ['clashes', `${t('Kollisionen', 'Clashes')}${sol.clashes.length ? ` (${sol.clashes.length})` : ''}`], ['pumps', t('Pumpen und Ventile', 'Pumps and valves')], ['consumers', t('Abgleich', 'Balancing')], ['sections', t('Teilstrecken', 'Sections')], ['bom', t('Stückliste', 'Bill of materials')], ...(sol.design.building ? [['controls', t('Regelung', 'Controls')] as [Tab, string]] : []), ...(sol.design.building?.storeys.some((s) => s.openings.length) ? ([['openings', t('Türen und Fenster', 'Doors and windows')]] as [Tab, string][]) : []), ...(sol.design.building?.fixtures?.length ? ([['circuits', t('Stromkreise', 'Circuits')], ['points', t('Datenpunkte', 'Data points')], ['cables', t('Daten- und Steuerleitungen', 'Data and control cables')]] as [Tab, string][]) : []), ['summary', t('Zusammenfassung', 'Summary')],
     ['library', t('Systeme und Farben', 'Systems and colours')], ['updates', `${t('Produktänderungen', 'Product changes')}${updates.length ? ` (${updates.length})` : ''}`], ['revisions', `${t('Revisionen', 'Revisions')}${project.revisions.length ? ` (${project.revisions.length})` : ''}`],
   ];
   const save = (approved: boolean) => {
@@ -79,6 +80,7 @@ export function BottomPanel({ tab, setTab, onHide }: { tab: Tab; setTab: (t: Tab
         {tab === 'bom' && <Grid table={T.bom} />}
         {tab === 'controls' && (T.controls.rows.length ? <Grid table={T.controls} ids={sol.devices.map((v) => v.id)} /> : <p className="empty">{t('Noch keine Regelung geplant: „Gebäude“, „Fehlendes ergänzen“.', 'No control planned yet: “Building”, “Add what is missing”.')}</p>)}
         {(tab === 'circuits' || tab === 'points' || tab === 'cables') && (T[tab].rows.length ? <Grid table={T[tab]} ids={tab === 'circuits' ? electricPlan(sol.design)!.circuits.map((c) => `elt:${c.key}`) : tab === 'points' ? pointsOf(sol.design, sol.devices).map((x) => x.id) : electricPlan(sol.design)!.links.map((l) => `net:${l.part.id}`)} /> : <p className="empty">{t('Noch nichts geplant: Reiter „Elektro und Automation“.', 'Nothing planned yet: tab “Electrical and automation”.')}</p>)}
+        {tab === 'openings' && sol.design.building && <Grid table={T.openings} ids={scheduleOf(sol.design.building).map((x) => x.o.id)} />}
         {tab === 'summary' && <Summary />}
         {tab === 'updates' && (updates.length ? <table><thead><tr><th>{t('Bauteil', 'Component')}</th><th>{t('Produkt', 'Product')}</th><th>{t('Änderung', 'Change')}</th><th>{t('Neuer Datenstand', 'New data date')}</th><th /></tr></thead><tbody>{updates.map((u) => (
           <tr key={u.comp}><td><button className="cell" onClick={() => select(u.comp)}>{nameOf(sol, u.comp, lang)}</button></td><td>{u.product.name}</td>
