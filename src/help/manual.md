@@ -449,6 +449,55 @@ Tab: **Electrical and automation**. It covers sockets, switches, lights, distrib
 
 > Careful: This is a preliminary design. Short-circuit current, selectivity, shutdown times, earthing and lightning protection are not calculated. A qualified electrician must check it.
 
+# Curves and operation {#curves}
+The tab **Curves** shows how the heating works on a normal day, not only on the coldest one. One window holds the heating curve, the pump, the valves and the relief valve. You can also open it with **Curves and settings** in the right-click menu of a pump or valve, or from its properties. The window can stand beside the project or on the next monitor.
+
+Orange values in the fields are starting values of the program. Enter your own values over them. Nothing in this window changes a pipe size. Only a kvs value that you choose changes the calculation of the design point.
+
+## Heating curve
+The heating curve tells the controller which supply temperature belongs to which outdoor temperature.
+
+![Heating curve with a level that is 5 K too high](curveheat)
+
+1. Choose the circuit.
+2. Enter the design outdoor temperature of the site, the room temperature and the exponent of the emitters from the data sheet.
+3. Set **Slope** and **Level**. The green line is your setting, the dashed line is what the emitters need.
+4. Enter limits for the supply temperature if the floor or the heat pump needs them.
+
+| Setting | Effect |
+| Slope | Changes cold days more than mild days. Raise it if rooms are too cold only in frost. |
+| Level | Moves the whole curve. Lower it if rooms are too warm all the time. |
+| Supply at least, at most | Cuts the curve off at the bottom or the top. |
+
+The column **Room, no control** shows the room temperature that this curve would give without thermostatic valves. **Curve from the design** goes back to the calculated curve. The slope here is the rise from room to design supply temperature, divided by the difference between room and design outdoor temperature. Controllers of some makers count it differently.
+
+## Pump and operation
+Choose how the pump is controlled: constant pressure, proportional pressure or fixed speed. The table shows flow, head, the pressure left at the valves and the lift of the mixing valve for each outdoor temperature. If the curve is higher than needed, the thermostatic valves throttle and the flow falls.
+
+A fixed speed needs a pump curve or the head at zero flow from the data sheet. Without it the program shows no value.
+
+![Pump with proportional pressure at part load](curvepump)
+
+## Valve flow curve
+The dashed line is the valve alone, the green line is the valve in your system. The smaller the authority, the more the green line bends up and the harder the control becomes. Choose equal percentage or linear, and the rangeability from the data sheet. If the catalogue holds a table over the lift, the program uses it.
+
+For balancing and thermostatic valves with a **presetting**, the program reads the kv table of the manufacturer (VDI 3805 record 710.01), proposes the smallest setting that lets the needed flow through, and shows the flow for the setting you choose.
+
+## Kvs diagram
+Each line is one kvs value: pressure loss over flow, both axes in decades. The point is your design. The list beside it shows loss and authority for the next smaller and larger sizes; **choose** takes one over.
+
+![Kvs diagram with the design point](curvekvs)
+
+## Relief valve
+The adjustable differential pressure relief valve opens when thermostatic valves close and the pressure rises. Click a circuit under **Add a valve**, then set the opening pressure. With a product from the catalogue, the slider covers its range and the scale of the manufacturer appears if the catalogue has one.
+
+- Set the opening pressure above the pump head of the design. Otherwise water always bypasses the radiators and the return gets warm.
+- With a pressure-controlled pump the valve often never opens. The checks tell you.
+- The range up to fully open comes from the data sheet of the valve. 10 kPa is only a starting value.
+
+> Do: Print the report. It holds the heating curve and the operation for each circuit.
+> Don't: Don't mix up this valve with the safety valve. The safety valve protects against too much pressure in the system and is still needed.
+
 # Measure and clear spaces {#measure}
 Tab: **Measure**.
 
@@ -812,6 +861,8 @@ Read the key figures, the points to remember and the possible error sources, and
 - Timber sizes and stairs are no structural calculation.
 - The heat yield of solar collectors is not calculated. PV cables are not routed.
 - Electrical cables are not part of the clash test.
+- Part-load operation assumes that all consumers of a circuit throttle alike and that the header keeps its design temperature. The electric power of pumps is not calculated.
+- The pipe from the relief valve to the return is calculated, but not drawn.
 
 ## Troubleshooting
 | What you see | What to do |

@@ -19,7 +19,7 @@ export function cloneDesign(d: Design): Design {
 }
 
 /** Kinds that the engineer can insert into a chain. */
-export const INSERTABLE: Kind[] = ['shutoff', 'mix3', 'pump', 'check', 'strainer', 'balancing', 'flowmeter', 'sensor', 'bypassTee', 'safety', 'expansion', 'gauge', 'airSep', 'limiter', 'vent', 'drain'];
+export const INSERTABLE: Kind[] = ['shutoff', 'mix3', 'pump', 'check', 'strainer', 'balancing', 'flowmeter', 'sensor', 'bypassTee', 'relief', 'safety', 'expansion', 'gauge', 'airSep', 'limiter', 'vent', 'drain'];
 
 interface Slot { circuit: string | null; side: 's' | 'r'; index: number }
 
@@ -150,6 +150,7 @@ export function changeKind(d: Design, net: Network, comp: string, kind: Kind): {
   const dropped: string[] = [];
   if (own) {
     for (const k of ['kvs', 'zeta', 'dpKpa', 'reversed'] as const) if (own[k] !== undefined) { delete own[k]; if (k !== 'reversed') dropped.push({ kvs: 'kvs', zeta: 'ζ', dpKpa: 'kPa' }[k]); }
+    delete own.control; delete own.valve; delete own.relief;
     if (!Object.keys(own).length) delete next.overrides[comp];
   }
   return { design: next, dropped };

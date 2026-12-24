@@ -97,7 +97,9 @@ export function solveHydraulics(design: Design, net: Network, flows: FlowResult,
     const byZeta = (z: number, quality: Quality, source: string): CompResult =>
       ({ ...base, zeta: z, kvs: null, dp: { value: (z * (s.rho / 2) * s.v ** 2) / 1000, quality, source } });
 
-    if (o?.kvs) comps.set(c.id, byKvs(o.kvs, 'input', 'user'));
+    // Hangs between supply and return: closed in the design point and never in the way of the flow.
+    if (c.kind === 'relief') comps.set(c.id, { ...base, zeta: null, kvs: null, dp: { value: 0, quality: 'calculated', source: 'closed' } });
+    else if (o?.kvs) comps.set(c.id, byKvs(o.kvs, 'input', 'user'));
     else if (o?.zeta !== undefined) comps.set(c.id, byZeta(o.zeta, 'calculated', 'user ζ'));
     else if (o?.dpKpa !== undefined) comps.set(c.id, { ...base, zeta: null, kvs: null, dp: { value: o.dpKpa, quality: 'input', source: 'user' } });
     else if (pr?.kvs && c.kind !== 'balancing') comps.set(c.id, byKvs(pr.kvs.value, 'catalogue', 'VDI 3805'));

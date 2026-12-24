@@ -18,7 +18,7 @@ const BLOCK_NUMBERS = 250_000;
 const BLOCK_PRODUCTS = 400;
 
 /** Goes up when more is read from the same data, so that stored catalogues are completed once. */
-const READING = 1;
+const READING = 2;
 
 type Span = [at: number, length: number];
 interface Header { file: string; count: number; products: Span[]; meta: Span; shapes: Span[]; texts: Span[]; /** Missing in files of version 0.9.0. */ catalogues?: Holding[]; /** How far the sizes were read; see READING. */ reading?: number }

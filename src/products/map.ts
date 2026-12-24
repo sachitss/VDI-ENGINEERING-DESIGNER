@@ -33,9 +33,13 @@ const text: [Kind, RegExp][] = [
   ['shutoff', /absperr|(?<!regel)kugelhahn|freistromventil|shut-?off|ball valve|gate valve|butterfly valve/i],
 ];
 
+/** Opens on rising pressure difference between supply and return. */
+export const isRelief = (s: string): boolean => /überström|(differential pressure|dp) relief|overflow valve/i.test(s) && !/zubehör|accessor|sicherheits/i.test(s);
+
 /** Derives the component kind from the part and the manufacturer's own product texts, name first. */
 export function kindsOf(part: number, name: string, type: string, family: string): Kind[] {
   if (/zubehör|erweiterungsstück|accessor/i.test(`${name} ${type} ${family}`)) return [];
+  if (part === 2 && isRelief(`${name} ${type}`)) return ['relief'];
   // Self-acting regulators are listed with balancing valves but are calculated differently.
   if (/\bDDR\b|differenzdruck|durchflussregler|\d\s*-\s*\d+\s*kPa|regelkugelhahn/i.test(name)) return [];
   // Change-over, multi-way and control ball valves are not shut-off valves.

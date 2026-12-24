@@ -25,6 +25,7 @@ export function symbol(kind: Kind, type?: ConsumerType): Prim[] {
     case 'sensor': return [{ t: 'poly', pts: [[0, 0], [0, -8]] }, { t: 'circle', c: [0, -15], r: 7, fill: true }, { t: 'text', at: [0, -15], text: 'T', size: 9 }];
     case 'flowmeter': return [{ t: 'circle', c: [0, 0], r: 11, fill: true }, { t: 'text', at: [0, 0], text: 'F', size: 10 }];
     case 'safety': return [{ t: 'poly', pts: [[0, 0], [0, -8]] }, { t: 'poly', pts: [[0, -8], [-6, -19], [6, -19]], close: true, fill: true }, { t: 'poly', pts: [[0, -8], [11, -14], [11, -2]], close: true, fill: true }];
+    case 'relief': return [{ t: 'poly', pts: [[0, 0], [0, -6]] }, { t: 'poly', pts: [[-5, -6], [5, -6], [-5, -18], [5, -18]], close: true, fill: true }, { t: 'poly', pts: [[5, -12], [9, -15], [9, -9], [13, -12]] }, { t: 'poly', pts: [[0, -18], [0, -22]] }, { t: 'text', at: [0, -28], text: 'Δp', size: 8 }];
     case 'expansion': return [{ t: 'poly', pts: [[0, 0], [0, 10]] }, { t: 'circle', c: [0, 21], r: 11, fill: true }, { t: 'poly', pts: [[-11, 21], [11, 21]] }];
     case 'indoor': return [{ t: 'poly', pts: [[-13, -20], [13, -20], [13, 20], [-13, 20]], close: true, fill: true }, { t: 'text', at: [0, 0], text: 'IE', size: 11 }];
     case 'zoneValve': return [...bow, { t: 'poly', pts: [[0, 0], [0, -9]] }, { t: 'poly', pts: [[-5, -9], [5, -9], [5, -15], [-5, -15]], close: true, fill: true }];

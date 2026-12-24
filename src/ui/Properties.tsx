@@ -1,5 +1,6 @@
 import { groupsOf, membersOf, removeAll } from '../core/arrange';
 import { ArrangeForm, PlaceRows, SelectionProps, TurnRow } from './Arrange';
+import { hasCurve } from '../core/curves';
 import { editFree, removeItem, setOverride } from '../core/edit';
 import { onWall, supportOf, type Vec3 } from '../core/geometry';
 import { Swatch } from './Library';
@@ -142,7 +143,7 @@ function PipeProps({ id }: { id: string }) {
 }
 
 function CompProps({ id }: { id: string }) {
-  const { sol, lang, t, change, project, select, show } = useApp();
+  const { sol, lang, t, change, project, select, show, curves } = useApp();
   const k = lang === 'de' ? 0 : 1;
   const c = sol.net.components.get(id)!;
   const part = objectOf(sol.design, c);
@@ -150,7 +151,7 @@ function CompProps({ id }: { id: string }) {
   const o = project.design.overrides[id];
   const pump = sol.hyd.pumps.get(id);
   const set = (p: Parameters<typeof setOverride>[2]) => change(setOverride(project.design, id, p));
-  const canResist = !['generator', 'consumer', 'separator', 'headerS', 'headerR', 'tee', 'pump', 'balancing'].includes(c.kind);
+  const canResist = !['generator', 'consumer', 'separator', 'headerS', 'headerR', 'tee', 'pump', 'balancing', 'relief'].includes(c.kind);
   const consumer = sol.hyd.consumers.get(id);
   return (
     <div className="scroll">
@@ -176,6 +177,7 @@ function CompProps({ id }: { id: string }) {
           <Row label={t('Druckverlust', 'Pressure loss')}>{fmt(lang, r.dp.value, 2)} kPa <Badge q={r.dp.quality} /></Row>
           {r.authority !== undefined && <Row label={t('Ventilautorität', 'Valve authority')}>{fmt(lang, r.authority, 2)}</Row>}
         </>}
+        {['pump', 'mix3', 'zoneValve', 'balancing', 'relief'].includes(c.kind) && <button onClick={() => curves(id)}>{t('Kennlinien und Einstellung', 'Curves and settings')}</button>}
         {consumer && <>
           <Row label={t('Druckverlust des Kreises', 'Loop pressure loss')}>{consumer.loop.quality === 'missing' ? '> ' : ''}{fmt(lang, consumer.loop.value)} kPa</Row>
           <Row label={t('Überschuss', 'Excess')}>{fmt(lang, consumer.excess)} kPa</Row>
@@ -327,7 +329,7 @@ function FreeProps({ id }: { id: string }) {
 }
 
 function CircuitProps({ id }: { id: string }) {
-  const { project, change, select, sol, lang, t } = useApp();
+  const { project, change, select, sol, lang, t, curves } = useApp();
   const d = project.design;
   const c = d.circuits.find((x) => x.id === id);
   if (!c) return null;
@@ -348,6 +350,7 @@ function CircuitProps({ id }: { id: string }) {
           <Num label={t('Rücklauf', 'Return')} unit="°C" value={c.returnT} min={10} max={100} onChange={(v) => set({ returnT: v! })} />
         </div>
         <Pick label={t('Rückführung', 'Return layout')} value={c.returnType} options={[['direct', t('Zweirohr, direkt', 'Two-pipe, direct')], ['reverse', t('Tichelmann', 'Reverse return')]]} onChange={(returnType) => set({ returnType })} />
+        {hasCurve(c) && <button onClick={() => curves(c.id)}>{t('Heizkurve und Betrieb', 'Heating curve and operation')}</button>}
       </section>
       <Fold id="consumers" title={t('Verbraucher', 'Consumers')} note={`${c.consumers.length}`} open>
         {c.consumers.map((u) => (

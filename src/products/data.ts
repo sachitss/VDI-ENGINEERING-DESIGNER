@@ -2,11 +2,11 @@ import type { DataField } from '../core/model';
 import type { KitField, PackedGroup } from './types';
 
 /** Longest table that is copied; long ones are performance tables with hundreds of rows. */
-export const MAX_ROWS = 40;
+export const MAX_ROWS = 120;
 /** Record types that hold a manufacturer's choice, and the field of record 720 that points to the one of a variant. */
 const CHOICES: Record<string, number> = { 200: 5, 250: 6, 260: 7, 300: 8, 350: 9, 360: 10, 400: 11, 450: 12, 460: 13, 500: 14, 550: 15, 560: 16 };
 /** Pointers, sort numbers and step widths serve the software that reads the file, not the engineer. */
-const INTERNAL = /^(Index\b|Indexzeiger|Zeiger auf|Sortiernummer|Schrittweite|Einheit [A-Z] der|Kennung für Leistungsdaten|Feld 2\b|Mediendaten|Produktname$|Produktbeschreibung$)|über Funktion berechnen/;
+const INTERNAL = /^(Index\b|Indexzeiger|Zeiger auf|Sortiernummer|Schrittweite|Kennung für Leistungsdaten|Feld 2\b|Mediendaten|Produktname$|Produktbeschreibung$)|über Funktion berechnen/;
 
 /** The parts of a record this module reads. */
 export interface DataRecord { type: string; index: string; fields: KitField[]; no: Map<number, KitField> }

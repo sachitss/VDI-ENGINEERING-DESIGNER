@@ -140,6 +140,8 @@ export interface AppState {
   setPlan: (p: PlanShow) => void;
   /** Opens the product view with a product of the database or of the project. */
   show: (p: ProductSnapshot) => void;
+  /** Opens the window with the curves of a circuit, pump or valve. */
+  curves: (id: string) => void;
 }
 export const Ctx = createContext<AppState>(null as never);
 export const useApp = () => useContext(Ctx);

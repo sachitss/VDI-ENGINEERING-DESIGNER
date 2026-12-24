@@ -1,3 +1,4 @@
+import { isRelief } from './map';
 import type { ProductProp } from '../core/model';
 import type { DbProduct, ProductDb, Source } from './types';
 import { portSizes } from './bodies';
@@ -44,6 +45,7 @@ export function complete(db: ProductDb, packedOf: (s: Source, p: DbProduct) => s
   const drawn = new Map<string, number[]>();
   for (const p of db.products) {
     const s = db.sources[p.src]!;
+    if (p.part === 2 && !p.kinds.length && isRelief(p.name)) p.kinds = ['relief'];
     const place = PLACES[`${p.part}/${p.source.edition}`];
     const set = (key: 'dn' | 'pn', value: number, field: string) => { const x: ProductProp = { value, field }; p.props[key] ??= x; };
     if (place && !p.props.dn) {

@@ -1,3 +1,4 @@
+import { curveFindings } from './curves';
 import { heatingJoints } from './joints';
 import type { Clash } from './clash';
 import { hullOf } from './solid';
@@ -76,6 +77,8 @@ export function evaluate(design: Design, net: Network, flows: FlowResult, sizes:
     const vr = valveAt >= 0 ? hyd.comps.get(`${c.id}.s.${c.supply[valveAt]!.id}`) : undefined;
     if (vr?.authority !== undefined && vr.authority < rules.minAuthority) add('warning', 'hydraulics', 'lowAuthority', vr.id, { a: f(vr.authority, 2), min: rules.minAuthority });
   }
+
+  for (const x of curveFindings({ design, net, hyd, flows })) add(x.severity, x.code.startsWith('curve') ? 'thermal' : 'hydraulics', x.code, x.target, x.args);
 
   for (const c of net.components.values()) {
     const r = hyd.comps.get(c.id);

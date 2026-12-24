@@ -56,6 +56,7 @@ function inlineLength(c: Component, dn: number, design: Design): { len: number; 
   switch (c.kind) {
     case 'indoor': return { len: 0.4, basis: 'placeholder' };
     case 'airSep': return { len: 0.12, basis: 'placeholder' };
+    case 'relief': return { len: 0.1, basis: 'placeholder' };
     case 'limiter': case 'vent': case 'drain': case 'gauge': return { len: 0.05, basis: 'placeholder' };
     case 'shutoff': return { len: mm(faceToFace(dn, 14)), basis: 'standard' };
     case 'strainer': case 'check': case 'mix3': case 'balancing': return { len: mm(faceToFace(dn, 1)), basis: 'standard' };
@@ -69,7 +70,7 @@ function inlineRadius(c: Component, dn: number, design: Design): number {
   const w = design.overrides[c.id]?.product?.props.width;
   if (w) return mm(w.value) / 2;
   if (design.rules.joints === 'threaded' && dn <= 50) return mm(dn) * (c.kind === 'pump' ? 2.2 : 1.1) + 0.008;
-  if (['limiter', 'vent', 'drain', 'gauge'].includes(c.kind) || c.kind === 'sensor' || c.kind === 'tee' || c.kind === 'bypassTee' || c.kind === 'safety' || c.kind === 'expansion') return mm(flangeOd(dn)) / 3;
+  if (['limiter', 'vent', 'drain', 'gauge'].includes(c.kind) || c.kind === 'sensor' || c.kind === 'tee' || c.kind === 'bypassTee' || c.kind === 'safety' || c.kind === 'relief' || c.kind === 'expansion') return mm(flangeOd(dn)) / 3;
   return (mm(flangeOd(dn)) / 2) * (c.kind === 'pump' ? 1.2 : 1);
 }
 
@@ -447,6 +448,7 @@ function addDetails(net: Network, ports: Map<string, Vec3>, bodies: Body[], spot
     if (c.kind === 'shutoff') add(r + 0.07, 0, 0.012);
     if (c.kind === 'balancing') add(r + 0.08, 0, 0.025);
     if (c.kind === 'safety') add(0, 0.2, 0.025);
+    if (c.kind === 'relief') { add(0, 0.16, 0.022); add(r + 0.08, 0, 0.015); }
     if (c.kind === 'sensor') add(0.12, 0, 0.012);
     if (c.kind === 'strainer') add(r + 0.05, -0.05, r * 0.4);
     if (c.kind === 'expansion') {

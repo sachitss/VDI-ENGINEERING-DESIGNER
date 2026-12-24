@@ -18,7 +18,9 @@ export type Kind =
   | 'shutoff' | 'strainer' | 'check' | 'mix3' | 'pump' | 'sensor' | 'balancing' | 'flowmeter'
   | 'tee' | 'bypassTee' | 'consumer' | 'safety' | 'expansion'
   /** Indoor unit of a split heat pump, control valve of one consumer, safety temperature limiter, air and dirt separator, vent, drain, pressure gauge. */
-  | 'indoor' | 'zoneValve' | 'limiter' | 'airSep' | 'vent' | 'drain' | 'gauge';
+  | 'indoor' | 'zoneValve' | 'limiter' | 'airSep' | 'vent' | 'drain' | 'gauge'
+  /** Differential pressure relief valve between supply and return, set to its opening pressure. */
+  | 'relief';
 
 export type Side = 's' | 'r'; // supply | return
 export type ConsumerType = 'radiator' | 'floor' | 'ahu' | 'fancoil' | 'dhw';
@@ -59,6 +61,20 @@ export interface Placement {
   spacing?: number;
 }
 
+/** Heating curve. Every value left out has a starting value; see curves.ts. */
+export interface HeatingCurve {
+  /** Design outdoor temperature, room temperature and heating limit, °C. */
+  outdoor?: number; room?: number; limit?: number;
+  /** Exponent of the heat emitters. */
+  n?: number;
+  /** Setting of the controller: K supply per K outdoor, parallel shift in K, and limits of the supply temperature in °C. */
+  slope?: number; level?: number; min?: number; max?: number;
+  /** false = no thermostatic or zone valves, the flow stays constant. */
+  zoneControl?: boolean;
+}
+/** How the pump is run at part load: constant pressure, proportional pressure or fixed speed. Heads in kPa. */
+export interface PumpControl { mode: 'const' | 'prop' | 'fixed'; head?: number; zero?: number }
+
 export interface CircuitInput {
   id: string;
   name: string;
@@ -70,6 +86,8 @@ export interface CircuitInput {
   supply: ChainItem[];
   ret: ChainItem[];
   consumers: ConsumerInput[];
+  /** Settings of the weather-led control. Absent: the curve follows from the design temperatures. */
+  curve?: HeatingCurve;
   /** Floor heating manifold in the building: middle of its back, on the wall. */
   manifold?: { storey: string; x: number; y: number; turns: 0 | 1 | 2 | 3 };
 }
@@ -259,6 +277,11 @@ export interface Place {
 export interface Override {
   dn?: number; kvs?: number; zeta?: number; dpKpa?: number; label?: string;
   reversed?: boolean;
+  /** Pump: control mode. Valve: characteristic, rangeability, control difference in K and the setting as the catalogue names it. */
+  control?: PumpControl;
+  valve?: { shape?: 'linear' | 'equal'; r?: number; xp?: number; setting?: string };
+  /** Relief valve: opening pressure and range up to fully open, kPa. */
+  relief?: { open?: number; band?: number };
   product?: ProductSnapshot;
   clear?: Clear;
   /** Further clear distances for other purposes, at most one for each. */

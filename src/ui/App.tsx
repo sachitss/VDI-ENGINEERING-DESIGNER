@@ -27,6 +27,7 @@ import { schematicSvg } from '../io/schematicSvg';
 import { db } from '../store/db';
 import { backups, folders } from '../store/backup';
 import { AreasDialog } from './AreasDialog';
+import { CurvesDialog, curveTabFor, type CurveTab, type CurveView } from './CurvesDialog';
 import { PurgeDialog } from './PurgeDialog';
 import { BackupDialog, INTERVALS } from './BackupDialog';
 import { groupOf, GROUPS, PARTS, PRODUCT_GROUPS } from '../products/registry';
@@ -112,6 +113,8 @@ export function App() {
   const [saving, setSaving] = useState(false);
   const [cleaning, setCleaning] = useState(false);
   const [areaEntry, setAreaEntry] = useState(false);
+  const [curveView, setCurveView] = useState<CurveView | null>(null);
+  const closeCurves = useCallback(() => setCurveView(null), []);
   const enterAreas = useCallback(() => setAreaEntry(true), []);
   const closeAreas = useCallback(() => setAreaEntry(false), []);
   const [folderOk, setFolderOk] = useState(true);
@@ -525,6 +528,16 @@ export function App() {
     { label: t('Sicherheit und Daten', 'Security and data'), fields: house && <FixturePick trades={['safe', 'data']} />, items: [] },
     { label: t('Auswertung', 'Lists'), items: [sheet('efuse', t('Stromkreise', 'Circuits'), 'circuits'), sheet('epoints', t('Datenpunkte', 'Data points'), 'points'), sheet('enet', t('Leitungen', 'Cables'), 'cables')] },
   ] };
+  const curveOpen = (tab: CurveTab, icon: string, label: string, kinds?: string[]): Command => ({
+    icon, label, big: true, on: curveView?.tab === tab, off: kinds && ![...sol.net.components.values()].some((x) => kinds.includes(x.kind)) && t('Kein passendes Bauteil im Projekt', 'No matching component in the project'),
+    run: () => setCurveView({ tab, id: selected?.replace(/^circuit:/, '') ?? null }),
+  });
+  const curves: RibbonTab = { id: 'curves', label: t('Kennlinien', 'Curves'), groups: [
+    { label: t('Heizkreis', 'Circuit'), items: [curveOpen('heating', 'hcurve', t('Heizkurve', 'Heating curve')), curveOpen('pump', 'hpump', t('Pumpe und Betrieb', 'Pump and operation'), ['pump'])] },
+    { label: t('Armaturen', 'Valves'), items: [curveOpen('valve', 'hflow', t('Durchflusskurve', 'Valve flow curve'), ['mix3', 'zoneValve', 'balancing']), curveOpen('kvs', 'hkvs', t('Kvs-Diagramm', 'Kvs diagram'), ['mix3', 'zoneValve', 'balancing'])] },
+    { label: t('Druckbegrenzung', 'Pressure limiting'), items: [curveOpen('relief', 'hrelief', t('Überströmventil', 'Relief valve'))] },
+    { label: t('Listen', 'Lists'), items: [{ ...sheet('info', t('Pumpen und Ventile', 'Pumps and valves'), 'pumps'), off: undefined }] },
+  ] };
   const building: RibbonTab = { id: 'building', label: t('Gebäude', 'Building'), groups: [
     { label: t('Haus', 'House'), items: [
       { icon: 'house', label: t('Neues Haus', 'New house'), big: true, hint: t('Neues Projekt mit Keller, Erdgeschoss und zwei Obergeschossen, noch ohne Räume', 'New project with a cellar, a ground floor and two upper floors, still without rooms'), run: () => { load({ ...newProject(t('Neues Haus', 'New house'), lang), design: emptyHouse(lang) }); setStorey(0); setVis({ only: 'house' }); setLeftTab('house'); setView('floor'); } }, c.floor] },
@@ -638,7 +651,7 @@ export function App() {
       ...(other.length ? [{ label: t('Weitere Blätter', 'Other parts'), items: other.map((no) => ({ ...partButton(no, ''), icon: 'product' })) }] : []),
     ] },
     building,
-    roofing, electrical,
+    roofing, electrical, curves,
     modify,
     { id: 'vdi', label: 'VDI 3805', groups: [
       { label: t('Daten', 'Data'), items: [c.main, c.data,
@@ -729,6 +742,7 @@ export function App() {
     ...(picked.length ? [likeType] : []), selectAll,
     { icon: 'window', label: t('Weitere Auswahl', 'More selection'), items: [...(picked.length ? [likeProduct, likeSize, wholeCircuit] : []), byWindow, deselect] },
     null,
+    ...(comp && (['pump', 'mix3', 'zoneValve', 'balancing', 'relief'].includes(comp.kind) || (comp.circuit && comp.kind === 'consumer')) ? [{ icon: 'hcurve', label: t('Kennlinien und Einstellung', 'Curves and settings'), run: () => setCurveView({ tab: curveTabFor(comp.kind), id: comp.id }) }] : []),
     { icon: 'fine', label: t('Detailstufe', 'Level of detail'), items: [c.symbol, c.coarse, c.fine] },
     { icon: 'iso', label: t('Ansicht', 'View'), items: [cameras[cameras.length - 1]!, ...cameras.filter((x) => x !== c.zoom).slice(0, -1), c.schema, c.floor] },
     { icon: 'edges', label: t('Darstellung', 'Visual style'), items: shades },
@@ -793,7 +807,7 @@ export function App() {
   const shortcuts = [c.open, c.save, c.undo, c.redo, c.del, selectAll, quarter, quarterBack, tipping, c.insert, { ...replace, label: t('Produkt tauschen oder zuordnen', 'Replace or assign product') }, c.coarse, c.fine, c.fit, c.zoomIn, c.zoomOut, ...cameras, c.measure].filter((x) => x.key);
 
   return (
-    <Ctx.Provider value={{ lang, t, project, sol, selected, select, picked, pick, movable, tool, setTool, form, setForm, snap, ghosts, setGhosts, change, setProject: setProjectState, armed, arm: (k) => { arm(k); if (k) setView('schematic'); }, products, asleep, loadPart, choice, choices, pickChoice, menuAt, zoomStep, reading: reading || (unpacking ? '…' : ''), vis, setVis, show, placing, place, dim, setDim, addDims, enterAreas, look, storey, setStorey, goPlan, draw, setDraw, drawing: { ...drawing, fallback }, setDrawing, plan: planShow, setPlan: setPlanShow }}>
+    <Ctx.Provider value={{ curves: (id) => setCurveView({ tab: curveTabFor(sol.net.components.get(id)?.kind), id }), lang, t, project, sol, selected, select, picked, pick, movable, tool, setTool, form, setForm, snap, ghosts, setGhosts, change, setProject: setProjectState, armed, arm: (k) => { arm(k); if (k) setView('schematic'); }, products, asleep, loadPart, choice, choices, pickChoice, menuAt, zoomStep, reading: reading || (unpacking ? '…' : ''), vis, setVis, show, placing, place, dim, setDim, addDims, enterAreas, look, storey, setStorey, goPlan, draw, setDraw, drawing: { ...drawing, fallback }, setDrawing, plan: planShow, setPlan: setPlanShow }}>
       <div className="app" style={{ '--left': panels.left ? '290px' : '26px', '--right': panels.right ? `${wide}px` : '26px', '--bottom': panels.bottom ? (bottomTab === 'library' ? 'max(230px, 42vh)' : '230px') : '28px' } as React.CSSProperties} onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }} onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); void openDatabases([...e.dataTransfer.files]); } }}>
         <header className="top">
           <strong className="brand">{APP_NAME}<small>powered by BIMDAS</small></strong>
@@ -819,6 +833,7 @@ export function App() {
           save={(list) => save(`${list.length < dbs.length ? `${project.name.replace(/[^\p{L}\p{N}_-]+/gu, '_')}_${t('Produktgruppen', 'product-groups')}` : t('Hauptdatenbank', 'Main-database')}_${new Date().toISOString().slice(0, 10)}${FILE_END}`, new Blob(pieces(list.map((d) => d.part))), 'application/octet-stream')} onClose={closeCatalogue} />}
         {menu && <ContextMenu x={menu.x} y={menu.y} title={menuTitle} items={menuItems} onClose={closeMenu} />}
         {areaEntry && <AreasDialog apply={(d, uses) => { change(d); setVis({ spaces: true, spacesPicked: false, hideSpaces: vis.spaces ? vis.hideSpaces.filter((x) => !(uses as SpaceKind[]).includes(x)) : [] }); closeAreas(); toSpaces(); }} onClose={closeAreas} />}
+        {curveView && <CurvesDialog view={curveView} setView={setCurveView} download={(name, text) => download(name, text, 'text/csv')} onClose={closeCurves} />}
         {cleaning && <PurgeDialog apply={applyPurge} onClose={closeCleaning} />}
         {saving && <BackupDialog stored={stored === 'yes'} every={every} setEvery={setEvery} backUp={backUp} load={load} download={save} onClose={closeSaving} />}
         {shown && <ProductView product={shown} onClose={closeProduct} />}
