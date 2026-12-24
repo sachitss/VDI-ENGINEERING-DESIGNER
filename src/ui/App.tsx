@@ -422,7 +422,9 @@ export function App() {
   const removable = loners.length > 0 || !!cutPipes || !!inHouse || (!!selected && !!sol.net.components.get(selected)?.chainItem);
   /** Tools of the 3D view: only one is active, and it needs a view of the room. */
   const setTool = (x: Tool) => { setToolState(x); if (x) { setPlacing(null); setArmed(null); setVis({ measure: false }); setDrawState(null); if (x !== 'window') to3d(); } };
-  const setDraw = (x: DrawTool | null) => { setDrawState(x); if (x) { setTraceState(null); setToolState(null); setPlacing(null); setArmed(null); setView('floor'); if (house) setStorey((n) => (ON_ROOF.includes(x) ? house.storeys.length : n === house.storeys.length ? topStorey(house) : n)); } if (x === 'pv') setDrawing({ rows: 2, cols: 5 }); if (x === 'thermal') setDrawing({ rows: 1, cols: 2 }); };
+  // Rows and columns the user has set stay while the same kind of field is drawn again.
+  const solarKind = useRef<DrawTool | null>(null);
+  const setDraw = (x: DrawTool | null) => { setDrawState(x); if (x) { setTraceState(null); setToolState(null); setPlacing(null); setArmed(null); setView('floor'); if (house) setStorey((n) => (ON_ROOF.includes(x) ? house.storeys.length : n === house.storeys.length ? topStorey(house) : n)); } if ((x === 'pv' || x === 'thermal') && solarKind.current !== x) { solarKind.current = x; setDrawing(x === 'pv' ? { rows: 2, cols: 5 } : { rows: 1, cols: 2 }); } };
   const setForm = (x: Form) => { setFormState(x); if (x) { setToolState(null); setPanels((p) => ({ ...p, right: true })); to3d(); } };
   /** Places in the schematic or in 3D, whichever fits the product. */
   const place = (p: Placing | null) => {
@@ -846,7 +848,7 @@ export function App() {
   const closeSaving = useCallback(() => { setSaving(false); void folders.state().then((f) => setFolderOk(!f || f.ready)).catch(() => undefined); }, []);
   const closeInsert = useCallback(() => { setInsert(null); setTargets([]); }, []);
   // The project can change while the window is open; it closes when its objects are gone.
-  const gone = insert !== null && targets.length > 0 && !targets.every((id) => sol.net.components.has(id) || project.design.free?.some((x) => x.id === id));
+  const gone = insert !== null && targets.length > 0 && !targets.every((id) => sol.net.components.has(id) || sol.devices.some((x) => x.id === id) || project.design.free?.some((x) => x.id === id));
   useEffect(() => { if (gone) closeInsert(); }, [gone, closeInsert]);
   const closeCatalogue = useCallback(() => setCatalogue(false), []);
   const closeMenu = useCallback(() => setMenu(null), []);
