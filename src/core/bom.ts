@@ -3,6 +3,7 @@ import type { Solution } from './engine';
 import { LOOP } from './house';
 import { fullName, type Kind } from './model';
 import { PIPE_STANDARD } from './pipes';
+import { ON_BRANCH } from './hydraulics';
 import type { Pair } from './systems';
 import { roofOf, type RoofSolid } from './roof';
 
@@ -77,6 +78,7 @@ export function billOfMaterials(s: Solution): BomRow[] {
   }
   // A product with a different connection size needs a reducer on each connected pipe.
   for (const p of net.pipes.values()) for (const c of [p.from.c, p.to.c]) {
+    if (ON_BRANCH.has(net.components.get(c)?.kind ?? 'tee')) continue;
     const dn = design.overrides[c]?.product?.props.dn?.value;
     const pipeDn = sizes.pipes.get(p.id)!.size.dn;
     if (dn && dn !== pipeDn) add({ group: 'fitting', kind: 'reducer', dn: Math.max(dn, pipeDn), dn2: Math.min(dn, pipeDn), spec: '', ...blank, qty: 1, unit: 'pcs' });

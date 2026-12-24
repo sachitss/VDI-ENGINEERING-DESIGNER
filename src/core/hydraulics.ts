@@ -10,6 +10,8 @@ import { flowState, type FlowState, type Sizes } from './sizing';
 export const GENERIC_ZETA: Partial<Record<Component['kind'], number>> = {
   shutoff: 0.2, strainer: 4, check: 3.5, sensor: 0.1, safety: 0, expansion: 0, bypassTee: 0.3, limiter: 0, vent: 0, drain: 0, gauge: 0, airSep: 2, separator: 1.5, headerS: 1, headerR: 1,
 };
+/** Parts that sit on a branch of the pipe. The circuit does not flow through them, so their kvs and nominal size belong to the branch. */
+export const ON_BRANCH: ReadonlySet<Component['kind']> = new Set(['safety', 'expansion', 'gauge', 'vent', 'drain', 'limiter']);
 export const ELBOW_ZETA = 0.5;
 export const TEE_ZETA = { run: 0.3, branch: 1.3 };
 /** Minimum pressure drop at a fully open balancing valve so that its flow can be measured. */
@@ -99,6 +101,7 @@ export function solveHydraulics(design: Design, net: Network, flows: FlowResult,
 
     // Hangs between supply and return: closed in the design point and never in the way of the flow.
     if (c.kind === 'relief') comps.set(c.id, { ...base, zeta: null, kvs: null, dp: { value: 0, quality: 'calculated', source: 'closed' } });
+    else if (ON_BRANCH.has(c.kind) && !(o?.kvs || o?.zeta !== undefined || o?.dpKpa !== undefined)) comps.set(c.id, { ...base, zeta: null, kvs: null, dp: { value: 0, quality: 'calculated', source: 'branch' } });
     else if (o?.kvs) comps.set(c.id, byKvs(o.kvs, 'input', 'user'));
     else if (o?.zeta !== undefined) comps.set(c.id, byZeta(o.zeta, 'calculated', 'user ζ'));
     else if (o?.dpKpa !== undefined) comps.set(c.id, { ...base, zeta: null, kvs: null, dp: { value: o.dpKpa, quality: 'input', source: 'user' } });

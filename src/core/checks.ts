@@ -5,7 +5,7 @@ import { hullOf } from './solid';
 import { beyond, partBoxes, undrawn } from './parts';
 import { isMixed, type FlowResult } from './flows';
 import { supportOf, type Geometry } from './geometry';
-import type { Hydraulics } from './hydraulics';
+import { ON_BRANCH, type Hydraulics } from './hydraulics';
 import type { Design, Network } from './model';
 import type { Sizes } from './sizing';
 import { inAttic, noShade, roofOf } from './roof';
@@ -94,7 +94,7 @@ export function evaluate(design: Design, net: Network, flows: FlowResult, sizes:
     }
     if (pr) {
       const pipeDn = sizes.comps.get(c.id);
-      if (pr.dn && pipeDn && pr.dn.value !== pipeDn) add(c.kind === 'mix3' || c.kind === 'pump' || c.kind === 'balancing' ? 'info' : 'warning', 'assembly', 'dnMismatch', c.id, { product: pr.dn.value, pipe: pipeDn });
+      if (pr.dn && pipeDn && pr.dn.value !== pipeDn && !ON_BRANCH.has(c.kind)) add(c.kind === 'mix3' || c.kind === 'pump' || c.kind === 'balancing' ? 'info' : 'warning', 'assembly', 'dnMismatch', c.id, { product: pr.dn.value, pipe: pipeDn });
       if (pr.tMax && pr.tMax.value < plant.generatorSupplyT && c.side !== 'r') add('error', 'data', 'tempLimit', c.id, { max: pr.tMax.value, t: plant.generatorSupplyT });
     }
     if (c.kind === 'balancing' && pr?.kvs && r?.kvs?.value && r.kvs.value > pr.kvs.value) add('error', 'hydraulics', 'balancingTooSmall', c.id, { need: f(r.kvs.value, 2), have: pr.kvs.value });
