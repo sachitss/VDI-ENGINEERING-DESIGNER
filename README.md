@@ -48,6 +48,10 @@ Radiators (part 6) are mostly described by formulas; they are inserted as a box 
 
 Geometry limits: blocks whose size comes from a manufacturer formula and some transition pieces are not drawn, and cut-outs are not applied. The product view lists what is missing. The detailed shapes are for display; clash detection and IFC still use the envelopes.
 
+## Windows setup
+
+`desktop/` wraps the built single file in its own window (Electron) and makes a setup file for one user, without administrator rights: `npm ci && npm run build`, then in `desktop/` `npm ci && npm run installer` (needs `makensis`). The setup file is not signed, so Windows shows a warning. The workflow "Windows setup" builds it on Windows, installs it, opens a project, restarts the program and removes it again; it runs only when started by hand.
+
 ## Limits of this version
 
 - Results are preliminary engineering values and do not replace a review by a qualified engineer. No standard certifies this software.

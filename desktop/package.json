@@ -1,0 +1,38 @@
+{
+  "name": "vdi-3805-bim-engineering-designer",
+  "productName": "VDI 3805 BIM Engineering Designer",
+  "version": "0.13.0",
+  "description": "Building services planning with VDI 3805 product data",
+  "author": "BIMDAS",
+  "private": true,
+  "main": "main.cjs",
+  "scripts": {
+    "prepare-app": "node prepare.mjs",
+    "start": "npm run prepare-app && electron .",
+    "installer": "npm run prepare-app && node installer.mjs"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "de.bimdas.vdi3805designer",
+    "files": [
+      "main.cjs",
+      "app/**"
+    ],
+    "directories": {
+      "output": "out",
+      "buildResources": "build"
+    },
+    "electronLanguages": [
+      "de",
+      "en-US",
+      "en-GB"
+    ],
+    "win": {
+      "target": "dir",
+      "icon": "build/icon.ico"
+    }
+  }
+}
