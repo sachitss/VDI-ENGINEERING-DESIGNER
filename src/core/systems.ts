@@ -109,6 +109,7 @@ export interface Library {
 
 /** A system as the project shows it. */
 export interface Shown extends System { own: boolean }
+export const isSystem = (id: string): boolean => byId.has(id);
 export function system(lib: Library | undefined, id: string): Shown {
   const x = byId.get(id)!;
   const own = lib?.systems?.[id];

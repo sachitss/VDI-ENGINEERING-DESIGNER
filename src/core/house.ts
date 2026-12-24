@@ -1,4 +1,5 @@
 import { roofOf } from './roof';
+import { stairHoles } from './stairs';
 import type { AnyShape } from './solid';
 import { ALONG, FACE, frameOf, manifoldLength, plantRoom, surface, wallPieces, wallsOf } from './building';
 import type { Body, Shape, Vec3 } from './geometry';
@@ -360,12 +361,23 @@ export function shellOf(design: Design): { shape: AnyShape; kind: 'outer' | 'inn
   const { ox, oy, levels } = frameOf(b);
   const roof = roofOf(design);
   const out: ReturnType<typeof shellOf> = [];
+  const holes = stairHoles(design);
+  /** Slab without the stairwell openings. */
+  const slab = (min: Vec3, max: Vec3, st: number): Shape[] => {
+    let parts: [number, number, number, number][] = [[min[0], min[1], max[0], max[1]]];
+    for (const h of holes) if (h.storey === st) parts = parts.flatMap(([x0, y0, x1, y1]) => {
+      const [a, b0, c, d] = [Math.max(x0, h.min[0]), Math.max(y0, h.min[1]), Math.min(x1, h.max[0]), Math.min(y1, h.max[1])];
+      if (c - a < 1e-6 || d - b0 < 1e-6) return [[x0, y0, x1, y1]];
+      return ([[x0, y0, x1, b0], [x0, d, x1, y1], [x0, b0, a, d], [c, b0, x1, d]] as [number, number, number, number][]).filter((q) => q[2] - q[0] > 1e-6 && q[3] - q[1] > 1e-6);
+    });
+    return parts.map((q) => ({ type: 'box', min: [q[0], q[1], min[2]], max: [q[2], q[3], max[2]] }));
+  };
   b.storeys.forEach((s, i) => {
     if (!s.rooms.length) return;
     const z = levels[i]!;
-    out.push({ kind: 'slab', storey: i, shape: { type: 'box', min: [-b.outerWall - ox, -b.outerWall - oy, z - (i ? s.buildUp + s.slab : 0.25)], max: [b.length + b.outerWall - ox, b.width + b.outerWall - oy, z - (i ? s.buildUp : 0)] } });
+    for (const shape of slab([-b.outerWall - ox, -b.outerWall - oy, z - (i ? s.buildUp + s.slab : 0.25)], [b.length + b.outerWall - ox, b.width + b.outerWall - oy, z - (i ? s.buildUp : 0)], i)) out.push({ kind: 'slab', storey: i, shape });
     if (roof?.roof.open && roof.storey === i) return;
     for (const w of wallPieces(b, s)) out.push({ kind: w.glass ? 'glass' : w.outer ? 'outer' : 'inner', storey: i, shape: { type: 'box', min: [w.min[0] - ox, w.min[1] - oy, w.min[2] + z - (i ? s.buildUp : 0) * (w.min[2] ? 0 : 1)], max: [w.max[0] - ox, w.max[1] - oy, w.max[2] + z] } });
   });
-  return [...out, ...(roof?.walls ?? []).map((w) => ({ ...w, ...(!roof!.roof.open && { roof: true }) }))];
+  return [...out, ...(roof?.walls ?? []).flatMap((w) => (w.kind === 'slab' && w.shape.type === 'box' ? slab(w.shape.min, w.shape.max, b.storeys.length).map((shape) => ({ ...w, shape })) : [w])).map((w) => ({ ...w, ...(!roof!.roof.open && { roof: true }) }))];
 }

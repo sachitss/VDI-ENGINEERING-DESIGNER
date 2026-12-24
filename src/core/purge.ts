@@ -6,6 +6,8 @@ import { solve, type Solution } from './engine';
 import { dimensionOf, withRoom } from './measure';
 import type { Design, FreeProduct, Project } from './model';
 import { MATERIALS, OBJECTS } from './objects';
+import { linksOf, removeLinks } from './links';
+import { stairsOf } from './stairs';
 import { topStorey } from './roof';
 import { SYSTEMS, type Library } from './systems';
 
@@ -14,7 +16,7 @@ import { SYSTEMS, type Library } from './systems';
  * `leftover` data belong to objects that no longer exist, so the result of the design stays the same without them.
  * `choice` are real objects or old states that are probably not wanted; each one is for the engineer to decide.
  */
-export type Leftover = 'override' | 'place' | 'group' | 'dimension' | 'deviceOff' | 'colour' | 'skip';
+export type Leftover = 'override' | 'place' | 'group' | 'dimension' | 'deviceOff' | 'colour' | 'skip' | 'link';
 export type Choice = 'twin' | 'circuit' | 'consumer' | 'opening' | 'item' | 'storey' | 'revision';
 export interface Finding {
   key: string; kind: Leftover | Choice; sure: boolean;
@@ -55,6 +57,7 @@ export function findings(p: Project, s: Solution): Finding[] {
   for (const [id, x] of Object.entries(d.places ?? {})) if (!s.net.components.has(id)) add('place', true, id, id, x);
   for (const g of d.groups ?? []) if (!membersOf(d, g.id).some((x) => s.net.components.has(x) || d.free?.some((f) => f.id === x))) add('group', true, g.id, g.name, g);
   if (d.dimensions?.length) { const at = withRoom(d, boxes(d, s.geo)); for (const x of d.dimensions) if (!dimensionOf(x, at)) add('dimension', true, x.id, [x.a, x.b].filter((q) => q && !at.has(q)).join(', '), x); }
+  if (d.links) { const made = new Set(linksOf(d, s.net, s.geo, s.sizes).map((x) => x.link.id)); for (const l of d.links) if (!made.has(l.id)) add('link', true, l.id, l.name, l); }
   for (const id of b?.controls?.off ?? []) if (!all.includes(id)) add('deviceOff', true, id, id.replace('device:', ''), id);
   for (const id of idleColours(d.library)) { const [part, k] = id.split('.') as ['systems' | 'objects' | 'materials', string]; add('colour', true, id, k, d.library?.[part]?.[k]); }
   for (const f of b?.roof?.solar ?? []) { const lost = f.skip?.filter((k) => k < 0 || k >= f.rows * f.cols) ?? []; if (f.skip && (lost.length || !f.skip.length)) add('skip', true, f.id, f.name, lost); }
@@ -79,6 +82,8 @@ export function findings(p: Project, s: Solution): Finding[] {
       const st = b.storeys.find((q) => q.id === i.storey);
       if (!st || !roomAt(st, i.x, i.y) || b.items.slice(0, n).some((q) => q.kind === i.kind && q.storey === i.storey && Math.hypot(q.x - i.x, q.y - i.y) < 0.01)) add('item', false, i.id, i.name, i);
     });
+    const ways = stairsOf(d);
+    for (const x of b.stairs ?? []) if (!ways.some((q) => q.stair.id === x.id)) add('item', false, x.id, x.name, x);
     // Only storeys above the last used one: removing one below would lower the rest of the house.
     if (b.storeys.some((q) => q.rooms.length)) b.storeys.forEach((q, i) => { if (i > topStorey(b) && !q.rooms.length) add('storey', false, q.id, q.name, q); });
   }
@@ -116,6 +121,7 @@ function without(p: Project, list: Finding[]): Project {
   if (groups.size) { d.groups = d.groups!.filter((g) => !groups.has(g.id)); if (!d.groups.length) delete d.groups; }
   const dims = ids('dimension');
   if (dims.size) { d.dimensions = d.dimensions!.filter((x) => !dims.has(x.id)); if (!d.dimensions.length) delete d.dimensions; }
+  d = removeLinks(d, [...ids('link')]) ?? d;
   for (const id of ids('colour')) { const [part, k] = id.split('.') as ['systems' | 'objects' | 'materials', string]; delete d.library![part]![k]; if (!Object.keys(d.library![part]!).length) delete d.library![part]; }
   if (d.library && !Object.keys(d.library).length) delete d.library;
   const b = d.building;
@@ -125,6 +131,7 @@ function without(p: Project, list: Finding[]): Project {
     for (const f of b.roof?.solar ?? []) if (ids('skip').has(f.id)) { f.skip = f.skip!.filter((k) => k >= 0 && k < f.rows * f.cols); if (!f.skip.length) delete f.skip; }
     const items = ids('item');
     b.items = b.items.filter((x) => !items.has(x.id));
+    if (b.stairs) { b.stairs = b.stairs.filter((x) => !items.has(x.id)); if (!b.stairs.length) delete b.stairs; }
     const openings = ids('opening');
     const storeys = ids('storey');
     for (const st of b.storeys) st.openings = st.openings.filter((x) => !openings.has(x.id));

@@ -6,9 +6,11 @@ import { sameMaker } from '../products/changes';
 import { snapshotOf } from '../products/kit';
 import type { Building, Design, ItemKind, Opening, RoomUse } from '../core/model';
 import { DEVICE, fmt, nameOf, SIGNAL } from '../i18n';
+import { STAIR } from '../core/stairs';
 import { heightsOf, ratingOf, roofOf, setRoof } from '../core/roof';
 import { ROOF_TYPE } from '../i18n';
 import { roofProps } from './RoofPanel';
+import { StairManager, StairProps } from './Stairs';
 import { useApp } from './context';
 import { Badge, Check, Num, Pick, Row, Text } from './fields';
 import { Fold, ProductData } from './ProductData';
@@ -58,7 +60,8 @@ export function HouseTab() {
         <div className="addrow"><button className={storey === i ? 'primary' : ''} onClick={() => { setStorey(i); goPlan(); }}>{t('Grundriss', 'Floor plan')}</button>
           {i > 0 && !s.rooms.length && b.storeys[i - 1]!.rooms.length > 0 && <button onClick={() => change(copyRooms(d, b.storeys[i - 1]!.id, s.id))}>{t('Räume von unten übernehmen', 'Copy rooms from below')}</button>}
           <button className={selected === s.id ? 'on' : ''} onClick={() => select(s.id)}>{t('Höhen', 'Heights')}</button></div>
-        <ul className="tree">{s.rooms.map((r) => { const own = heaters(r.id); return <li key={r.id}><button className={selected === r.id ? 'on' : ''} onClick={() => { setStorey(i); select(r.id); goPlan(); }}><b>{r.name}</b><span>{fmt(lang, area(r), 1)} m²{own.length > 0 && ` · ${fmt(lang, own.reduce((a, x) => a + (x.c.type === 'dhw' ? 0 : x.u.loadKw * 1000), 0), 0)} W`}{own.some((x) => x.c.type === 'floor') && ` · ${t('Fußboden', 'floor')}`}{own.filter((x) => x.c.type === 'radiator').length > 0 && ` · ${own.filter((x) => x.c.type === 'radiator').length} ${t('HK', 'rad.')}`}</span></button></li>; })}</ul>
+        <ul className="tree">{s.rooms.map((r) => { const own = heaters(r.id); return <li key={r.id}><button className={selected === r.id ? 'on' : ''} onClick={() => { setStorey(i); select(r.id); goPlan(); }}><b>{r.name}</b><span>{fmt(lang, area(r), 1)} m²{own.length > 0 && ` · ${fmt(lang, own.reduce((a, x) => a + (x.c.type === 'dhw' ? 0 : x.u.loadKw * 1000), 0), 0)} W`}{own.some((x) => x.c.type === 'floor') && ` · ${t('Fußboden', 'floor')}`}{own.filter((x) => x.c.type === 'radiator').length > 0 && ` · ${own.filter((x) => x.c.type === 'radiator').length} ${t('HK', 'rad.')}`}</span></button></li>; })}
+          {b.stairs?.filter((x) => x.storey === s.id).map((x) => <li key={x.id}><button className={selected === x.id ? 'on' : ''} onClick={() => { setStorey(i); select(x.id); goPlan(); }}><b>{x.name}</b><span>{STAIR[x.type][lang === 'de' ? 0 : 1]}</span></button></li>)}</ul>
       </Fold>
     ))}
     <section><div className="addrow"><button onClick={() => change(addStorey(d, `${b.storeys.length - 1}. ${t('Obergeschoss', 'floor')}`))}>+ {t('Geschoss', 'Storey')}</button></div></section>
@@ -133,6 +136,8 @@ export function HeaterFold({ id }: { id: string }) {
 export function houseProps(d: Design, id: string): (() => React.ReactNode) | null {
   const b = d.building;
   if (!b) return null;
+  if (id === 'stairs') return () => <StairManager />;
+  if (b.stairs?.some((x) => x.id === id)) return () => <StairProps id={id} />;
   const roof = roofProps(d, id);
   if (roof) return roof;
   if (b.storeys.some((s) => s.rooms.some((r) => r.id === id))) return () => <RoomProps id={id} />;

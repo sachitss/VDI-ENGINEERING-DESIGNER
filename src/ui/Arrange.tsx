@@ -223,11 +223,11 @@ export function GroupsTab() {
       const unit = bundle ?? (g.kind === 'bundle' ? ids : null);
       return <li key={g.id}><div className="gline" style={{ paddingLeft: depth * 14 }}>
         <button className="gfold" aria-expanded={!shut} aria-label={`${g.name}: ${t('auf- oder zuklappen', 'expand or collapse')}`} onClick={() => setClosed(shut ? closed.filter((x) => x !== g.id) : [...closed, g.id])}>{shut ? '▸' : '▾'}</button>
-        <button className={same(ids) ? 'on' : ''} onClick={(e) => click(e, bundle ?? ids)}><b>{g.name}</b><span>{kindName(g, t)}, {ids.length} {t('Objekte', 'objects')}</span></button>
+        <button className={same(ids) ? 'on' : ''} onClick={(e) => click(e, bundle ?? ids)} onContextMenu={(e) => { if (e.ctrlKey) { e.preventDefault(); click(e, bundle ?? ids); } }}><b>{g.name}</b><span>{kindName(g, t)}, {ids.length} {t('Objekte', 'objects')}</span></button>
       </div>{!shut && <ul>{branch(g.id, depth + 1, unit)}</ul>}</li>;
     })}
-    {(d.groups?.find((g) => g.id === parent)?.parts ?? []).map((id) => <li key={id}><div className="gline" style={{ paddingLeft: depth * 14 + 22 }}><button className={picked.includes(id) ? 'on' : ''} onClick={(e) => click(e, [id])}>{nameOf(sol, id, lang)}<span>{t('Bauteil der Anlage', 'Plant component')}</span></button></div></li>)}
-    {free.filter((x) => (parent ? x.group === parent : !groupsOf(d, x.id).length)).map((x) => <li key={x.id}><div className="gline" style={{ paddingLeft: depth * 14 + (depth ? 22 : 0) }}><button className={picked.includes(x.id) ? 'on' : ''} onClick={(e) => click(e, bundle ?? [x.id])}>{fullName(x.product)}<span>x {x.x} · y {x.y} · z {x.z} m</span></button></div></li>)}
+    {(d.groups?.find((g) => g.id === parent)?.parts ?? []).map((id) => <li key={id}><div className="gline" style={{ paddingLeft: depth * 14 + 22 }}><button className={picked.includes(id) ? 'on' : ''} onClick={(e) => click(e, [id])} onContextMenu={(e) => { if (e.ctrlKey) { e.preventDefault(); click(e, [id]); } }}>{nameOf(sol, id, lang)}<span>{t('Bauteil der Anlage', 'Plant component')}</span></button></div></li>)}
+    {free.filter((x) => (parent ? x.group === parent : !groupsOf(d, x.id).length)).map((x) => <li key={x.id}><div className="gline" style={{ paddingLeft: depth * 14 + (depth ? 22 : 0) }}><button className={picked.includes(x.id) ? 'on' : ''} onClick={(e) => click(e, bundle ?? [x.id])} onContextMenu={(e) => { if (e.ctrlKey) { e.preventDefault(); click(e, bundle ?? [x.id]); } }}>{fullName(x.product)}<span>x {x.x} · y {x.y} · z {x.z} m</span></button></div></li>)}
   </>;
   return (
     <section>

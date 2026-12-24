@@ -13,9 +13,9 @@ import { Fold } from './ProductData';
 /** Distances offered for placing objects, mm. */
 export const PRESETS = [0, 50, 100, 150, 200, 300, 500, 600, 800, 1000];
 /** Colours of the clear spaces in 3D and in the legend. */
-export const SPACE_COLOUR: Record<Space['kind'], string> = { product: '#3f7fd0', service: '#2e9d57', delivery: '#d98a1f', assembly: '#9a56c4', own: '#c24b7a', door: '#c8a21a', window: '#35a7b5' };
+export const SPACE_COLOUR: Record<Space['kind'], string> = { product: '#3f7fd0', service: '#2e9d57', delivery: '#d98a1f', assembly: '#9a56c4', own: '#c24b7a', door: '#c8a21a', window: '#35a7b5', stair: '#7a8a3c' };
 type T = (de: string, en: string) => string;
-export const spaceName = (k: Space['kind'] | 'edge', t: T) => ({ product: t('Produktraum [970.11]', 'Product space [970.11]'), service: t('Bedienraum [970.12]', 'Service space [970.12]'), delivery: t('Einbringraum [970.13]', 'Delivery space [970.13]'), assembly: t('Montageraum [970.14]', 'Assembly space [970.14]'), own: t('Eigener Freiraum', 'Own clear space'), door: t('Freier Bereich an Türen', 'Free area at doors'), window: t('Freier Bereich an Fenstern', 'Free area at windows'), edge: t('Randabstand', 'edge distance') })[k];
+export const spaceName = (k: Space['kind'] | 'edge', t: T) => ({ product: t('Produktraum [970.11]', 'Product space [970.11]'), service: t('Bedienraum [970.12]', 'Service space [970.12]'), delivery: t('Einbringraum [970.13]', 'Delivery space [970.13]'), assembly: t('Montageraum [970.14]', 'Assembly space [970.14]'), own: t('Eigener Freiraum', 'Own clear space'), door: t('Freier Bereich an Türen', 'Free area at doors'), window: t('Freier Bereich an Fenstern', 'Free area at windows'), stair: t('Durchgangshöhe der Treppe', 'Headroom of the stair'), edge: t('Randabstand', 'edge distance') })[k];
 
 const FACTOR = { mm: 1000, cm: 100, m: 1 };
 /** Text of a dimension. `v` in m. */

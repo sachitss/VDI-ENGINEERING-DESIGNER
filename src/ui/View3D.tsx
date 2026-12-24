@@ -5,6 +5,7 @@ import { frameOf } from '../core/building';
 import { rotate } from '../core/place';
 import { beams } from '../core/clash';
 import { gaps } from '../core/openings';
+import { colourOf } from '../core/extra';
 import { LOOP, shellOf } from '../core/house';
 import { roofOf, roofSolids } from '../core/roof';
 import type { AnyShape } from '../core/solid';
@@ -243,6 +244,14 @@ function buildScene(sol: Solution, vis: Vis, ink: string): THREE.Group {
       }
       g.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(edges), new THREE.LineBasicMaterial({ color: 0x8fa1a8, transparent: true, opacity: 0.45 })));
     }
+  }
+  for (const x of sol.extras) {
+    const here = !house || vis.only === 'house' || x.storey === (vis.only === 'plant' ? frameOf(house).plant : vis.only);
+    if (!here || (x.trade === 'stair' && !vis.structure)) continue;
+    const colour = intOf(vis.byMaterial && x.material ? materialType(lib, x.material).colour : colourOf(lib, x));
+    const put = (m: THREE.Mesh) => { m.userData.id = x.id; g.add(m); for (const e of linesOf(m.geometry, vis.shade, drawn ? ink : 0x24333a)) { e.position.copy(m.position); e.quaternion.copy(m.quaternion); g.add(e); } };
+    for (const q of x.shapes) put(mesh(q, bodyMaterial(colour, vis)));
+    if (x.line && x.line.pts.length > 1) { const m = new THREE.Mesh(new THREE.TubeGeometry(pipeCurve(x.line.pts, x.line.r * 2), Math.max(2, (x.line.pts.length - 1) * 6), x.line.r, 8), bodyMaterial(colour, vis)); m.userData.id = x.id; g.add(m); }
   }
   const { room } = sol.design;
   // Measuring grid, slightly in front of each surface. Whole metres are drawn darker.
@@ -568,7 +577,7 @@ export function View3D({ preset, fit, focus }: { preset: Camera; fit: number; fo
     // A drag with the right button moves the picture, so the menu waits until the button is up again.
     const ask = (e: MouseEvent) => {
       const s = live.current;
-      if (s.spot) s.place(null); else if (s.tool) s.setTool(null); else s.menuAt(e.clientX, e.clientY, idAt(e) ?? null);
+      if (s.spot) s.place(null); else if (s.tool) s.setTool(null); else s.menuAt(e.clientX, e.clientY, idAt(e) ?? null, e.ctrlKey && e.button === 2);
     };
     const lift = (e: PointerEvent) => { if (e.button !== 2 || !right) return; const still = Math.hypot(e.clientX - right[0], e.clientY - right[1]) < 5; right = null; if (still) ask(e); };
     canvas.addEventListener('pointerup', lift);

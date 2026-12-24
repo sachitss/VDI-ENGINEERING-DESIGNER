@@ -14,7 +14,8 @@ export function SystemLegend({ solid }: { /** In the 3D view, which can show mat
   const { sol, lang, vis } = useApp();
   const k = lang === 'de' ? 0 : 1;
   const d = sol.design;
-  const list = usedSystems(d, sol.net.pipes.values());
+  const own = usedSystems(d, sol.net.pipes.values());
+  const list = [...own, ...[...new Set(sol.extras.flatMap((x) => x.line?.sys ?? []))].filter((id) => !own.some((x) => x.id === id)).map((id) => system(d.library, id))];
   if (!list.length) return null;
   if (vis.byMaterial && solid) { const m = materialType(d.library, d.rules.material); return <ul className="legend systems"><li><Swatch x={m} />{m.name[k]}</li></ul>; }
   return <ul className="legend systems">{list.map((x) => <li key={x.id}><Swatch x={x} /><b>{x.code}</b>{x.name[k]}</li>)}</ul>;

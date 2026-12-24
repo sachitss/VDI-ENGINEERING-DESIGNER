@@ -179,6 +179,14 @@ function blocks(s: GeometryStore, g: number, level: number): Block[] {
   return out;
 }
 
+/** Sizes of the drawn connections, record 970.01. */
+export function portSizes(s: GeometryStore, key: string): number[] {
+  const r = rowsOf(s, s.ids.get(key) ?? -1);
+  const out: number[] = [];
+  for (let i = 0; r && i < r.length; i += STRIDE) if (r[i] === 1 && r[i + 1] === 0) out.push(r[i + HEAD + NUMBERS.indexOf('P2')]!);
+  return out;
+}
+
 const STEP = Math.PI / 9;
 
 /** Follows a chain of contour elements into one closed polygon in the plane of the block; null if a link is missing. */

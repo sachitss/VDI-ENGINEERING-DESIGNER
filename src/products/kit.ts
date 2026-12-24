@@ -1,6 +1,7 @@
 import type { ProductSnapshot, PropKey, ProductProp } from '../core/model';
 import { kindsOf, num, RULES } from './map';
 import { textsOf } from './catalogue';
+import { complete } from './nominal';
 import { boxOf, ENVELOPE_COLUMNS, levelsOf, MATERIAL_COLUMNS, OBJECT_COLUMNS, shapeOf, StoreBuilder } from './bodies';
 import { choicesOf, FieldList, packData, pointersFor, tgaChoices } from './data';
 import { KitError, type PackedGroup, type DbProduct, type KitField, type ProductDb } from './types';
@@ -267,16 +268,16 @@ export function readKit(db: AccessDb, file: string): ProductDb {
     }
   }
   if (!out.length) throw new KitError('empty');
-  return {
+  return complete({
     file, products: out, sources: [{ file, count: out.length, geometry: store, dataFields: dataFields.list, titles }],
     imports: [...imports.values()].map((i) => ({ file: str(i.Dateiname), part: str(i.VDI_Blatt), edition: str(i.VDI_Version), dataDate: day(i.Revisionsdatum) || day(i.Importdatum), status: str(i.Importstatus), qa: str(i.QA_Status) })),
     skipped: [...skipped].map(([reason, n]) => ({ reason: reason as ProductDb['skipped'][number]['reason'], n })),
-  };
+  }, (_, p) => p.packed);
 }
 
 /** The part of a database product that is copied into the project, with its drawable geometry and the length chosen from `lengths`. */
 export function snapshotOf(p: DbProduct, db: ProductDb, length?: number): ProductSnapshot {
-  const { kinds: _k, lengths: _n, haystack: _h, type: _t, src, at: _a, geometry, levels: _l, packed: _p, choices: _c, ...s } = p;
+  const { kinds: _k, lengths: _n, haystack: _h, type: _t, src, at: _a, geometry, levels: _l, packed: _p, choices: _c, more: _m, ...s } = p;
   const from = db.sources[src]!;
   const [packed, choices] = textsOf(from, p);
   const g: PackedGroup[] = JSON.parse(packed);

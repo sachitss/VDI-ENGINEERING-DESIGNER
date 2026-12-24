@@ -14,6 +14,8 @@ function compare(a: ProductSnapshot, b: DbProduct): Change[] {
   for (const k of new Set([...Object.keys(a.props), ...Object.keys(b.props)]) as Set<PropKey>) {
     const [x, y] = [a.props[k]?.value, b.props[k]?.value];
     if (k === 'length' && x !== undefined && b.lengths.includes(x)) continue; // chosen by the engineer and still on offer
+    // The same data can now yield a size that an earlier program version did not read.
+    if (x === undefined && a.source.dataDate === b.source.dataDate && a.source.version === b.source.version) continue;
     if (x !== y) out.push({ prop: k, from: String(x ?? '–'), to: String(y ?? '–') });
   }
   return out;

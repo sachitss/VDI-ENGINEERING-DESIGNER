@@ -1,9 +1,11 @@
 import { freeBox, type Geometry, type Vec3 } from './geometry';
+import { frameOf } from './building';
+import { stairsOf } from './stairs';
 import { gaps } from './openings';
 import { clashRules, type Clear, type Design, type Network, type ProductShape, type RoomKind } from './model';
 
 /** Space that must stay clear around an object: from the manufacturer (VDI 3805 records 970.11 to 970.14) or entered by the engineer. */
-export interface Space { owner: string; kind: RoomKind | 'own' | 'door' | 'window'; min: Vec3; max: Vec3 }
+export interface Space { owner: string; kind: RoomKind | 'own' | 'door' | 'window' | 'stair'; min: Vec3; max: Vec3 }
 
 const mm = (v: number) => v / 1000;
 const SIDES = ['left', 'right', 'back', 'front', 'bottom', 'top'] as const;
@@ -53,5 +55,14 @@ export function spaces(design: Design, net: Network, geo: Geometry): Space[] {
   }
   // The space in front of doors and windows.
   if (clashRules(design.rules).openings) for (const g of gaps(design)) for (const z of g.zones) out.push({ owner: g.id, kind: g.kind, ...z });
+  // Clear height above the treads of a stair.
+  if (design.building?.stairs) {
+    const { levels } = frameOf(design.building);
+    for (const x of stairsOf(design)) for (const t of x.treads) {
+      const z = levels[x.from]! + t.z;
+      const [xs, ys] = [t.poly.map((p) => p[0]), t.poly.map((p) => p[1])];
+      out.push({ owner: x.stair.id, kind: 'stair', min: [Math.min(...xs) + 0.01, Math.min(...ys) + 0.01, z + 0.02], max: [Math.max(...xs) - 0.01, Math.max(...ys) - 0.01, z + x.stair.headroom] });
+    }
+  }
   return out;
 }

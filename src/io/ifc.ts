@@ -2,6 +2,7 @@ import type { Solution } from '../core/engine';
 import type { Vec3 } from '../core/geometry';
 import { fullName, type ProductSnapshot } from '../core/model';
 import { frameOf } from '../core/building';
+import { colourOf, type Extra } from '../core/extra';
 import { shellOf } from '../core/house';
 import { roofOf, roofSolids, type RoofSolid } from '../core/roof';
 import type { AnyShape } from '../core/solid';
@@ -203,6 +204,15 @@ export function exportIfc(s: Solution, project: { id: string; name: string; auth
   };
   groups.forEach(groupOf);
   for (const x of design.free ?? []) if (!inBundle(x.group)) elements.push(ifcOf.get(x.id)!);
+  /** Stairs, connections, electrical devices and everything else beside the heating plant. */
+  const extra = (x: Extra): string | null => {
+    if (!x.ifc[0] || (!x.shapes.length && !x.line)) return null;
+    const colour = colourOf(lib, x);
+    const parts = [...x.shapes, ...(x.line ? x.line.pts.slice(1).map((p, i): AnyShape => ({ type: 'cyl', a: x.line!.pts[i]!, b: p, r: x.line!.r })) : [])];
+    const el = e(`${x.ifc[0]}(${gid(x.key)},${oh},${str(x.name[lang === 'de' ? 0 : 1])},$,$,${place(stP)},${shape(parts.map((q) => solid(q, colour)), parts[0]!.type === 'convex' ? 'Tessellation' : undefined)},${str(x.tag ?? x.key)},${x.ifc[1]})`);
+    if (x.props?.length) pset(el, x.key, `VED_${x.trade[0]!.toUpperCase()}${x.trade.slice(1)}`, x.props);
+    return el;
+  };
   if (house && f) {
     // Parts belong to the storey they stand on; pipes in a floor build-up to the storey above it.
     const groupsOfStorey = new Map<number, string[]>();
@@ -231,6 +241,7 @@ export function exportIfc(s: Solution, project: { id: string; name: string; auth
     shellOf(design).forEach((w, k) => put(w.storey, w.kind === 'glass'
       ? e(`IFCWINDOW(${gid(`shell|${k}`)},${oh},${str(lang === 'de' ? 'Fenster' : 'Window')},$,$,${place(stP)},${shape([solid(w.shape, materialType(lib, 'glass').colour)], w.shape.type === 'convex' ? 'Tessellation' : undefined)},$,$,$,.WINDOW.,$,$)`)
       : e(`${w.kind === 'slab' ? 'IFCSLAB' : 'IFCWALL'}(${gid(`shell|${k}`)},${oh},${str(w.kind === 'slab' ? (lang === 'de' ? 'Decke' : 'Slab') : lang === 'de' ? 'Wand' : 'Wall')},$,$,${place(stP)},${shape([solid(w.shape, w.kind === 'slab' ? materialType(lib, 'concrete').colour : WALLS)], w.shape.type === 'convex' ? 'Tessellation' : undefined)},$,${w.kind === 'slab' ? '.FLOOR.' : '.STANDARD.'})`)));
+    for (const x of s.extras) { const el = extra(x); if (el) put(Math.min(x.storey, house.storeys.length - 1), el); }
     const roof = roofOf(design);
     if (roof) {
       const L = (p: readonly [string, string]) => p[lang === 'de' ? 0 : 1];
@@ -278,7 +289,7 @@ export function exportIfc(s: Solution, project: { id: string; name: string; auth
       const own = groupsOfStorey.get(i);
       if (own?.length) e(`IFCRELCONTAINEDINSPATIALSTRUCTURE(${gid(`contain|${x.id}`)},${oh},$,$,${list(own)},${levels[i]})`);
     });
-  } else e(`IFCRELCONTAINEDINSPATIALSTRUCTURE(${gid('contain')},${oh},$,$,${list(elements)},${storey})`);
+  } else e(`IFCRELCONTAINEDINSPATIALSTRUCTURE(${gid('contain')},${oh},$,$,${list([...elements, ...s.extras.flatMap((x) => extra(x) ?? [])])},${storey})`);
   for (const [k, ids] of systems) {
     const name = k ? design.circuits.find((c) => c.id === k)!.name : lang === 'de' ? 'Erzeugerkreis' : 'Generator circuit';
     const sys = e(`IFCDISTRIBUTIONSYSTEM(${gid(`sys|${k}`)},${oh},${str(name)},$,$,$,.HEATING.)`);

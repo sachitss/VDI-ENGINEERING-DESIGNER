@@ -1,3 +1,4 @@
+import { moveStair, removeStair } from './stairs';
 import { DOOR_HEAD, WINDOW } from './openings';
 import { cloneDesign } from './edit';
 import type { Building, CircuitInput, ConsumerInput, Design, HouseRoom, Item, ItemKind, Opening, Placement, RoomUse, Storey } from './model';
@@ -238,6 +239,7 @@ export function editHeater(d: Design, id: string, patch: Partial<Placement>): De
 /** Moves a door, a window, a heater, an appliance, the manifold, the shaft or the outdoor unit to a point of the plan. */
 export function moveTo(d: Design, storey: string, id: string, x: number, y: number): Design | null {
   if (onRoofId(d.building, id)) return moveOnRoof(d, id, x, y);
+  if (d.building?.stairs?.some((s) => s.id === id)) return moveStair(d, id, x, y);
   return edit(d, (b, next) => {
     const s = storeyOf(b, storey);
     const r = roomAt(s, x, y);
@@ -330,6 +332,7 @@ export function addOpening(d: Design, storey: string, kind: Opening['kind'], x: 
 export function removeHouse(d: Design, id: string): Design | null {
   const without = removeOnRoof(d, id);
   if (without) return without;
+  if (d.building?.stairs?.some((s) => s.id === id)) return removeStair(d, id);
   return edit(d, (b, next) => {
     const heaters = (keep: (u: ConsumerInput, cid: string) => boolean) => {
       for (const c of next.circuits) c.consumers = c.consumers.filter((u) => keep(u, c.id));
@@ -347,6 +350,8 @@ export function removeHouse(d: Design, id: string): Design | null {
       if (r) {
         s.rooms = s.rooms.filter((x) => x !== r);
         b.items = b.items.filter((i) => i.storey !== s.id || roomAt({ ...s, rooms: [r] }, i.x, i.y) === null);
+        const stairs = b.stairs?.filter((q) => q.storey !== s.id || roomAt({ ...s, rooms: [r] }, q.x, q.y) === null);
+        if (stairs?.length) b.stairs = stairs; else delete b.stairs;
         heaters((u) => u.place?.room !== id);
         return true;
       }

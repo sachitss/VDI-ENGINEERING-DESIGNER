@@ -2,7 +2,8 @@ import type { Box } from '../core/arrange';
 import type { Choice, Options } from '../products/choice';
 import { createContext, useContext } from 'react';
 import type { Solution } from '../core/engine';
-import type { Design, FreeProduct, ItemKind, Kind, Mount, Project, RoomUse } from '../core/model';
+import type { Design, FreeProduct, ItemKind, Kind, Mount, Project, RoomUse, StairType } from '../core/model';
+import type { Trade } from '../core/extra';
 import type { Lang } from '../i18n';
 import type { ProductSnapshot } from '../core/model';
 import type { ProductDb } from '../products/types';
@@ -60,9 +61,9 @@ export type Placing =
 /** window = drag a selection window, points = move from one picked point to another, mirror = pick the mirror line, objects = measure between two objects. */
 export type Tool = 'window' | 'points' | 'mirror' | 'objects' | null;
 /** What the pointer draws or places in the floor plan. */
-export type DrawTool = 'room' | 'door' | 'window' | 'radiator' | 'floor' | 'dhw' | 'manifold' | 'shaft' | 'outdoor' | 'pv' | 'thermal' | 'roofWindow' | 'chimney' | 'vent' | ItemKind;
+export type DrawTool = 'room' | 'door' | 'window' | 'radiator' | 'floor' | 'dhw' | 'manifold' | 'shaft' | 'outdoor' | 'pv' | 'thermal' | 'roofWindow' | 'chimney' | 'vent' | `stair:${StairType}` | ItemKind;
 export interface Drawing { use: RoomUse; name: string; /** Name used while the field is empty. */ fallback: string; /** Radiator, mm. */ length: number; height: number; /** 0 = usual spacing of the room. */ spacing: number; door: number; window: number; /** Solar field. */ rows: number; cols: number; upright: boolean }
-export interface PlanShow { loops: boolean; pipes: boolean; devices: boolean; dims: boolean; items: boolean; /** Structure in the roof plan. */ frame: boolean }
+export interface PlanShow { loops: boolean; pipes: boolean; devices: boolean; dims: boolean; items: boolean; /** Structure in the roof plan. */ frame: boolean; /** Other trades by name; absent = shown. */ trades: Partial<Record<Trade, boolean>> }
 export type Form = 'move' | 'array' | 'mirror' | 'distance' | null;
 export interface Snap { objects: boolean; walls: boolean; grid: boolean; /** m */ step: number; /** Dragging moves objects; without it, it turns the view. */ drag: boolean }
 
@@ -71,7 +72,8 @@ export interface ZoomStep { n: number; k: number; at?: { x: number; y: number } 
 
 export interface AppState {
   /** Opens the menu of the right mouse button at a place on the screen, for the object that lies there. */
-  menuAt: (x: number, y: number, id: string | null) => void;
+  /** `add` = Ctrl is held: the object joins or leaves the selection instead. */
+  menuAt: (x: number, y: number, id: string | null, add?: boolean) => void;
   zoomStep: ZoomStep;
   /** Not empty while databases are read. */
   reading: string;

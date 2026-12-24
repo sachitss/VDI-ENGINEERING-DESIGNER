@@ -195,6 +195,7 @@ export function removeAll(d: Design, ids: string[]): Design {
   const next = cloneDesign(d);
   next.free = next.free?.filter((x) => !ids.includes(x.id));
   if (next.dimensions) next.dimensions = next.dimensions.filter((x) => !ids.includes(x.a ?? '') && !ids.includes(x.b ?? ''));
+  if (next.links) { next.links = next.links.filter((l) => !ids.includes(l.a.id) && !ids.includes(l.b.id)); if (!next.links.length) delete next.links; }
   prune(next);
   return next;
 }

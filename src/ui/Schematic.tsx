@@ -123,7 +123,7 @@ export function SchematicView({ fit }: { fit: number }) {
           pan.current = { x: e.clientX, y: e.clientY, moved: true };
         }}
         onPointerUp={(e) => { if (frame.current) { if (release(e)) pan.current = { x: 0, y: 0, moved: true }; return; } if (dragging) { const p = pipeAt(e.clientX, e.clientY); if (p) placeOn(p); else { setDragging(null); setOver(null); } } }}
-        onContextMenu={(e) => { e.preventDefault(); if (armed || dragging) { arm(null); setDragging(null); setOver(null); return; } const el = (e.target as Element).closest<SVGElement>('[data-comp],[data-pipe]') ?? (e.target as Element).closest('.sym')?.querySelector<SVGElement>('[data-comp]'); menuAt(e.clientX, e.clientY, el?.dataset.comp ?? el?.dataset.pipe ?? null); }}
+        onContextMenu={(e) => { e.preventDefault(); if (armed || dragging) { arm(null); setDragging(null); setOver(null); return; } const el = (e.target as Element).closest<SVGElement>('[data-comp],[data-pipe]') ?? (e.target as Element).closest('.sym')?.querySelector<SVGElement>('[data-comp]'); menuAt(e.clientX, e.clientY, el?.dataset.comp ?? el?.dataset.pipe ?? null, e.ctrlKey && e.button === 2); }}
         onClick={(e) => { if (e.target === svg.current && !pan.current?.moved) { select(null); arm(null); } }}>
         {sch.lines.map((l) => {
           const p = sol.net.pipes.get(l.pipe)!;

@@ -5,6 +5,8 @@ import type { Hydraulics } from './hydraulics';
 import type { Design, Network } from './model';
 import type { Sizes } from './sizing';
 import { inAttic, noShade, roofOf } from './roof';
+import { linksOf } from './links';
+import { stairsOf } from './stairs';
 import { stringsOf } from './strings';
 import { shareOf } from './sun';
 import { DOOR_HEAD, WINDOW } from './openings';
@@ -117,6 +119,11 @@ export function evaluate(design: Design, net: Network, flows: FlowResult, sizes:
     if (!supportOf(room, x)) add('warning', 'geometry', 'unsupported', x.id);
   }
   if (design.building) house(design, geo, add);
+  if (design.links?.length) {
+    const made = linksOf(design, net, geo, sizes);
+    for (const l of design.links) { const r = made.find((x) => x.link.id === l.id); if (!r) add('error', 'geometry', 'linkLost', l.id, { name: l.name }); else if (r.assumed || r.guessed) add('warning', 'data', 'linkAssumed', l.id, { name: l.name }); }
+    add('info', 'hydraulics', 'linksLoose', design.links[0]!.id, { n: design.links.length });
+  }
   if (design.free?.length) add('info', 'data', 'freeProducts', design.free[0]!.id, { n: design.free.length });
   const placeholders = [...geo.bodies, ...geo.free].filter((b) => !b.detail && b.basis === 'placeholder').length;
   if (placeholders) add('info', 'data', 'placeholders', 'gen', { n: placeholders });
@@ -177,6 +184,22 @@ function house(d: Design, geo: Geometry, add: (severity: Severity, area: Issue['
   for (const id of geo.house?.forced ?? []) add('error', 'geometry', 'noRoute', id);
   const n = geo.house?.passes ?? [];
   if (n.length) add('info', 'geometry', 'passes', n[0]!.pipe, { walls: n.filter((x) => x.through !== 'floor').length, floors: n.filter((x) => x.through === 'floor').length });
+  if (b.stairs?.length) {
+    const list = stairsOf(d);
+    const { ox, oy } = frameOf(b);
+    add('info', 'geometry', 'stairStatics', b.stairs[0]!.id);
+    for (const s of b.stairs) if (!list.some((x) => x.stair.id === s.id)) add('error', 'geometry', 'stairLost', s.id, { name: s.name });
+    for (const x of list) {
+      for (const p of x.problems) add(['outside', 'wall', 'hole', 'top'].includes(p.code) ? 'error' : p.code === 'pace' ? 'info' : 'warning', 'geometry', 'stair', x.stair.id, { name: x.stair.name, code: p.code, have: p.have, need: p.need });
+      const h = x.hole;
+      const up = b.storeys[x.to];
+      if (h && up) for (const c of d.circuits) if (c.type === 'floor') for (const u of c.consumers) {
+        const r = u.place && up.rooms.find((q) => q.id === u.place!.room);
+        if (r && h.min[0] + ox < r.x + r.l && h.max[0] + ox > r.x && h.min[1] + oy < r.y + r.w && h.max[1] + oy > r.y) add('warning', 'geometry', 'stairFloor', x.stair.id, { name: x.stair.name, room: r.name });
+      }
+    }
+    b.storeys.forEach((s, i) => { if (b.storeys[i + 1]?.rooms.length && s.rooms.length && !list.some((x) => x.from === i)) add('info', 'geometry', 'stairMissing', s.id, { name: s.name }); });
+  }
   const roof = roofOf(d);
   if (roof) {
     add('info', 'geometry', 'roofStatics', 'roof');

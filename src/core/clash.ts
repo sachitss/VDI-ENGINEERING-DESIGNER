@@ -4,6 +4,7 @@ import { gaps } from './openings';
 import { frameOf } from './building';
 import { clashRules, type ClashGroup, type ClashPair, type Design, type Network } from './model';
 export { segmentDistance } from './solid';
+import type { Extra } from './extra';
 import { roofOf } from './roof';
 import { convexDistance, dot, hullOf, lerp, segmentDistance, sub, type AnyShape } from './solid';
 import { spaces, type Space } from './space';
@@ -56,7 +57,7 @@ function distance(a: AnyShape, b: AnyShape): { d: number; at: Vec3 } {
 }
 
 /** Geometric check of the plant room. Directly connected parts are excluded because they touch by design. */
-export function findClashes(design: Design, net: Network, geo: Geometry, sizes: Sizes): Clash[] {
+export function findClashes(design: Design, net: Network, geo: Geometry, sizes: Sizes, extras: Extra[] = []): Clash[] {
   const rules = clashRules(design.rules);
   const ins = rules.insulation === 'none' ? 0 : design.rules.insulationMm / 1000;
   const tolerance = rules.toleranceMm / 1000;
@@ -101,6 +102,13 @@ export function findClashes(design: Design, net: Network, geo: Geometry, sizes: 
     for (const p of roof.parts) { solids.push({ owner: p.id, group: 'roof', near: new Set(), insulated: 0, shape: p.shape, structure: true }); if (p.kind === 'cover' || p.kind === 'lining') covering.add(p.id); }
     for (const f of roof.fittings) solids.push({ owner: f.item.id, group: 'top', near: covering, insulated: 0, shape: f.shape });
     for (const f of roof.solar) for (const shape of f.bodies) solids.push({ owner: f.field.id, group: 'top', near: covering, insulated: 0, shape });
+  }
+
+  for (const x of extras) {
+    if (x.clash === 'none') continue;
+    const near = new Set(x.near ?? []);
+    for (const shape of x.shapes) solids.push({ owner: x.id, group: x.clash === 'structure' ? 'beam' : 'free', near, insulated: 0, shape, ...(x.clash === 'structure' && { structure: true }) });
+    if (x.line && x.clash === 'pipe') for (let i = 1; i < x.line.pts.length; i++) solids.push({ owner: x.id, group: 'pipe', near, insulated: x.line.insulated, shape: { type: 'cyl', a: x.line.pts[i - 1]!, b: x.line.pts[i]!, r: x.line.r } });
   }
 
   const bundle = new Map<string, string>();
@@ -156,7 +164,7 @@ export function findClashes(design: Design, net: Network, geo: Geometry, sizes: 
       const prev = best.get(key);
       if (!prev || d < prev.distance) best.set(key, { a: b.owner, b: s.owner, kind: 'space', distance: d, at, space: s.kind });
     }
-    if (gap) continue;
+    if (gap || s.kind === 'stair') continue;
     // Walls, floor and ceiling limit a clear space as well.
     const { room } = design;
     const size: Vec3 = [room.length, room.width, room.height];

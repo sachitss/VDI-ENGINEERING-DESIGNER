@@ -6,6 +6,7 @@ import { fmt, KIND, nameOf } from '../i18n';
 import { matches, NO_FILTER, sizes, type Filter } from '../products/filter';
 import { sameMaker } from '../products/changes';
 import { snapshotOf } from '../products/kit';
+import { valuesOf } from '../products/nominal';
 import { partName, usualMount } from '../products/registry';
 import type { DbProduct } from '../products/types';
 import { useApp } from './context';
@@ -23,13 +24,19 @@ const GENERATOR = [3, 22];
 const ANY = '*';
 const idOf = (p: DbProduct) => `${p.src}-${p.source.productId}-${p.source.variant}-${p.key}`;
 
+/** Nominal sizes and pressures; several where a product has several connections. */
+export function Sizes({ p }: { p: DbProduct }) {
+  const { t } = useApp();
+  return <>{([['dn', 'DN'], ['pn', 'PN']] as const).map(([key, label]) => { const l = valuesOf(p, key); return l.length > 0 && <i key={key} title={key === 'dn' && p.more?.drawn ? t('Gezeichnete Anschlüsse des Herstellers', 'Connections as drawn by the manufacturer') : undefined}>{label} {l.slice(0, 5).join(' / ')}{l.length > 5 && ' …'}</i>; })}</>;
+}
+
 /** Product browser by VDI 3805 part: manufacturer and range, variant, picture, then placing. */
 export function InsertDialog({ part, setPart, targets, onClose }: { part: number; setPart: (p: number) => void; /** Objects that get another product; empty to insert a new one. */ targets: string[]; onClose: () => void }) {
   const { products: db, choice, lang, t, place, change, project, select, sol } = useApp();
   const k = lang === 'de' ? 0 : 1;
   // A replacement starts at the range of the present product.
   const old = project.design.free?.find((x) => x.id === targets[0])?.product ?? project.design.overrides[targets[0] ?? '']?.product;
-  const [maker, setMaker] = useState(old?.manufacturer ?? choice.maker);
+  const [maker, setMaker] = useState(old?.manufacturer ?? (choice.maker || (targets.length ? ANY : '')));
   const [file, setFile] = useState(old ? '' : choice.file);
   const [series, setSeries] = useState(old?.series ?? '');
   const [filter, setFilterState] = useState<Filter>(NO_FILTER);
@@ -58,6 +65,7 @@ export function InsertDialog({ part, setPart, targets, onClose }: { part: number
   const base = useMemo(() => all.filter((p) => (!now || p.manufacturer === now) && (!from || p.source.file === from)), [all, now, from]);
   const found = useMemo(() => matches(base, q), [base, q]);
   const [dns, pns] = useMemo(() => [sizes(base, q, 'dn'), sizes(base, q, 'pn')], [base, q]);
+  const pipe = kind && targets[0] ? sol.sizes.comps.get(targets[0]) : undefined;
   /** Places outside this selection that have the article number. */
   const elsewhere = useMemo(() => {
     const m = new Map<string, { part: number; maker: string; n: number }>();
@@ -114,7 +122,7 @@ export function InsertDialog({ part, setPart, targets, onClose }: { part: number
           <button onClick={onClose}>{t('Schließen', 'Close')}</button></header>
         <div className="ifilter" role="search" aria-label={t('Filter', 'Filter')}>
           <label>{t('Artikelnummer', 'Article number')} <input className="search" type="search" aria-label={t('Artikelnummer', 'Article number')} value={filter.article} onChange={(e) => setFilter({ article: e.target.value })} placeholder={t('auch nur ein Teil', 'a part is enough')} /></label>
-          {([['dn', 'DN', dns], ['pn', 'PN', pns]] as const).map(([key, label, o]) => <label key={key}>{label} <select aria-label={label} value={filter[key]} disabled={!o.values.length} title={o.values.length ? undefined : t(`Keine ${label}-Angaben in diesen Daten`, `No ${label} values in these data`)} onChange={(e) => setFilter({ [key]: e.target.value })}><option value="">{t('Alle', 'All')}</option>{o.values.map(([v, n]) => <option key={v} value={v}>{label} {fmt(lang, v, Number.isInteger(v) ? 0 : 1)} ({n.toLocaleString(lang)})</option>)}</select></label>)}
+          {([['dn', 'DN', dns], ['pn', 'PN', pns]] as const).map(([key, label, o]) => <label key={key}>{label} <select aria-label={label} value={filter[key]} disabled={!o.values.length} title={o.values.length ? undefined : t(`Keine ${label}-Angaben in diesen Daten`, `No ${label} values in these data`)} onChange={(e) => setFilter({ [key]: e.target.value })}><option value="">{t('Alle', 'All')}</option>{o.values.map(([v, n]) => <option key={v} value={v}>{label} {fmt(lang, v, Number.isInteger(v) ? 0 : 1)} ({n.toLocaleString(lang)}){key === 'dn' && v === pipe ? t(', wie die Leitung', ', like the pipe') : ''}</option>)}</select></label>)}
           {known && <label className="check"><input type="checkbox" checked={strict} onChange={(e) => setStrict(e.target.checked)} /> {t('Nur', 'Only')} {KIND[kind!][k]}</label>}
           <button disabled={!Object.values(filter).some(Boolean)} onClick={() => setFilterState(NO_FILTER)}>{t('Filter aufheben', 'Clear filters')}</button>
           <span className="muted">{([['DN', filter.dn, dns], ['PN', filter.pn, pns]] as const).filter(([, v, o]) => v && o.without).map(([label, , o]) => t(`${o.without.toLocaleString(lang)} ohne ${label}-Angabe ausgeblendet`, `${o.without.toLocaleString(lang)} without a ${label} value hidden`)).join(', ')}</span>
@@ -126,7 +134,7 @@ export function InsertDialog({ part, setPart, targets, onClose }: { part: number
           </ul>
           <ul className="tree scroll" aria-label={t('Varianten', 'Variants')}>
             {list.slice(0, LIMIT).map((p) => <li key={idOf(p)}><button className={p === variant ? 'on' : ''} aria-pressed={p === variant} onClick={() => setPicked(p)} onDoubleClick={insert}><b>{p.name}</b>
-              <span className="chips">{!now && <i>{p.manufacturer}</i>}{p.articleNo && <i>{p.articleNo}</i>}{p.part === 6 && <i>{p.type}</i>}{p.part === 6 && p.props.height && p.props.width && <i>{t('H', 'H')} {p.props.height.value} × {t('T', 'D')} {p.props.width.value} mm</i>}{p.props.dn && <i>DN {p.props.dn.value}</i>}{p.props.pn && <i>PN {p.props.pn.value}</i>}{p.props.kvs && <i>kvs {fmt(lang, p.props.kvs.value, 2)}</i>}{!p.lengths.length && p.levels.coarse && <i className="lod">{t('Grob', 'Coarse')}</i>}{!p.lengths.length && p.levels.fine && <i className="lod">{t('Fein', 'Fine')}</i>}</span></button></li>)}
+              <span className="chips">{!now && <i>{p.manufacturer}</i>}{p.articleNo && <i>{p.articleNo}</i>}{p.part === 6 && <i>{p.type}</i>}{p.part === 6 && p.props.height && p.props.width && <i>{t('H', 'H')} {p.props.height.value} × {t('T', 'D')} {p.props.width.value} mm</i>}<Sizes p={p} />{p.props.kvs && <i>kvs {fmt(lang, p.props.kvs.value, 2)}</i>}{!p.lengths.length && p.levels.coarse && <i className="lod">{t('Grob', 'Coarse')}</i>}{!p.lengths.length && p.levels.fine && <i className="lod">{t('Fein', 'Fine')}</i>}</span></button></li>)}
             {list.length > LIMIT && <li className="empty">{t(`Die ersten ${LIMIT} von ${list.length.toLocaleString(lang)}. Suche eingrenzen.`, `First ${LIMIT} of ${list.length.toLocaleString(lang)}. Narrow the search.`)}</li>}
             {!list.length && <li className="empty">{t('Keine Treffer', 'No results')}</li>}
             {elsewhere.map((x) => <li key={`${x.part} ${x.maker}`}><button onClick={() => { setPart(x.part); setMaker(x.maker); setFile(''); setSeries(''); setFilterState({ ...NO_FILTER, article: filter.article }); }}><b>{t('Gefunden bei', 'Found at')} {x.maker}</b><span>{t('Blatt', 'Part')} {x.part}: {partName(x.part, lang)}, {x.n} {t('Varianten', 'variants')}</span></button></li>)}

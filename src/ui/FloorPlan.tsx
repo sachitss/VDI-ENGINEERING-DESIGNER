@@ -2,12 +2,14 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { addHeater, addItem, addManifold, addOpening, addOutdoor, addRoom, editBuilding, editRoom, frameOf, inRoom, ITEM_SIZE, manifoldLength, moveTo, onRoomWall, roomAt, TANK, wallsOf } from '../core/building';
 import { arranged, moveBy, toggle } from '../core/arrange';
 import type { Vec3 } from '../core/geometry';
-import type { Design, HouseRoom, Storey } from '../core/model';
+import type { Design, HouseRoom, ItemKind, StairType, Storey } from '../core/model';
+import { addStair, canStair, stairsOf } from '../core/stairs';
+import { TRADES } from './trades';
 import { addFitting, addSolar, FITTING, MODULE, onRoofId, roofOf } from '../core/roof';
 import { fmt, nameOf, ROOF_PART } from '../i18n';
 import { SystemLegend } from './Library';
 import { deviceTitle, planOf, shapeSvg, type P2, type Shape2 } from '../io/plan';
-import { useApp } from './context';
+import { useApp, type DrawTool } from './context';
 import { gaps } from '../core/openings';
 import { SPACE_COLOUR } from './Measure';
 import { useZoomSteps } from './zoom';
@@ -15,6 +17,9 @@ import { ITEM_NAME } from './House';
 
 type Rect = { x: number; y: number; l: number; w: number };
 const CATCH = 12;
+
+const stairType = (d: DrawTool) => (d.startsWith('stair:') ? (d.slice(6) as StairType) : null);
+const isItem = (d: DrawTool): d is ItemKind => d in ITEM_SIZE;
 
 /** Stands for the roof, which has no rooms. */
 const ROOF: Storey = { id: 'roof', name: '', height: 0, buildUp: 0, slab: 0, rooms: [], openings: [] };
@@ -29,7 +34,7 @@ export function FloorPlan({ fit }: { fit: number }) {
   /** The roof follows after the last storey. */
   const at = Math.min(storey, b.storeys.length - (roof ? 0 : 1));
   const st = b.storeys[at] ?? ROOF;
-  const plan = useMemo(() => planOf(sol, at, lang, show), [sol, at, lang, show]);
+  const plan = useMemo(() => planOf(sol, at, lang, { ...show, ...show.trades }), [sol, at, lang, show]);
   const svg = useRef<SVGSVGElement>(null);
   const [view, setView] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
   const [mouse, setMouse] = useState<P2 | null>(null);
@@ -73,6 +78,7 @@ export function FloorPlan({ fit }: { fit: number }) {
     none: t('Zuerst einen Raum anklicken, der schon gezeichnet ist.', 'Click inside a room that is already drawn.'),
     floor: t('Dieser Raum hat schon eine Fußbodenheizung.', 'This room already has floor heating.'),
     wall: t('Näher an eine Wand klicken, die lang genug ist. Fenster nur in Außenwände.', 'Click closer to a wall that is long enough. Windows only in outer walls.'),
+    stair: t('Von hier führt keine Treppe nach oben: im nächsten Geschoss Räume zeichnen oder ein geneigtes Dach mit geschlossener Decke wählen.', 'No stair can go up from here: draw rooms on the next storey or choose a pitched roof with a closed ceiling.'),
     roof: t('Auf das Dach klicken.', 'Click on the roof.'),
     manifold: t('Zuerst die Fußbodenzonen setzen, dann den Verteiler an eine Wand.', 'Set the floor heating zones first, then the manifold on a wall.'),
   };
@@ -83,12 +89,13 @@ export function FloorPlan({ fit }: { fit: number }) {
     const k = lang === 'de' ? 0 : 1;
     if (draw === 'pv' || draw === 'thermal') { const n = design.building!.roof!.solar.filter((s) => s.kind === draw).length + 1; done(addSolar(design, draw, `${draw === 'pv' ? 'PV' : t('Solarthermie', 'Solar thermal')} ${n}`, x, y, { rows: drawing.rows, cols: drawing.cols, upright: drawing.upright }), refuse.roof); }
     else if (draw === 'roofWindow' || draw === 'chimney' || draw === 'vent') { const kind = FIT[draw]; done(addFitting(design, kind, `${ROOF_PART[kind][k]} ${design.building!.roof!.fittings.filter((f) => f.kind === kind).length + 1}`, x, y), refuse.roof); }
+    else if (stairType(draw)) { const r = addStair(design, st.id, stairType(draw)!, `${t('Treppe', 'Stair')} ${(b.stairs?.length ?? 0) + 1}`, x, y); done(r, canStair(design, at) ? refuse.none : refuse.stair); if (r) setDraw(null); }
     else if (draw === 'door' || draw === 'window') done(addOpening(design, st.id, draw, x, y, drawing[draw]), refuse.wall);
     else if (draw === 'radiator' || draw === 'floor' || draw === 'dhw') done(addHeater(design, st.id, draw, x, y, lang, draw === 'radiator' ? { size: [drawing.length, 100, drawing.height] } : draw === 'floor' && drawing.spacing ? { spacing: drawing.spacing } : {}), draw === 'floor' && roomAt(st, x, y) ? refuse.floor : refuse.none);
     else if (draw === 'shaft') { change(editBuilding(design, { shaft: { x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 } })); select('shaft'); setDraw(null); }
     else if (draw === 'outdoor') { change(addOutdoor(design, x, y)); setDraw(null); }
     else if (draw === 'manifold') { const d = addManifold(design, st.id, x, y); setNote(d ? '' : refuse.manifold); if (d) { change(d); setDraw(null); } }
-    else if (draw !== 'room') { const r = addItem(design, st.id, draw, ITEM_NAME[draw][lang === 'de' ? 0 : 1], x, y); done(r, refuse.none); }
+    else if (isItem(draw)) { const r = addItem(design, st.id, draw, ITEM_NAME[draw][lang === 'de' ? 0 : 1], x, y); done(r, refuse.none); }
   };
 
   const frame = frameOf(b);
@@ -99,6 +106,7 @@ export function FloorPlan({ fit }: { fit: number }) {
     if (!mouse) return null;
     const box = (x: number, y: number, l: number, w: number, turns = 0): Shape2 => { const [a, c] = turns % 2 ? [w / 2, l / 2] : [l / 2, w / 2]; return { layer: 'DIM', t: 'poly', close: true, pts: [[x - a, y - c], [x + a, y - c], [x + a, y + c], [x - a, y + c]] }; };
     const [x, y] = mouse;
+    const outline = (d: Design, id: string): Shape2 | null => { const w = stairsOf(d).find((q) => q.stair.id === id); return w ? box((w.min[0] + w.max[0]) / 2 + frame.ox, (w.min[1] + w.max[1]) / 2 + frame.oy, w.max[0] - w.min[0], w.max[1] - w.min[1]) : null; };
     const r = roomAt(st, x, y);
     const wall = (size: readonly number[]) => { if (!r) return null; const p = onRoomWall(b, r, x, y, size, 0.03); return box(p.x, p.y, size[0]! / 1000, size[1]! / 1000, p.turns); };
     const free = (size: readonly number[]) => { if (!r) return null; const p = inRoom(b, r, x, y, size); return box(p.x, p.y, size[0]! / 1000, size[1]! / 1000); };
@@ -117,6 +125,7 @@ export function FloorPlan({ fit }: { fit: number }) {
       if (f) return field(f.rows, f.cols, f.upright, f.size, f.gap);
       const w = b.roof?.fittings.find((q) => q.id === moving);
       if (w) return field(1, 1, true, [w.size[1], w.size[0]], 0);
+      if (b.stairs?.some((q) => q.id === moving)) { const d = moveTo(design, st.id, moving, x, y); return d && outline(d, moving); }
       const o = st.openings.find((q) => q.id === moving);
       if (o) return inWall(o.kind === 'door', o.width);
       const spot = sol.geo.spots.get(moving);
@@ -140,7 +149,8 @@ export function FloorPlan({ fit }: { fit: number }) {
     if (draw === 'shaft') return box(x + 0.4, y, 0.9, 0.3);
     if (draw === 'outdoor') return box(x, y, 1.3, 0.55);
     if (draw === 'door' || draw === 'window') return inWall(draw === 'door', drawing[draw]);
-    return wall(ITEM_SIZE[draw]);
+    if (stairType(draw)) { const r = addStair(design, st.id, stairType(draw)!, '', x, y); return r && outline(r.design, r.id); }
+    return isItem(draw) ? wall(ITEM_SIZE[draw]) : null;
   })();
 
   const room = st.rooms.find((r) => r.id === selected) ?? null;
@@ -152,7 +162,7 @@ export function FloorPlan({ fit }: { fit: number }) {
     if (side === 2) return { x: r.x, y: r.y, l: r.l, w: q[1] - r.y };
     return { x: q[0], y: r.y, l: r.x + r.l - q[0], w: r.w };
   };
-  const movable = (id: string) => st === ROOF ? onRoofId(b, id) : id === 'shaft' || id === 'outdoor' || (id === 'gen' && !!b.outdoor) || id.startsWith('manifold:') || b.items.some((i) => i.id === id) || st.openings.some((o) => o.id === id) || sol.geo.spots.has(id) || design.circuits.some((c) => c.type !== 'floor' && c.consumers.some((u) => `${c.id}.${u.id}` === id));
+  const movable = (id: string) => st === ROOF ? onRoofId(b, id) : id === 'shaft' || id === 'outdoor' || (id === 'gen' && !!b.outdoor) || id.startsWith('manifold:') || b.items.some((i) => i.id === id) || !!b.stairs?.some((q) => q.id === id && q.storey === st.id) || st.openings.some((o) => o.id === id) || sol.geo.spots.has(id) || design.circuits.some((c) => c.type !== 'floor' && c.consumers.some((u) => `${c.id}.${u.id}` === id));
 
   /** The object under the pointer. A radiator below a window or a part in a doorway wins over the opening. */
   const under = (e: React.MouseEvent) => {
@@ -215,13 +225,14 @@ export function FloorPlan({ fit }: { fit: number }) {
     : draw === 'floor' ? t('Räume anklicken, die eine Fußbodenheizung bekommen. Esc beendet.', 'Click the rooms that get floor heating. Esc ends.')
       : draw === 'shaft' ? t('Stelle für die Steigleitungen anklicken. Sie gilt für alle Geschosse.', 'Click the place of the risers. It is the same on all storeys.')
         : draw === 'pv' || draw === 'thermal' || draw === 'roofWindow' || draw === 'chimney' || draw === 'vent' ? t('Stelle auf dem Dach anklicken. Esc beendet.', 'Click a place on the roof. Esc ends.')
+        : stairType(draw) ? t('In den Raum klicken, in dem die Treppe beginnt. Sie dreht sich in die passende Lage. Esc beendet.', 'Click in the room where the stair starts. It turns itself to fit. Esc ends.')
         : draw === 'outdoor' ? t('Neben das Haus klicken. Das Gerät stellt sich vor die nächste Außenwand.', 'Click beside the house. The unit goes in front of the nearest outer wall.')
           : draw === 'dhw' ? t('Platz im Raum anklicken. Esc beendet.', 'Click a place in the room. Esc ends.') : t('Neben eine Wand klicken. Esc beendet.', 'Click next to a wall. Esc ends.'));
 
   return (
     <div className="canvas-wrap">
       <svg ref={svg} className={`schematic floorplan${draw ? ' placing' : ''}`} viewBox={`${v.x} ${v.y} ${v.w} ${v.h}`} role="img" aria-label={`${t('Grundriss', 'Floor plan')} ${st === ROOF ? t('Dach', 'Roof') : st.name}`}
-        onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerLeave={() => setMouse(null)} onContextMenu={(e) => { e.preventDefault(); if (draw) setDraw(null); else menuAt(e.clientX, e.clientY, under(e)?.dataset.id ?? null); }}>
+        onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerLeave={() => setMouse(null)} onContextMenu={(e) => { e.preventDefault(); if (draw) setDraw(null); else menuAt(e.clientX, e.clientY, under(e)?.dataset.id ?? null, e.ctrlKey && e.button === 2); }}>
         {st !== ROOF && <rect x={-b.outerWall} y={-b.outerWall} width={b.length + 2 * b.outerWall} height={b.width + 2 * b.outerWall} className={st.rooms.length ? 'site' : 'site empty-site'} />}
         {st !== ROOF && (draw === 'room' || !st.rooms.length) && <g className="metres">{Array.from({ length: Math.floor(b.length) + 1 }, (_, i) => <line key={`x${i}`} x1={i} x2={i} y1={0} y2={b.width} />)}{Array.from({ length: Math.floor(b.width) + 1 }, (_, i) => <line key={`y${i}`} y1={i} y2={i} x1={0} x2={b.length} />)}</g>}
         {plan.shapes.map((x, i) => (
@@ -237,7 +248,7 @@ export function FloorPlan({ fit }: { fit: number }) {
       </svg>
       <StoreyBar />
       {vis.legend && !draw && st !== ROOF && <SystemLegend />}
-      <div className="canvas-tools"><span className="layers">{(st === ROOF ? [['frame', t('Tragwerk', 'Structure')], ['dims', t('Maße', 'Sizes')]] as const : [['pipes', t('Leitungen', 'Pipes')], ['loops', t('Heizrohr im Boden', 'Floor pipe')], ['devices', t('Feldgeräte', 'Devices')], ['items', t('Geräte', 'Appliances')], ['dims', t('Maße', 'Sizes')]] as const).map(([k, l]) => <button key={k} aria-pressed={show[k]} onClick={() => setPlan({ ...show, [k]: !show[k] })}>{l}</button>)}</span><button onClick={() => setView(null)}>{t('Einpassen', 'Fit')}</button></div>
+      <div className="canvas-tools"><span className="layers">{(st === ROOF ? [['frame', t('Tragwerk', 'Structure')], ['dims', t('Maße', 'Sizes')]] as const : [['pipes', t('Leitungen', 'Pipes')], ['loops', t('Heizrohr im Boden', 'Floor pipe')], ['devices', t('Feldgeräte', 'Devices')], ['items', t('Geräte', 'Appliances')], ['dims', t('Maße', 'Sizes')]] as const).map(([k, l]) => <button key={k} aria-pressed={show[k]} onClick={() => setPlan({ ...show, [k]: !show[k] })}>{l}</button>)}{TRADES.filter(([k]) => sol.extras.some((x) => x.trade === k && x.storey === at)).map(([k, de, en]) => <button key={k} aria-pressed={show.trades[k] !== false} onClick={() => setPlan({ ...show, trades: { ...show.trades, [k]: show.trades[k] === false } })}>{t(de, en)}</button>)}</span><button onClick={() => setView(null)}>{t('Einpassen', 'Fit')}</button></div>
       {note ? <div className="hint bad" role="alert">{note}</div> : what ? <div className="hint" role="status">{what}</div> : selected && name(selected) !== selected ? <div className="hint">{name(selected)}</div> : null}
     </div>
   );

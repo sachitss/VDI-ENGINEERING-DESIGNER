@@ -6,14 +6,16 @@ import type { AnyShape } from '../core/solid';
 import { LOOP, shellOf } from '../core/house';
 import { APP_NAME } from '../brand';
 import { materialType, objectColour, objectOf, objectOfPart, objectType, type MaterialId } from '../core/objects';
+import { colourOf } from '../core/extra';
+import { TRADE_ACI, TRADE_LAYER, type TradeLayer } from './trades';
 import { layerOf, lighter, rgbOf, system, systemOf, usedSystems } from '../core/systems';
 import { layerTables, type LayerRow } from './dxf';
 
 /** The whole model as plain solids for CAD programs that read no building data. Millimetres, right-handed, z up. */
-export type MeshLayer = 'INSULATION' | 'EQUIPMENT' | 'HEATER' | 'LOOP' | 'WALL' | 'SLAB' | 'GLASS' | 'PRODUCT' | 'ROOF' | 'ROOF_FRAME' | 'SOLAR';
+export type MeshLayer = 'INSULATION' | 'EQUIPMENT' | 'HEATER' | 'LOOP' | 'WALL' | 'SLAB' | 'GLASS' | 'PRODUCT' | 'ROOF' | 'ROOF_FRAME' | 'SOLAR' | TradeLayer;
 /** Pipes lie on one layer per system, bodies carry the colour of their part type. */
 export interface Mesh { layer: string; aci: number; rgb: Vec3; name: string; points: Vec3[]; /** Convex polygons as point numbers, seen from outside. */ faces: number[][] }
-const ACI: Record<MeshLayer, number> = { INSULATION: 9, EQUIPMENT: 3, HEATER: 30, LOOP: 31, WALL: 8, SLAB: 252, GLASS: 4, PRODUCT: 6, ROOF: 14, ROOF_FRAME: 32, SOLAR: 150 };
+const ACI: Record<MeshLayer, number> = { INSULATION: 9, EQUIPMENT: 3, HEATER: 30, LOOP: 31, WALL: 8, SLAB: 252, GLASS: 4, PRODUCT: 6, ROOF: 14, ROOF_FRAME: 32, SOLAR: 150, ...TRADE_ACI };
 
 // The design counts y from the back wall into the room; other programs expect the mirrored, right-handed axes.
 const mm = (p: readonly number[]): Vec3 => [Math.round(p[0]! * 1e5) / 100, Math.round(-p[1]! * 1e5) / 100, Math.round(p[2]! * 1e5) / 100];
@@ -42,7 +44,7 @@ function solid(s: AnyShape, sides: number): Pick<Mesh, 'points' | 'faces'> {
   return { points: [...ring(a), ...ring(b)], faces };
 }
 
-export function meshes(s: Solution, name: (id: string) => string, o: { shell?: boolean; loops?: boolean; insulation?: boolean; sides?: number } = {}): Mesh[] {
+export function meshes(s: Solution, name: (id: string) => string, o: { shell?: boolean; loops?: boolean; insulation?: boolean; sides?: number; /** Language of the names: 0 German, 1 English. */ pair?: 0 | 1 } = {}): Mesh[] {
   const { shell = true, loops = true, insulation = false, sides = 12 } = o;
   const out: Mesh[] = [];
   const lib = s.design.library;
@@ -80,6 +82,12 @@ export function meshes(s: Solution, name: (id: string) => string, o: { shell?: b
     if (shell) for (const w of shellOf(design(s))) add(w.kind === 'slab' ? 'SLAB' : w.kind === 'glass' ? 'GLASS' : 'WALL', house.storeys[w.storey]!.name, w.shape, material(w.kind === 'slab' ? 'concrete' : w.kind === 'glass' ? 'glass' : 'masonry'));
     // The covering would hide everything below it, so it has a layer of its own.
     if (shell) for (const x of roofSolids(s.design)) add(x.group === 'cover' ? 'ROOF' : x.group === 'solar' ? 'SOLAR' : 'ROOF_FRAME', name(x.id), x.shape, x.object ? object(x.object) : material(x.material));
+  }
+  for (const x of s.extras) {
+    if (x.trade === 'stair' && !shell) continue;
+    const [layer, colour, label] = [TRADE_LAYER[x.trade], colourOf(lib, x), o.pair ? x.name[o.pair] : x.name[0]];
+    for (const q of x.shapes) add(layer, label, q, colour);
+    if (x.line) for (let i = 1; i < x.line.pts.length; i++) add(layer, label, { type: 'cyl', a: x.line.pts[i - 1]!, b: x.line.pts[i]!, r: x.line.r }, colour, 8);
   }
   return out;
 }

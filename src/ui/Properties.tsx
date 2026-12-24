@@ -12,6 +12,7 @@ import { CONSUMER, fmt, issueText, KIND, nameOf } from '../i18n';
 import { partName } from '../products/registry';
 import { density } from '../core/fluid';
 import { useApp } from './context';
+import { LinkProps } from './Links';
 import { HeaterFold, HouseFields, houseProps } from './House';
 import { ClearFold, DimList } from './Measure';
 import { Fold, ProductData } from './ProductData';
@@ -34,6 +35,7 @@ function Content() {
   if (picked.length > 1) return <SelectionProps />;
   if (selected?.startsWith('circuit:')) return <CircuitProps id={selected.slice(8)} />;
   if (selected && sol.net.pipes.has(selected)) return <PipeProps id={selected} />;
+  if (selected && sol.design.links?.some((l) => l.id === selected)) return <LinkProps id={selected} />;
   const inHouse = selected && houseProps(sol.design, selected);
   if (inHouse) return inHouse();
   if (selected && sol.net.components.has(selected)) return <CompProps id={selected} />;

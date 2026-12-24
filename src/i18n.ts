@@ -1,3 +1,4 @@
+import type { StairProblem } from './core/stairs';
 import { roofOf, type RoofSolid } from './core/roof';
 import type { Issue } from './core/checks';
 import type { DeviceKind, Signal } from './core/controls';
@@ -45,10 +46,32 @@ export const ROOF_TYPE: Record<RoofType, Pair> = { flat: ['Flachdach', 'Flat roo
 const WIND: Pair[] = [['Nord', 'north'], ['Nordost', 'north-east'], ['Ost', 'east'], ['Südost', 'south-east'], ['Süd', 'south'], ['Südwest', 'south-west'], ['West', 'west'], ['Nordwest', 'north-west']];
 export const windOf = (azimuth: number, lang: Lang): string => WIND[Math.round(azimuth / 45) % 8]![lang === 'de' ? 0 : 1];
 
+/** Finding on a stair and what helps. */
+export function stairFault(p: { code: StairProblem; have: number; need: number }, lang: Lang): [title: string, fix: string] {
+  const t = (de: string, en: string) => (lang === 'de' ? de : en);
+  const [h, q] = [fmt(lang, p.have * 1000, 0), fmt(lang, p.need * 1000, 0)];
+  const off = (de: string, en: string) => { const over = p.have > p.need; return t(`${de} ${h} mm, ${over ? 'höchstens' : 'mindestens'} ${q} mm`, `${en} ${h} mm, ${over ? 'at most' : 'at least'} ${q} mm`); };
+  switch (p.code) {
+    case 'rise': return [off('Steigung', 'Rise'), t('Anzahl der Steigungen ändern.', 'Change the number of risers.')];
+    case 'going': return [off('Auftritt', 'Going'), t('Auftritt ändern.', 'Change the going.')];
+    case 'width': return [off('Laufbreite', 'Width'), t('Treppe verbreitern.', 'Make the stair wider.')];
+    case 'pace': return [off('Schrittmaß', 'Step rule'), t('Auftritt oder Zahl der Steigungen ändern. Faustregel für bequemes Gehen.', 'Change the going or the number of risers. Rule of thumb for comfortable walking.')];
+    case 'flight': return [t(`${p.have} Steigungen in einem Lauf, üblich höchstens ${p.need}`, `${p.have} risers in one flight, usually at most ${p.need}`), t('Zwischenpodest vorsehen.', 'Plan a landing.')];
+    case 'head': return [off('Durchgangshöhe', 'Headroom'), t('Größere Durchgangshöhe eintragen; die Deckenöffnung wächst mit.', 'Enter a larger headroom; the slab opening grows with it.')];
+    case 'outside': return [t(`Treppe ragt ${h} mm aus dem Haus`, `Stair reaches ${h} mm out of the house`), t('Verschieben, drehen oder eine andere Treppenart wählen.', 'Move it, turn it or choose another type.')];
+    case 'wall': return [t(`Treppe liegt ${h} mm in einer Wand`, `Stair lies ${h} mm inside a wall`), t('Verschieben, drehen oder den Raum vergrößern.', 'Move it, turn it or make the room larger.')];
+    case 'hole': return [t(`Deckenöffnung schneidet ${h} mm eine Wand darüber`, `Slab opening cuts ${h} mm into a wall above`), t('Räume im oberen Geschoss auf die Öffnung abstimmen.', 'Match the rooms of the upper storey to the opening.')];
+    case 'top': return [t(`Nur ${h} mm unter dem Dach, nötig ${q} mm`, `Only ${h} mm below the roof, needed ${q} mm`), t('Treppe zur Mitte des Hauses rücken oder das Dach dort anheben.', 'Move the stair to the middle of the house or raise the roof there.')];
+  }
+}
+
 /** Display name of a component, pipe or structure ID. */
 export function nameOf(s: Solution, id: string, lang: Lang): string {
   const L = (p: Pair) => p[lang === 'de' ? 0 : 1];
   if (id === 'solar') return lang === 'de' ? 'Solarplanung' : 'Solar planning';
+  if (id === 'stairs') return lang === 'de' ? 'Treppenplanung' : 'Stair manager';
+  const extra = s.extras.find((x) => x.id === id);
+  if (extra) return L(extra.name);
   if (id === 'roof') return lang === 'de' ? 'Dach' : 'Roof';
   if (id.startsWith('roof:')) {
     const [, kind, no] = id.split(':') as [string, RoofSolid['kind'] | 'edge', string];
@@ -96,8 +119,8 @@ export function nameOf(s: Solution, id: string, lang: Lang): string {
 type Msg = (a: Record<string, string | number>) => { title: Pair; fix: Pair };
 const n = (x: string | number | undefined) => String(x ?? '');
 /** Clear spaces: VDI 3805 records 970.11 to 970.14 and the distances entered in the project. */
-export const SPACE: Record<'product' | 'service' | 'delivery' | 'assembly' | 'own' | 'door' | 'window', Pair> = {
-  product: ['Produktraum', 'product space'], service: ['Bedienraum', 'service space'], delivery: ['Einbringraum', 'delivery space'], assembly: ['Montageraum', 'assembly space'], own: ['eigenen Freiraum', 'own clear space'], door: ['freien Bereich', 'free area'], window: ['freien Bereich', 'free area'],
+export const SPACE: Record<'product' | 'service' | 'delivery' | 'assembly' | 'own' | 'door' | 'window' | 'stair', Pair> = {
+  product: ['Produktraum', 'product space'], service: ['Bedienraum', 'service space'], delivery: ['Einbringraum', 'delivery space'], assembly: ['Montageraum', 'assembly space'], own: ['eigenen Freiraum', 'own clear space'], door: ['freien Bereich', 'free area'], window: ['freien Bereich', 'free area'], stair: ['Kopfraum', 'headroom'],
 };
 
 export const ISSUES: Record<string, Msg> = {
@@ -139,6 +162,14 @@ export const ISSUES: Record<string, Msg> = {
   solarEdge: (a) => ({ title: [`${n(a.an)}: ${n(a.mm)} mm zu nah am Rand der Dachfläche`, `${n(a.an)}: ${n(a.mm)} mm too close to the edge of the roof slope`], fix: ['Feld verschieben oder den Randabstand des Dachs prüfen.', 'Move the field or review the edge distance of the roof.'] }),
   roofStatics: () => ({ title: ['Das Dachtragwerk ist nicht statisch berechnet', 'The roof structure has no structural calculation'], fix: ['Querschnitte und Abstände sind eingegebene Werte. Tragfähigkeit, auch mit Solaranlage, Schnee und Wind, durch eine Tragwerksplanung nachweisen lassen.', 'Sections and spacings are entered values. Have a structural engineer verify the load capacity, also with the solar panels, snow and wind.'] }),
   openingRoof: (a) => ({ title: [`Oberkante liegt ${n(a.cm)} cm über der Dachschräge`, `The top is ${n(a.cm)} cm above the roof slope`], fix: ['Kniestock erhöhen, Öffnung in die Giebelwand setzen oder ein Dachfenster nehmen.', 'Raise the knee wall, put the opening in the gable wall or use a roof window.'] }),
+  stair: (a) => { const p = { code: a.code as StairProblem, have: Number(a.have), need: Number(a.need) }; const [de, en] = [stairFault(p, 'de'), stairFault(p, 'en')]; return { title: [`${a.name}: ${de[0]}`, `${a.name}: ${en[0]}`], fix: [de[1], en[1]] }; },
+  linkLost: (a) => ({ title: [`${a.name}: ein Ende fehlt`, `${a.name}: one end is missing`], fix: ['Verbindung löschen oder die Bauteile neu verbinden.', 'Delete the connection or connect the components again.'] }),
+  linkAssumed: (a) => ({ title: [`${a.name}: Anschlusspunkt oder Nennweite angenommen`, `${a.name}: connection point or size assumed`], fix: ['Die Produktdaten nennen sie nicht. Anschluss und Nennweite rechts prüfen.', 'The product data do not state them. Check connection and size on the right.'] }),
+  linksLoose: (a) => ({ title: [`${n(a.n)} Verbindungen sind nicht hydraulisch berechnet`, `${n(a.n)} connections are not in the hydraulic calculation`], fix: ['Volumenstrom, Druckverlust, Absperrungen und Sicherheitsteile dieser Leitungen selbst festlegen.', 'Decide flow, pressure loss, shut-off and safety parts of these pipes yourself.'] }),
+  stairLost: (a) => ({ title: [`${a.name}: über diesem Geschoss ist kein Ziel`, `${a.name}: nothing lies above this storey`], fix: ['Räume im nächsten Geschoss zeichnen oder die Treppe löschen.', 'Draw rooms on the next storey or delete the stair.'] }),
+  stairMissing: (a) => ({ title: [`${a.name}: keine Treppe nach oben`, `${a.name}: no stair to the next storey`], fix: ['Unter „Gebäude“, „Treppen“ ergänzen.', 'Add one under “Building”, “Stairs”.'] }),
+  stairFloor: (a) => ({ title: [`${a.name}: Fußbodenheizung an der Deckenöffnung`, `${a.name}: floor heating at the slab opening`], fix: [`Die Heizkreise in „${a.room}“ sparen die Öffnung nicht aus. Belegte Fläche und Leistung dort von Hand prüfen.`, `The loops in “${a.room}” do not leave out the opening. Check the covered area and the output there by hand.`] }),
+  stairStatics: () => ({ title: ['Treppen und Deckenöffnungen sind nicht statisch berechnet', 'Stairs and slab openings have no structural calculation'], fix: ['Tragfähigkeit, Randbewehrung und Auflager durch eine Tragwerksplanung nachweisen lassen.', 'Have the load capacity, edge reinforcement and supports proven by a structural engineer.'] }),
   solarLoose: () => ({ title: ['Sonnenkollektoren sind nicht an die Anlage angeschlossen', 'Solar thermal collectors are not connected to the system'], fix: ['Sie stehen in Dachplan, 3D, Stückliste und Kollisionsprüfung, aber noch nicht in Hydraulik und Wärmebilanz.', 'They are in the roof plan, 3D, bill of materials and clash test, but not yet in hydraulics or the heat balance.'] }),
   solarRated: () => ({ title: ['Aperturfläche oder Leistung eines Moduls fehlt', 'Aperture area or power of a module is missing'], fix: ['Wert aus dem Datenblatt beim Solarfeld eintragen.', 'Enter the value from the data sheet at the solar field.'] }),
   clearance: (a) => ({ title: [`Nur ${n(a.mm)} mm Abstand: ${n(a.an)} und ${n(a.bn)}`, `Only ${n(a.mm)} mm clearance: ${n(a.an)} and ${n(a.bn)}`], fix: ['Abstand vergrößern oder Mindestabstand prüfen.', 'Increase the distance or review the minimum clearance.'] }),

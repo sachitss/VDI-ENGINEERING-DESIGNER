@@ -3,11 +3,14 @@ import type { Solution } from './engine';
 import { LOOP } from './house';
 import { fullName, type Kind } from './model';
 import { PIPE_STANDARD } from './pipes';
+import type { Pair } from './systems';
 import { roofOf, type RoofSolid } from './roof';
 
 export interface BomRow {
-  group: 'equipment' | 'control' | 'pipe' | 'fitting' | 'insulation' | 'solar' | 'roof';
-  kind: Kind | 'free' | 'device' | 'loop' | 'cabinet' | 'pipe' | 'elbow' | 'tee' | 'reducer' | 'insulation' | 'roof';
+  group: 'equipment' | 'control' | 'pipe' | 'fitting' | 'insulation' | 'solar' | 'roof' | 'extra';
+  kind: Kind | 'free' | 'device' | 'loop' | 'cabinet' | 'pipe' | 'elbow' | 'tee' | 'reducer' | 'insulation' | 'roof' | 'extra';
+  /** Name of a part of another trade. */
+  name?: Pair;
   /** Kind of a roof member, fitting or solar field. */
   roof?: RoofSolid['kind'];
   /** What a consumer is, so that the list says "Radiator" and not "Consumer". */
@@ -25,7 +28,7 @@ export interface BomRow {
 export function billOfMaterials(s: Solution): BomRow[] {
   const rows = new Map<string, BomRow>();
   const add = (r: BomRow) => {
-    const key = [r.kind, r.use, r.device, r.roof, r.part, r.dn, r.dn2, r.spec, r.manufacturer, r.articleNo].join('|');
+    const key = [r.kind, r.use, r.device, r.roof, r.name?.[0], r.part, r.dn, r.dn2, r.spec, r.manufacturer, r.articleNo].join('|');
     const e = rows.get(key);
     if (e) e.qty += r.qty; else rows.set(key, { ...r });
   };
@@ -78,6 +81,7 @@ export function billOfMaterials(s: Solution): BomRow[] {
     const pipeDn = sizes.pipes.get(p.id)!.size.dn;
     if (dn && dn !== pipeDn) add({ group: 'fitting', kind: 'reducer', dn: Math.max(dn, pipeDn), dn2: Math.min(dn, pipeDn), spec: '', ...blank, qty: 1, unit: 'pcs' });
   }
+  for (const x of s.extras) if (x.list) add({ group: 'extra', kind: 'extra', name: x.list.name ?? x.name, dn: x.list.dn ?? null, spec: x.list.spec, ...blank, qty: x.list.qty, unit: x.list.unit });
   const roof = roofOf(design);
   if (roof) {
     const r = roof.roof;

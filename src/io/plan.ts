@@ -5,15 +5,17 @@ import { heaterSize, LOOP, unitSize } from '../core/house';
 import type { ItemKind } from '../core/model';
 import { lighter, onPaper, system, systemOf, type Shown } from '../core/systems';
 import { roofOf } from '../core/roof';
+import { TRADE_ACI, TRADE_LAYER, type TradeLayer } from './trades';
+import type { Trade } from '../core/extra';
 import { stringsOf } from '../core/strings';
 import { DEVICE, windOf, fmt, nameOf, type Lang } from '../i18n';
 
 /** Floor plan of one storey as simple shapes: the screen, SVG and DXF draw the same list. Metres, y downwards. */
-export type Layer = 'WALL' | 'GLASS' | 'DOOR' | 'ROOM' | 'HEATER' | 'LOOP' | 'SUPPLY' | 'RETURN' | 'EQUIPMENT' | 'DEVICE' | 'SHAFT' | 'ROOF' | 'RAFTER' | 'PURLIN' | 'FITTING' | 'SOLAR' | 'DIM';
+export type Layer = 'WALL' | 'GLASS' | 'DOOR' | 'ROOM' | 'HEATER' | 'LOOP' | 'SUPPLY' | 'RETURN' | 'EQUIPMENT' | 'DEVICE' | 'SHAFT' | 'ROOF' | 'RAFTER' | 'PURLIN' | 'FITTING' | 'SOLAR' | 'DIM' | TradeLayer;
 export type P2 = [number, number];
 /** `sys` = system of a pipe; it sets colour, line type and the layer in DXF. */
 export type Shape2 = { layer: Layer; id?: string; sys?: Shown } & (
-  | { t: 'poly'; pts: P2[]; close?: boolean; fill?: boolean; width?: number }
+  | { t: 'poly'; pts: P2[]; close?: boolean; fill?: boolean; width?: number; dash?: boolean }
   | { t: 'arc'; c: P2; r: number; from: P2; to: P2 }
   | { t: 'circle'; c: P2; r: number; fill?: boolean }
   | { t: 'text'; at: P2; text: string; size: number; bold?: boolean });
@@ -21,7 +23,7 @@ export interface Plan { shapes: Shape2[]; min: P2; max: P2 }
 
 const ITEM: Record<ItemKind, string> = { washer: 'WM', dryer: 'TR', sink: '', freezer: 'GS', shelf: '' };
 
-export function planOf(s: Solution, storey: number, lang: Lang, o: { loops?: boolean; pipes?: boolean; devices?: boolean; dims?: boolean; items?: boolean; frame?: boolean } = {}): Plan {
+export function planOf(s: Solution, storey: number, lang: Lang, o: { loops?: boolean; pipes?: boolean; devices?: boolean; dims?: boolean; items?: boolean; frame?: boolean } & Partial<Record<Trade, boolean>> = {}): Plan {
   if (storey === s.design.building!.storeys.length) return roofPlan(s, lang, o);
   const { loops = true, pipes = true, devices = true, dims = true, items = true } = o;
   const d = s.design;
@@ -56,6 +58,8 @@ export function planOf(s: Solution, storey: number, lang: Lang, o: { loops?: boo
     const open: P2 = x.dir ? [x.x + far * x.width, x.y - h] : [x.x - h, x.y + far * x.width];
     out.push({ layer: 'DOOR', t: 'poly', pts: [hinge, open], id: x.id }, { layer: 'DOOR', t: 'arc', c: hinge, r: x.width, from: open, to: shut, id: x.id });
   }
+
+  out.push(...marksOf(s, storey, dims, o));
 
   for (const v of s.geo.bodies) {
     const low = v.shape.type === 'box' ? v.shape.min[2] : Math.min(v.shape.a[2], v.shape.b[2]);
@@ -143,8 +147,22 @@ export function planOf(s: Solution, storey: number, lang: Lang, o: { loops?: boo
   return { shapes: out, min, max };
 }
 
+/** Symbols of stairs, electrical devices and the other trades on one storey. */
+function marksOf(s: Solution, storey: number, dims: boolean, show: Partial<Record<Trade, boolean>>): Shape2[] {
+  const out: Shape2[] = [];
+  for (const x of s.extras) if (x.storey === storey && show[x.trade] !== false) for (const m of x.marks ?? []) {
+    if (m.t === 'text' && x.trade === 'stair' && !dims) continue;
+    const at = { layer: TRADE_LAYER[x.trade], id: x.id };
+    if (m.t !== 'poly') { out.push({ ...at, ...m }); continue; }
+    const { sys, ...rest } = m;
+    out.push({ ...at, ...rest, ...(m.close && { fill: !!m.fill }), ...(sys && { sys: system(s.design.library, sys) }) });
+  }
+  return out;
+}
+
 /** The roof from above: slopes, structure under the covering, roof windows and solar fields. */
-function roofPlan(s: Solution, lang: Lang, { frame = true, dims = true }: { frame?: boolean; dims?: boolean }): Plan {
+function roofPlan(s: Solution, lang: Lang, o: { frame?: boolean; dims?: boolean } & Partial<Record<Trade, boolean>>): Plan {
+  const { frame = true, dims = true } = o;
   const b = s.design.building!;
   const f = frameOf(b);
   const r = roofOf(s.design);
@@ -176,6 +194,7 @@ function roofPlan(s: Solution, lang: Lang, { frame = true, dims = true }: { fram
       if (q.type === 'cyl') out.push({ layer: 'FITTING', t: 'circle', c: at(q.a), r: q.r, fill: true, id: x.item.id });
       else poly('FITTING', q.type === 'convex' ? q.points.slice(0, 4) : [[q.min[0], q.min[1]], [q.max[0], q.min[1]], [q.max[0], q.max[1]], [q.min[0], q.max[1]]], x.item.id, true);
     }
+    out.push(...marksOf(s, b.storeys.length, dims, o));
     if (dims) for (const x of r.slopes) {
       if (!x.outline.length) continue;
       // An arrow at the lower edge shows where the water runs.
@@ -201,6 +220,8 @@ const INK: Record<Layer, [stroke: string, fill: string, width: number, colour: n
   WALL: ['#37474f', '#5f7078', 0.015, 7], GLASS: ['#4a90b8', '#cfe6f2', 0.012, 4], DOOR: ['#78909c', 'none', 0.015, 8], ROOM: ['none', '#fbfcfc', 0, 9], HEATER: ['#9a3412', '#f6c9ae', 0.015, 30],
   LOOP: ['#e8a27c', 'none', 0.02, 31], SUPPLY: ['#c8402f', '#c8402f', 0.03, 1], RETURN: ['#2f69b3', '#2f69b3', 0.03, 5], EQUIPMENT: ['#455a64', '#d9e2e5', 0.015, 3], DEVICE: ['#5b3f9e', '#e5dcf7', 0.015, 6], SHAFT: ['#8d6e63', 'none', 0.02, 34],
   ROOF: ['#7a4a3a', '#f3e4dc', 0.03, 14], RAFTER: ['#b08a55', 'none', 0.012, 42], PURLIN: ['#8a5a20', '#e6d3b5', 0.02, 32], FITTING: ['#37474f', '#cfe6f2', 0.025, 4], SOLAR: ['#8fb3dc', '#1d3557', 0.02, 150], DIM: ['#607d8b', 'none', 0.01, 8],
+  STAIR: ['#6d5a45', '#efe7db', 0.012, TRADE_ACI.STAIR], SOLAR_CIRCUIT: ['#c2570c', '#f7d9bf', 0.02, TRADE_ACI.SOLAR_CIRCUIT], POWER: ['#a86a00', '#ffefc2', 0.016, TRADE_ACI.POWER], AUTOMATION: ['#6a3fa0', '#e6daf5', 0.016, TRADE_ACI.AUTOMATION],
+  SECURITY: ['#b3261e', '#f9d5d2', 0.016, TRADE_ACI.SECURITY], DATA: ['#1b7a4b', '#cfeedd', 0.016, TRADE_ACI.DATA], GARAGE: ['#5b6b52', '#e3eadd', 0.016, TRADE_ACI.GARAGE], CONNECTION: ['#c8402f', '#c8402f', 0.03, TRADE_ACI.CONNECTION],
 };
 export const LAYERS = Object.keys(INK) as Layer[];
 export const colourOf = (l: Layer): number => INK[l][3];
@@ -216,7 +237,7 @@ export function shapeSvg(x: Shape2): string {
   const style = `stroke="${stroke}" stroke-width="${x.t === 'poly' && x.width ? Math.max(w, x.width).toFixed(3) : w}"`;
   if (x.t === 'circle') return `<circle cx="${x.c[0].toFixed(3)}" cy="${x.c[1].toFixed(3)}" r="${x.r.toFixed(3)}" fill="${x.fill ? fill : 'none'}" ${style}/>`;
   if (x.t === 'arc') return `<path d="M${x.from.join(' ')}A${x.r} ${x.r} 0 0 ${(x.from[0] - x.c[0]) * (x.to[1] - x.c[1]) - (x.from[1] - x.c[1]) * (x.to[0] - x.c[0]) > 0 ? 1 : 0} ${x.to.join(' ')}" fill="none" ${style} stroke-dasharray="0.06 0.05"/>`;
-  return `<${x.close ? 'polygon' : 'polyline'} points="${x.pts.map((p) => p.map((v) => v.toFixed(3)).join(',')).join(' ')}" fill="${x.close && x.fill !== false ? fill : 'none'}" ${style} stroke-linejoin="round"/>`;
+  return `<${x.close ? 'polygon' : 'polyline'} points="${x.pts.map((p) => p.map((v) => v.toFixed(3)).join(',')).join(' ')}" fill="${x.close && x.fill !== false ? fill : 'none'}" ${style}${x.dash ? ' stroke-dasharray="0.12 0.07"' : ''} stroke-linejoin="round"/>`;
 }
 
 /** Drawing to print, 1 unit = 1 m. */

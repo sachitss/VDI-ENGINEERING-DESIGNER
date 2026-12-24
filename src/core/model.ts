@@ -311,6 +311,35 @@ export interface Storey {
   buildUp: number; slab: number;
   rooms: HouseRoom[]; openings: Opening[];
 }
+/** One end of a pipe: `p2` = third connection of the product, `n:out` = plant port, `t:0.4` = branch on a pipe, `f1:0.75` = side of the envelope and height share. */
+export interface LinkEnd { id: string; port: string }
+/** Pipe between two components, asked for by the engineer. Flows from a to b. Not part of the hydraulic calculation. */
+export interface Link { id: string; name: string; a: LinkEnd; b: LinkEnd; /** Null = from the connected products. */ dn: number | null; sys: string }
+export type StairType = 'straight' | 'straightLanding' | 'quarterLanding' | 'halfLanding' | 'quarterWinder' | 'halfWinder' | 'spiral';
+/** Stair from one storey to the next, or to the attic. Its opening in the slab above follows from the headroom. Lengths in m. */
+export interface Stair {
+  id: string; name: string; type: StairType;
+  /** Storey where it starts. */
+  storey: string;
+  /** Middle of its outline in the plan. */
+  x: number; y: number;
+  /** Walking direction at the start: 0 = to the right in the plan, then clockwise seen from above. */
+  turns: 0 | 1 | 2 | 3;
+  /** Side to which it turns, seen by someone walking up. */
+  hand: 'left' | 'right';
+  width: number; going: number;
+  /** Number of risers. Null = from the height. */
+  steps: number | null;
+  /** Treads before the turn or landing. Null = half of them. */
+  first: number | null;
+  /** Gap between two flights side by side; diameter of the post of a spiral stair. */
+  gap: number;
+  headroom: number;
+  build: 'concrete' | 'timber' | 'steel';
+  /** Limits it is checked against: home with up to two flats, or any other building. */
+  use: 'home' | 'other';
+  rail: boolean;
+}
 export type ItemKind = 'washer' | 'dryer' | 'sink' | 'freezer' | 'shelf';
 /** Appliance without manufacturer data; its size is entered. */
 export interface Item { id: string; kind: ItemKind; name: string; storey: string; x: number; y: number; turns: 0 | 1 | 2 | 3; size: P3 }
@@ -331,6 +360,8 @@ export interface Building {
   controls?: { off: string[] };
   /** Absent in projects saved before version 0.12 and while the house has no roof. */
   roof?: Roof;
+  /** Absent while there are none. */
+  stairs?: Stair[];
   /** Where the house stands. Absent until it is entered. */
   site?: Site;
 }
@@ -426,6 +457,8 @@ export interface Design {
   places?: Record<string, Place>;
   /** Absent in projects saved before version 0.3. */
   free?: FreeProduct[];
+  /** Absent while there are none. */
+  links?: Link[];
   /** Absent in projects saved before version 0.4 and while there are none. */
   groups?: Group[];
   dimensions?: Dimension[];

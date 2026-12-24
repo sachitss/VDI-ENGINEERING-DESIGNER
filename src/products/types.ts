@@ -17,6 +17,8 @@ export interface DbProduct extends Omit<ProductSnapshot, 'data' | 'design'> {
   packed: string;
   /** Choices as JSON: [record type, text][]. */
   choices: string;
+  /** Several sizes or pressures, from the name or the drawn connections; see nominal.ts. */
+  more?: { dn?: number[]; pn?: number[]; drawn?: true };
   /** Component kinds the texts of the product point to; empty if they do not say. */
   kinds: Kind[];
   /** Text the search looks through, lower case. */

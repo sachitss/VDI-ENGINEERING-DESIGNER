@@ -1,5 +1,7 @@
 import { GroupsTab } from './Arrange';
 import { chosen } from '../products/choice';
+import { valuesOf } from '../products/nominal';
+import { Sizes } from './InsertDialog';
 import { ChoiceFields } from './ChoiceFields';
 import { useMemo, useState } from 'react';
 import { assignProduct, INSERTABLE } from '../core/edit';
@@ -138,13 +140,13 @@ function ProductsTab({ onOpen, onMain }: { onOpen: () => void; onMain: () => voi
   const part = heater && { radiator: 6, dhw: 20, floor: 0, ahu: 0, fancoil: 0 }[heater as string];
   const all = useMemo(() => db?.products ?? [], [db]);
   const within = useMemo(() => chosen(all, choice), [all, choice]);
-  const dns = useMemo(() => [...new Set(all.map((p) => p.props.dn?.value).filter((x): x is number => !!x))].sort((a, b) => a - b), [all]);
+  const dns = useMemo(() => [...new Set(all.flatMap((p) => valuesOf(p, 'dn')))].sort((a, b) => a - b), [all]);
   const found = useMemo(() => {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-    const list = within.filter((p) => (!dn || p.props.dn?.value === Number(dn)) && (!fit || !comp || (part ? p.part === part : p.kinds.includes(comp.kind))) && words.every((w) => p.haystack.includes(w)));
+    const list = within.filter((p) => (!dn || valuesOf(p, 'dn').includes(Number(dn))) && (!fit || !comp || (part ? p.part === part : p.kinds.includes(comp.kind))) && words.every((w) => p.haystack.includes(w)));
     // With a component selected, sizes closest to its pipe come first.
     const pipe = comp && sol.sizes.comps.get(comp.id);
-    const off = (p: DbProduct) => Math.abs((p.props.dn?.value ?? 1e4) - (pipe ?? 0));
+    const off = (p: DbProduct) => Math.min(1e4, ...valuesOf(p, 'dn').map((x) => Math.abs(x - (pipe ?? 0))));
     return pipe ? list.sort((a, b) => off(a) - off(b)) : list;
   }, [within, q, dn, fit, comp, part, sol]);
   const assign = (p: DbProduct) => {
@@ -177,7 +179,7 @@ function ProductsTab({ onOpen, onMain }: { onOpen: () => void; onMain: () => voi
             {found.slice(0, LIMIT).map((p) => (
               <li key={`${p.src}-${p.source.productId}-${p.source.variant}-${p.key}`}>
                 <div><b>{p.name}</b><span>{p.manufacturer}{p.articleNo && ` · ${p.articleNo}`}</span>
-                  <span className="chips"><i className={`dot qa-${p.source.qa.toLowerCase()}`} title={`QA ${p.source.qa || '–'}, ${p.source.status}`} />{p.props.dn && <i>DN {p.props.dn.value}</i>}{p.props.kvs && <i>kvs {fmt(lang, p.props.kvs.value, 2)}</i>}{p.props.pn && <i>PN {p.props.pn.value}</i>}{p.lengths.length > 1 ? <i>{fmt(lang, p.lengths[0], 0)}–{fmt(lang, p.lengths[p.lengths.length - 1], 0)} mm</i> : p.props.length && <i>{fmt(lang, p.props.length.value, 0)} mm</i>}{p.part === 6 && p.props.height && <i>H {fmt(lang, p.props.height.value, 0)}</i>}{p.part === 6 && p.props.width && <i>{t('T', 'D')} {fmt(lang, p.props.width.value, 0)}</i>}{p.levels.coarse && <i className="lod" title="VDI 3805, 970.02">{t('Grob', 'Coarse')}</i>}{p.levels.fine && <i className="lod" title="VDI 3805, 970.03">{t('Fein', 'Fine')}</i>}</span></div>
+                  <span className="chips"><i className={`dot qa-${p.source.qa.toLowerCase()}`} title={`QA ${p.source.qa || '–'}, ${p.source.status}`} /><Sizes p={p} />{p.props.kvs && <i>kvs {fmt(lang, p.props.kvs.value, 2)}</i>}{p.lengths.length > 1 ? <i>{fmt(lang, p.lengths[0], 0)}–{fmt(lang, p.lengths[p.lengths.length - 1], 0)} mm</i> : p.props.length && <i>{fmt(lang, p.props.length.value, 0)} mm</i>}{p.part === 6 && p.props.height && <i>H {fmt(lang, p.props.height.value, 0)}</i>}{p.part === 6 && p.props.width && <i>{t('T', 'D')} {fmt(lang, p.props.width.value, 0)}</i>}{p.levels.coarse && <i className="lod" title="VDI 3805, 970.02">{t('Grob', 'Coarse')}</i>}{p.levels.fine && <i className="lod" title="VDI 3805, 970.03">{t('Fein', 'Fine')}</i>}</span></div>
                 <span className="acts">{(p.levels.coarse || p.levels.fine) && <button onClick={() => show(snapshotOf(p, db))}>{t('Ansehen', 'View')}</button>}
                 {(comp || device) && <button onClick={() => assign(p)}>{t('Zuordnen', 'Assign')}</button>}</span>
               </li>

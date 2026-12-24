@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { APP_NAME, VERSION } from '../brand';
 import { solve } from '../core/engine';
 import { buildNetwork } from '../core/network';
-import { align, arranged, automatic, axisBoxes, canTilt, isMovable, tilt, clickSelects, commonParent, distribute, freeName, dissolve, makeGroup, moveBy, removeAll, turn, unitsOf, withBundles, withoutLost, type Axis, type Box, type Side } from '../core/arrange';
+import { align, arranged, automatic, axisBoxes, canTilt, isMovable, tilt, clickSelects, toggle, commonParent, distribute, freeName, dissolve, makeGroup, moveBy, removeAll, turn, unitsOf, withBundles, withoutLost, type Axis, type Box, type Side } from '../core/arrange';
 import { changeKind, INSERTABLE, kindLocked, removeItem, setOverride } from '../core/edit';
 import { objectOf } from '../core/objects';
 import { addDimension, removeDimensions } from '../core/measure';
@@ -42,6 +42,9 @@ import { Ctx, DIM, VIS, type DimOptions, type Camera, type Placing, type Vis, ty
 import { FloorPlan } from './FloorPlan';
 import { freeRoom, HeaterFields, ITEM_NAME, RoomFields, USE } from './House';
 import { InsertDialog } from './InsertDialog';
+import { STAIR, STAIR_TYPES } from '../core/stairs';
+import { SHORT } from './Stairs';
+import { connect, removeLinks } from '../core/links';
 import { LeftPanel, type LeftTab } from './LeftPanel';
 import { ProductView } from './ProductView';
 import { Powered, LOGOS } from './Powered';
@@ -125,7 +128,7 @@ export function App() {
   const t = useCallback((de: string, en: string) => (lang === 'de' ? de : en), [lang]);
   const sol = useMemo(() => solve(project.design), [project.design]);
   // Undo can remove objects that are still selected.
-  const picked = useMemo(() => (picks.length > 1 ? picks.filter((id) => sol.net.components.has(id) || sol.net.pipes.has(id) || project.design.free?.some((x) => x.id === id) || id.startsWith('roof:') || onRoofId(project.design.building, id)) : picks), [picks, sol, project.design]);
+  const picked = useMemo(() => (picks.length > 1 ? picks.filter((id) => sol.net.components.has(id) || sol.net.pipes.has(id) || project.design.free?.some((x) => x.id === id) || id.startsWith('roof:') || onRoofId(project.design.building, id) || project.design.building?.items.some((x) => x.id === id) || sol.extras.some((x) => x.id === id)) : picks), [picks, sol, project.design]);
   const selected = picked.length === 1 ? picked[0]! : null;
   const movable = useMemo(() => withBundles(project.design, picked.filter((id) => isMovable(project.design, sol.geo, id))), [picked, project.design, sol]);
   /** Free products of the selection: they can also be copied, mirrored and removed together. */
@@ -137,7 +140,7 @@ export function App() {
   const [draw, setDrawState] = useState<DrawTool | null>(null);
   const [drawing, setDrawingState] = useState<Omit<Drawing, 'fallback'>>({ use: 'living', name: '', length: 1000, height: 600, spacing: 0, door: 0.9, window: 1.2, rows: 2, cols: 5, upright: true });
   const setDrawing = useCallback((p: Partial<Drawing>) => setDrawingState((x) => ({ ...x, ...p })), []);
-  const [planShow, setPlanShow] = useState<PlanShow>({ loops: true, pipes: true, devices: true, dims: true, items: true, frame: true });
+  const [planShow, setPlanShow] = useState<PlanShow>({ loops: true, pipes: true, devices: true, dims: true, items: true, frame: true, trades: {} });
   const goPlan = useCallback(() => setView('floor'), []);
   const house = project.design.building;
   useEffect(() => { if (!house) { setDrawState(null); setView((v) => (v === 'floor' ? 'schematic' : v)); } else { setStorey((n) => Math.min(n, house.storeys.length - (house.roof ? 0 : 1))); if (!house.roof) setDrawState((x) => (ON_ROOF.includes(x) ? null : x)); } }, [house]);
@@ -353,7 +356,8 @@ export function App() {
   const exporter = (id: string, big?: boolean): Command => { const [label, , run] = exporters.find((x) => x[1] === id)!; return { icon: 'export', label, run, big }; };
   const product = selected ? project.design.overrides[selected]?.product : undefined;
   const inHouse = house && picked.length ? picked.reduce<Design | null>((d, id) => (d ? removeHouse(d, id) : null), project.design) : null;
-  const removable = loners.length > 0 || !!inHouse || (!!selected && !!sol.net.components.get(selected)?.chainItem);
+  const cutPipes = picked.length ? removeLinks(project.design, picked) : null;
+  const removable = loners.length > 0 || !!cutPipes || !!inHouse || (!!selected && !!sol.net.components.get(selected)?.chainItem);
   /** Tools of the 3D view: only one is active, and it needs a view of the room. */
   const setTool = (x: Tool) => { setToolState(x); if (x) { setPlacing(null); setArmed(null); setVis({ measure: false }); setDrawState(null); if (x !== 'window') to3d(); } };
   const setDraw = (x: DrawTool | null) => { setDrawState(x); if (x) { setToolState(null); setPlacing(null); setArmed(null); setView('floor'); if (house) setStorey((n) => (ON_ROOF.includes(x) ? house.storeys.length : n === house.storeys.length ? topStorey(house) : n)); } if (x === 'pv') setDrawing({ rows: 2, cols: 5 }); if (x === 'thermal') setDrawing({ rows: 1, cols: 2 }); };
@@ -397,7 +401,7 @@ export function App() {
     save: { icon: 'save', label: t('Projektdatei speichern', 'Save project file'), key: t('Strg+S', 'Ctrl+S'), run: exporters.find((x) => x[1] === 'project')![2] },
     undo: { icon: 'undo', label: t('Rückgängig', 'Undo'), key: t('Strg+Z', 'Ctrl+Z'), off: !undo.length && t('Nichts rückgängig zu machen', 'Nothing to undo'), run: () => step(undo, setUndo, setRedo) },
     redo: { icon: 'redo', label: t('Wiederholen', 'Redo'), key: t('Strg+Y', 'Ctrl+Y'), off: !redo.length && t('Nichts zu wiederholen', 'Nothing to redo'), run: () => step(redo, setRedo, setUndo) },
-    del: { icon: 'del', label: t('Löschen', 'Delete'), key: t('Entf', 'Del'), off: !removable && t('Zuerst ein Bauteil auf einer Leitung oder ein freies Produkt wählen', 'Select a component on a pipe or a free-standing product first'), run: () => { const d = loners.length ? removeAll(project.design, loners) : inHouse ?? (selected && removeItem(project.design, sol.net, selected)); if (d) { change(d); select(null); } } },
+    del: { icon: 'del', label: t('Löschen', 'Delete'), key: t('Entf', 'Del'), off: !removable && t('Zuerst ein Bauteil auf einer Leitung oder ein freies Produkt wählen', 'Select a component on a pipe or a free-standing product first'), run: () => { const d = loners.length ? removeAll(cutPipes ?? project.design, loners) : cutPipes ?? inHouse ?? (selected && removeItem(project.design, sol.net, selected)); if (d) { change(d); select(null); } } },
     floor: { icon: 'floor', label: t('Grundriss', 'Floor plan'), big: true, on: view === 'floor', off: !house && t('Zuerst ein neues Haus anlegen', 'Start a new house first'), run: () => setView('floor') },
     schema: { icon: 'schema', label: t('Schema', 'Schematic'), big: true, on: view === 'schematic', run: () => setView('schematic') },
     fit: { icon: 'fit', label: t('Alles zeigen', 'Fit all'), key: 'F', big: true, run: () => setFit((n) => n + 1) },
@@ -453,7 +457,7 @@ export function App() {
     parts.slice(1).forEach((u, i) => { d = addDimension(d, { a: id(parts[i]!), b: id(u), mode: dim.mode }); });
     if (d !== design) { change(d); setDim({ show: true }); to3d(); }
   };
-  const look = (ids: string[]) => { pick(ids.filter((id) => sol.net.components.has(id) || sol.net.pipes.has(id) || design.free?.some((x) => x.id === id) || (id.startsWith('roof:') && !id.startsWith('roof:edge')) || onRoofId(house, id))); to3d(); setTimeout(() => setFocus((n) => n + 1), 80); };
+  const look = (ids: string[]) => { pick(ids.filter((id) => sol.net.components.has(id) || sol.net.pipes.has(id) || design.free?.some((x) => x.id === id) || (id.startsWith('roof:') && !id.startsWith('roof:edge')) || onRoofId(house, id) || sol.extras.some((x) => x.id === id))); to3d(); setTimeout(() => setFocus((n) => n + 1), 80); };
   const clash = clashRules(design.rules);
   const test = (k: 'hard' | 'soft' | 'space' | 'openings' | 'roof', icon: string, label: string, hint: string): Command => ({ icon, label, hint, on: clash[k], run: () => change({ ...design, rules: { ...design.rules, clash: { ...design.rules.clash, [k]: !clash[k] } } }) });
   const everything = () => [...(design.free ?? []).map((x) => x.id), ...[...sol.net.components.values()].filter((x) => sol.geo.bodies.some((b) => b.comp === x.id)).map((x) => x.id)];
@@ -477,6 +481,8 @@ export function App() {
       { icon: 'house', label: t('Neues Haus', 'New house'), big: true, hint: t('Neues Projekt mit Keller, Erdgeschoss und zwei Obergeschossen, noch ohne Räume', 'New project with a cellar, a ground floor and two upper floors, still without rooms'), run: () => { load({ ...newProject(t('Neues Haus', 'New house'), lang), design: emptyHouse(lang) }); setStorey(0); setVis({ only: 'house' }); setLeftTab('house'); setView('floor'); } }, c.floor] },
     { label: t('Räume', 'Rooms'), fields: house && <RoomFields />, items: [draws('room', 'room', t('Raum zeichnen', 'Draw room'), t('Nutzung wählen, dann im Grundriss ein Rechteck aufziehen', 'Choose the use, then drag a rectangle in the floor plan'), true),
       draws('door', 'door', t('Tür', 'Door'), t('Neben eine Wand klicken', 'Click next to a wall'), false, anyRoom), draws('window', 'pane', t('Fenster', 'Window'), t('Neben eine Außenwand klicken', 'Click next to an outer wall'), false, anyRoom)] },
+    { label: t('Treppen', 'Stairs'), items: [{ icon: 'stairs', label: t('Treppenplanung', 'Stair manager'), big: true, off: noHouse || anyRoom, on: selected === 'stairs', hint: t('Alle Treppen des Hauses, Maße und Prüfung', 'All stairs of the house, sizes and checks'), run: () => { select('stairs'); setPanels((p) => ({ ...p, right: true })); } },
+      ...STAIR_TYPES.map((k) => draws(`stair:${k}`, `stair-${k}`, SHORT[k][lang === 'de' ? 0 : 1], `${STAIR[k][lang === 'de' ? 0 : 1]}: ${t('in den Raum klicken, in dem sie beginnt', 'click in the room where it starts')}`, false, anyRoom))] },
     { label: t('Heizung', 'Heating'), fields: house && <HeaterFields />, items: [
       draws('radiator', 'p6', t('Heizkörper', 'Radiator'), t('Neben eine Wand klicken', 'Click next to a wall'), true, anyRoom), draws('floor', 'floorheat', t('Fußboden-Zone', 'Floor zone'), t('Räume anklicken, eine Zone je Raum', 'Click rooms, one zone per room'), true, anyRoom),
       draws('manifold', 'manifold', t('Heizkreisverteiler', 'Manifold'), t('Verteiler der Fußbodenheizung an eine Wand', 'Floor heating manifold on a wall'), false, !design.circuits.some((x) => x.type === 'floor') && t('Zuerst Fußbodenzonen setzen', 'Set floor zones first')),
@@ -513,12 +519,19 @@ export function App() {
   const dragging: Command = { icon: 'move', label: t('Ziehen verschiebt', 'Drag moves'), big: true, on: snap.drag, hint: t('Objekt in 3D ziehen und ablegen. Mit Umschalt nur hoch und runter. Aus: Ziehen dreht die Ansicht.', 'Drag an object in 3D and drop it. With Shift only up and down. Off: dragging turns the view.'), run: () => setSnap({ ...snap, drag: !snap.drag }) };
   const quarter: Command = { icon: 'turn', label: t('90° drehen', 'Turn 90°'), key: 'R', off: none, hint: t('Von oben gesehen, um die Mitte der Auswahl', 'Seen from above, around the centre of the selection'), run: () => onBoth(movable, (d) => turn(d, movable)) };
   const tipping: Command = { icon: 'tilt', label: t('90° kippen', 'Tilt 90°'), key: 'K', off: !tiltable.length && t('Nur Bauteile auf einer Leitung', 'Components on a pipe only'), hint: t('Zwischen waagerechtem und senkrechtem Einbau', 'Between level and upright installation'), run: () => change(tilt(design, sol.geo, tiltable)) };
+  const joining: Command = { icon: 'connect', label: t('Verbinden', 'Connect'), off: picked.length < 2 && t('Zuerst zwei oder mehr Bauteile wählen, zum Beispiel mit Strg und rechter Maustaste', 'Select two or more components first, for example with Ctrl and the right mouse button'),
+    hint: t('Legt Rohre zwischen passende Anschlüsse der gewählten Bauteile, in der Reihenfolge der Auswahl', 'Lays pipes between matching connections of the selected components, in the order of selection'), run: () => {
+      const r = connect(design, sol.net, sol.geo, sol.sizes, picked, (n) => `${t('Verbindung', 'Connection')} ${n}`);
+      if ('why' in r) { setToast({ bad: true, text: r.why === 'circuit' ? t('Diese Bauteile verbindet schon ihr Heizkreis.', 'Their circuit already connects these components.') : r.why === 'few' ? t('Nur Bauteile, Produkte und Leitungen im Raum lassen sich verbinden.', 'Only components, products and pipes in the room can be connected.') : t('Kein freier passender Anschluss, oder die Bauteile sind schon verbunden.', 'No suitable free connection, or the components are already connected.') }); return; }
+      change(r.design); pick(r.ids);
+      setToast({ bad: false, text: `${t(`${r.ids.length} ${r.ids.length === 1 ? 'Rohr' : 'Rohre'} verlegt.`, `${r.ids.length} ${r.ids.length === 1 ? 'pipe' : 'pipes'} laid.`)}${r.assumed ? ` ${t('Mindestens ein Anschlusspunkt ist angenommen, weil die Produktdaten ihn nicht nennen.', 'At least one connection point is assumed because the product data do not state it.')}` : ''} ${t('Anschluss, System und Nennweite rechts prüfen. Rückgängig mit Strg+Z.', 'Check connection, system and size on the right. Undo with Ctrl+Z.')}` });
+    } };
   const back: Command = { icon: 'auto', label: t('Automatische Lage', 'Automatic position'), off: !own.length && t('In der Auswahl ist nichts von Hand gesetzt', 'Nothing in the selection was placed by hand'), run: () => change(automatic(design, own)) };
   const byValue: Command = { icon: 'move', label: t('Um Wert verschieben …', 'Move by distance …'), off: none, run: () => setForm('move') };
   const steps = [0.01, 0.05, 0.1, 0.25, 0.5, 1];
   const modify: RibbonTab = { id: 'modify', label: t('Ändern', 'Modify'), groups: [
     { label: t('Auswahl', 'Selection'), items: [
-      { icon: 'pointer', label: t('Klicken', 'Click'), big: true, on: !tool && !placing && !vis.measure, hint: t('Anklicken wählt, Strg+Klick nimmt dazu', 'Click selects, Ctrl+click adds'), run: () => { place(null); setToolState(null); setVis({ measure: false }); } },
+      { icon: 'pointer', label: t('Klicken', 'Click'), big: true, on: !tool && !placing && !vis.measure, hint: t('Anklicken wählt, Strg+Klick oder Strg+Rechtsklick nimmt dazu', 'Click selects, Ctrl+click or Ctrl+right-click adds'), run: () => { place(null); setToolState(null); setVis({ measure: false }); } },
       byWindow,
       { icon: 'all', label: t('Alle freien', 'All free'), off: !design.free?.length && t('Noch keine freien Produkte im Raum', 'No free products in the room yet'), run: () => pick(design.free!.map((x) => x.id)) },
       { icon: 'same', label: t('Gleiche', 'Same product'), off: !twin && !kin && t('Zuerst ein Objekt wählen', 'Select one object first'), hint: t('Alle Objekte mit demselben Produkt oder derselben Bauteilart', 'All objects with the same product or component type'), run: () => { if (kin) { const type = (x: string | null | undefined) => design.circuits.find((c) => c.id === x)?.type; const own = type(sol.net.components.get(selected!)!.circuit); pick([selected!, ...[...sol.net.components.values()].filter((x) => x.kind === kin && x.id !== selected && (kin !== 'consumer' || type(x.circuit) === own)).map((x) => x.id)]); } if (twin) pick([selected!, ...design.free!.filter((x) => x.id !== selected && x.product.name === twin.name && x.product.articleNo === twin.articleNo && x.product.manufacturer === twin.manufacturer).map((x) => x.id)]); } },
@@ -540,6 +553,7 @@ export function App() {
       { icon: 'array', label: t('Array', 'Array'), on: form === 'array', off: noCopy, hint: t('Reihen, Spalten, Ebenen oder Kreis', 'Rows, columns, layers or circle'), run: () => setForm(form === 'array' ? null : 'array') },
       { icon: 'mirror', label: t('Symmetrie', 'Symmetry'), on: form === 'mirror', off: noCopy, hint: t('An einer Ebene spiegeln', 'Mirror at a plane'), run: () => setForm(form === 'mirror' ? null : 'mirror') },
       { icon: 'mirrorline', label: t('Spiegeln', 'Mirror'), on: tool === 'mirror', off: noCopy, hint: t('Spiegellinie mit zwei Klicks zeichnen. Mit Strg beim zweiten Klick bleibt kein Original.', 'Draw the mirror line with two clicks. Hold Ctrl on the second click to move the original.'), run: () => setTool(tool === 'mirror' ? null : 'mirror') }] },
+    { label: t('Verbinden', 'Connect'), items: [{ ...joining, big: true }] },
     { label: t('Gruppen', 'Groups'), items: [
       { icon: 'group', label: t('Gruppe', 'Group'), off: apart || (!!around && t('Die Auswahl liegt schon in einer Gruppe: Untergruppe verwenden', 'The selection is inside a group: use Subgroup')), hint: t('Zusammen auswählen und verschieben', 'Select and move together'), run: () => join('group', t('Gruppe', 'Group')) },
       { icon: 'subgroup', label: t('Untergruppe', 'Subgroup'), off: apart || (!around && t('Zuerst Teile innerhalb einer Gruppe wählen', 'Select parts inside a group first')), run: () => join('group', t('Untergruppe', 'Subgroup')) },
@@ -614,7 +628,12 @@ export function App() {
   ];
   // ---- Right mouse button ----
   /** Opens the menu. An object under the pointer that is not selected yet becomes the selection. */
-  const menuAt = (x: number, y: number, id: string | null) => { if (id && !picked.includes(id)) pick(clickSelects(design, id, [])); setMenu({ x, y }); };
+  const menuAt = (x: number, y: number, id: string | null, add = false) => {
+    // With Ctrl the right button collects objects and the menu stays closed; the next right click opens it for all of them.
+    if (add) { if (id) pick(toggle(design, id, picked)); return; }
+    if (id && !picked.includes(id)) pick(clickSelects(design, id, []));
+    setMenu({ x, y });
+  };
   const comp = selected ? sol.net.components.get(selected) : undefined;
   const k2 = lang === 'de' ? 0 : 1;
   /** Selected objects that can take the same product: one, or several of a kind. */
@@ -635,6 +654,7 @@ export function App() {
     : comp?.chainItem ? INSERTABLE.map((x) => ({ icon: x === 'pump' ? 'p4' : 'p2', label: KIND[x][k2], on: comp.kind === x, run: () => { const r = changeKind(design, sol.net, comp.id, x); if (r) { change(r.design); if (r.dropped.length) setToast({ text: t(`Typ geändert. Eigene Werte des alten Typs entfernt: ${r.dropped.join(', ')}. Rückgängig mit Strg+Z.`, `Type changed. Own values of the old type removed: ${r.dropped.join(', ')}. Undo with Ctrl+Z.`), bad: false }); } } })) : [];
   const menuTitle = picked.length > 1 ? t(`${picked.length} Objekte gewählt`, `${picked.length} objects selected`) : selected ? (twin ? fullName(twin) : device ? device.tag : nameOf(sol, selected, lang)) : '';
   const menuItems: MenuItem[] = [
+    ...(picked.length > 1 ? [joining, null] : []),
     ...(picked.length ? [replace,
       ...(types.length ? [{ icon: 'types', label: t('Typ ändern', 'Change type'), items: types, off: locked }] : []),
       ...(hasProduct ? [{ icon: 'clear', label: t('Produktzuordnung entfernen', 'Remove assigned product'), run: () => change(picked.reduce((d, id) => (d.overrides[id]?.product ? setOverride(d, id, { product: undefined }) : d), design)) }] : []),
@@ -730,7 +750,7 @@ export function App() {
         {shown && <ProductView product={shown} onClose={closeProduct} />}
         {help && <div className="modal" onMouseDown={(e) => { if (e.target === e.currentTarget) setHelp(null); }}><div className="dialog small" role="dialog" aria-modal aria-label={help === 'keys' ? t('Tastenkürzel', 'Shortcuts') : t('Über', 'About')}>
           <header><h2>{help === 'keys' ? t('Tastenkürzel', 'Shortcuts') : APP_NAME}</h2><button autoFocus onClick={() => setHelp(null)}>{t('Schließen', 'Close')}</button></header>
-          <div className="scroll"><section>{help === 'keys' ? <dl>{shortcuts.map((x) => [<dt key={`${x.label}k`}>{x.key}</dt>, <dd key={x.label}>{x.label}</dd>])}<dt>{t('Strg+Klick', 'Ctrl+click')}</dt><dd>{t('Zur Auswahl dazunehmen oder herausnehmen', 'Add to or take out of the selection')}</dd><dt>{t('Pfeiltasten, Bild auf/ab', 'Arrow keys, Page up/down')}</dt><dd>{t('Auswahl um die Rasterweite verschieben, mit Umschalt um 1 cm', 'Move the selection by the grid step, with Shift by 1 cm')}</dd><dt>{t('Ziehen in 3D', 'Drag in 3D')}</dt><dd>{t('Objekt verschieben, mit Umschalt nur hoch und runter', 'Move an object, with Shift only up and down')}</dd><dt>{t('Strg+F1', 'Ctrl+F1')}</dt><dd>{t('Menüband ein- oder ausklappen', 'Show or hide the ribbon')}</dd></dl>
+          <div className="scroll"><section>{help === 'keys' ? <dl>{shortcuts.map((x) => [<dt key={`${x.label}k`}>{x.key}</dt>, <dd key={x.label}>{x.label}</dd>])}<dt>{t('Strg+Klick, Strg+Rechtsklick', 'Ctrl+click, Ctrl+right-click')}</dt><dd>{t('Zur Auswahl dazunehmen oder herausnehmen', 'Add to or take out of the selection')}</dd><dt>{t('Pfeiltasten, Bild auf/ab', 'Arrow keys, Page up/down')}</dt><dd>{t('Auswahl um die Rasterweite verschieben, mit Umschalt um 1 cm', 'Move the selection by the grid step, with Shift by 1 cm')}</dd><dt>{t('Ziehen in 3D', 'Drag in 3D')}</dt><dd>{t('Objekt verschieben, mit Umschalt nur hoch und runter', 'Move an object, with Shift only up and down')}</dd><dt>{t('Strg+F1', 'Ctrl+F1')}</dt><dd>{t('Menüband ein- oder ausklappen', 'Show or hide the ribbon')}</dd></dl>
             : <><p>{t(`Version ${VERSION}. Produktdaten kommen aus der Access-Datenbank des VDI DMS Kit. Ergebnisse sind nicht zertifiziert und vor der Ausführung fachlich zu prüfen.`, `Version ${VERSION}. Product data come from the Access database of the VDI DMS Kit. Results are not certified and need professional review before construction.`)}</p><Powered /></>}</section></div>
         </div></div>}
         {toast && <div className={`toast${toast.bad ? ' bad' : ''}`} role="status"><pre>{toast.text}</pre><button onClick={() => setToast(null)}>OK</button></div>}

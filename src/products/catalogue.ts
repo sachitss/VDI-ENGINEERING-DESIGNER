@@ -1,5 +1,6 @@
 import { deflateSync, inflateSync, strFromU8, strToU8 } from 'fflate';
 import type { ProductShape } from '../core/model';
+import { complete } from './nominal';
 import type { DbImport, DbProduct, ProductDb, Source } from './types';
 
 /**
@@ -16,12 +17,15 @@ export const FILE_END = '.vedcat';
 const BLOCK_NUMBERS = 250_000;
 const BLOCK_PRODUCTS = 400;
 
+/** Goes up when more is read from the same data, so that stored catalogues are completed once. */
+const READING = 1;
+
 type Span = [at: number, length: number];
-interface Header { file: string; count: number; products: Span[]; meta: Span; shapes: Span[]; texts: Span[]; /** Missing in files of version 0.9.0. */ catalogues?: Holding[] }
+interface Header { file: string; count: number; products: Span[]; meta: Span; shapes: Span[]; texts: Span[]; /** Missing in files of version 0.9.0. */ catalogues?: Holding[]; /** How far the sizes were read; see READING. */ reading?: number }
 /** One catalogue in a database: identity, VDI 3805 part, manufacturer and number of variants. */
 export interface Holding { key: string; part: number; maker: string; file: string; n: number }
 /** A database of the main catalogue as it is stored, before any product is unpacked. */
-export interface Stored { file: string; part: Uint8Array<ArrayBuffer>; catalogues: Holding[]; /** The contents had to be counted; storing the new `part` saves that next time. */ upgraded?: true }
+export interface Stored { file: string; part: Uint8Array<ArrayBuffer>; catalogues: Holding[]; /** The contents had to be counted or completed; storing the new `part` saves that next time. */ upgraded?: true }
 interface Meta {
   imports: DbImport[]; skipped: ProductDb['skipped']; dataFields: Source['dataFields']; titles: Source['titles'];
   ids: [string, number][]; importOf: [number, number][]; at: [number, [number, number, number]][]; links: [string, number[]][];
@@ -41,6 +45,8 @@ function assemble(h: Header, blocks: Uint8Array[]): Uint8Array<ArrayBuffer> {
   for (const b of blocks) { out.set(b, p); p += b.length; }
   return out;
 }
+
+const packProducts = (l: DbProduct[]) => { const out: Uint8Array[] = []; for (let i = 0; i < l.length; i += 4000) out.push(packJson(l.slice(i, i + 4000).map(({ at: _, ...p }) => ({ ...p, packed: '', choices: '' })))); return out; };
 
 /** Compresses a database that was just read from the kit. */
 export function encode(db: ProductDb): Uint8Array<ArrayBuffer> {
@@ -68,14 +74,14 @@ export function encode(db: ProductDb): Uint8Array<ArrayBuffer> {
   }
   close();
 
-  const texts: Span[] = [], products: Span[] = [];
+  const texts: Span[] = [];
   for (let i = 0; i < db.products.length; i += BLOCK_PRODUCTS) texts.push(add(packJson(db.products.slice(i, i + BLOCK_PRODUCTS).map((p) => [p.packed, p.choices]))));
-  for (let i = 0; i < db.products.length; i += 4000) products.push(add(packJson(db.products.slice(i, i + 4000).map((p) => ({ ...p, packed: '', choices: '' })))));
+  const products = packProducts(db.products).map(add);
   const meta: Meta = {
     imports: db.imports, skipped: db.skipped, dataFields: s.dataFields, titles: s.titles, at,
     ids: [...g.ids], importOf: [...g.importOf], links: [...g.links], unknown: [...g.unknown], envelopes: [...g.envelopes].map(([k, v]) => [k, [...v]]), colours: [...g.colours], rooms: [...g.rooms],
   };
-  return assemble({ file: db.file, count: db.products.length, products, meta: add(packJson(meta)), shapes, texts, catalogues: holdings(db.products) }, blocks);
+  return assemble({ file: db.file, count: db.products.length, products, meta: add(packJson(meta)), shapes, texts, catalogues: holdings(db.products), reading: READING }, blocks);
 }
 
 function headerOf(part: Uint8Array): [Header, start: number] {
@@ -86,9 +92,20 @@ function headerOf(part: Uint8Array): [Header, start: number] {
 /** What a database holds, without unpacking its products. */
 export function glance(part: Uint8Array<ArrayBuffer>): Stored {
   const [h, start] = headerOf(part);
-  if (h.catalogues) return { file: h.file, part, catalogues: h.catalogues };
-  const catalogues = holdings(decode(part).products);
-  return { file: h.file, part: assemble({ ...h, catalogues }, [part.subarray(start)]), catalogues, upgraded: true };
+  if (h.catalogues && (h.reading ?? 0) >= READING) return { file: h.file, part, catalogues: h.catalogues };
+  const { products } = complete(decode(part), (s, p) => textsOf(s, p)[0]);
+  const catalogues = holdings(products);
+  // The new product blocks go to the end; shapes and texts keep their place, the old product blocks go.
+  const cut = [...h.products].sort((a, b) => a[0] - b[0]);
+  const moved = ([at, length]: Span): Span => [at - cut.filter((c) => c[0] < at).reduce((a, c) => a + c[1], 0), length];
+  const kept: Uint8Array[] = [];
+  let from = start;
+  for (const [at, length] of cut) { kept.push(part.subarray(from, start + at)); from = start + at + length; }
+  kept.push(part.subarray(from));
+  let size = kept.reduce((a, b) => a + b.length, 0);
+  const fresh = packProducts(products);
+  const spans = fresh.map((b): Span => { const at = size; size += b.length; return [at, b.length]; });
+  return { file: h.file, part: assemble({ ...h, products: spans, meta: moved(h.meta), shapes: h.shapes.map(moved), texts: h.texts.map(moved), catalogues, reading: READING }, [...kept, ...fresh]), catalogues, upgraded: true };
 }
 
 export function decode(part: Uint8Array<ArrayBuffer>): ProductDb {

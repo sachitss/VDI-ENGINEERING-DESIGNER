@@ -12,6 +12,7 @@ const KIND: Record<Finding['kind'], Two> = {
   deviceOff: ['Ausgeblendete Feldgeräte, die es nicht mehr gibt', 'Left-out field devices that no longer exist'],
   colour: ['Farbeinträge ohne Wirkung', 'Colour entries without effect'],
   skip: ['Lücken außerhalb eines Solarfelds', 'Gaps outside a solar field'],
+  link: ['Verbindungen, denen ein Ende fehlt', 'Connections with one end missing'],
   twin: ['Doppelte Produkte an derselben Stelle', 'Duplicate products at the same place'],
   circuit: ['Heizkreise ohne Verbraucher', 'Circuits without a consumer'],
   consumer: ['Heizflächen ohne Raum', 'Heaters without a room'],

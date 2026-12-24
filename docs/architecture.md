@@ -47,9 +47,13 @@ Rules:
 
 Limits: the whole file is loaded into memory, so large databases need a 64-bit browser with enough memory. Password-protected databases are refused. Saved Access queries are not used.
 
+`src/products/nominal.ts` completes DN and PN after reading. Stored main catalogues carry a reading number in their header and are completed once when that number goes up.
+
 ## Connection logic
 
 Components have named ports (`in`, `out`, `a`, `b`, `mid`); a pipe joins exactly two ports and its direction is the design flow. IDs are built from circuit and component (`c1.s.pump`), so assignments survive any recalculation. A component dropped on a pipe is inserted into the chain at that point. Mixing valve and bypass tee are joined by the bypass automatically; missing bypass, wrong order or reversed direction are findings, not silent repairs.
+
+Objects that are neither plant nor house (stairs, pipes between free products, later electrical and automation) are `Extra` objects (`src/core/extra.ts`): one list from the solver that plan, 3D, clash test, bill of materials, IFC, DXF and meshes all read. `src/core/links.ts` lays the pipes of the *Connect* command.
 
 ## Calculation
 
