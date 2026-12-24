@@ -1,0 +1,785 @@
+# First steps {#start}
+The VDI 3805 BIM Engineering Designer, powered by BIMDAS, plans the heating of a building with real manufacturer products from VDI 3805 catalogues. You can plan a single plant room, or a whole house with rooms, doors, stairs, roof, solar fields and electrical layout. Pipes, pipe sizes, schematic, 3D model, clash test and bill of materials follow from your input.
+
+![A finished house project in 3D](house3d)
+
+## Start the program
+| Edition | How to start |
+| HTML file | Double-click it. Use Microsoft Edge or Google Chrome: only these two can write backups to a folder. No installation, no server and no internet connection are needed. |
+| Windows program | Run the setup file, then start the program from the Start menu. The setup file is not signed, so Windows may ask before it runs. |
+
+Both editions are the same program. Projects of the HTML file and of the Windows program are stored in separate places. Use a project file to move a project from one to the other.
+
+## Your first project in seven steps
+1. Type a project name in the title bar.
+2. For a house, open the tab **Building** and click **New house**. For a single plant room, enter generator, circuits and room on the left, in the tab **System**.
+3. Open the product database: tab **VDI 3805**, button **Open product database** or **Main database**.
+4. Assign products to the components, or insert new ones from the tab **Insert**.
+5. Work through the list **Checks** at the bottom until only points remain that you accept.
+6. Look at the list **Clashes** and solve each entry.
+7. Export drawings, model, lists and report from the tab **Import / Export**.
+
+> Tip: The program always starts with a complete example plant or with your last project. You can try every step at once.
+
+## Where the data come from
+The VDI DMS Kit (Microsoft Access) imports and maintains the VDI 3805 catalogues. The designer opens the databases of the kit read-only. Nothing is written to them, and nothing leaves your computer.
+
+> Careful: Results are preliminary engineering values. The program is not certified against any standard. A qualified engineer must review the design before construction.
+
+# The screen {#screen}
+The drawing is in the middle. Everything around it can be folded away.
+
+![The screen with ribbon, left panel, drawing, properties and bottom panel](screen)
+
+| Area | What it is for |
+| Title bar | Project name, and the time of the last save. A click on the time opens the backups. |
+| Quick access | Open, save, undo and redo. Always visible, in every tab. |
+| Ribbon | All tools, sorted into tabs. The arrow on the right or **Ctrl+F1** hides it. |
+| Left panel | System or House (data of the project), Components, Products (search in the database), Groups |
+| Drawing | Schematic, Floor plan, 3D, Isometric, From above and Section of the same model |
+| Right panel | Properties of what is selected. With nothing selected, a summary. Drag its left edge to change the width. |
+| Bottom panel | Checks, clashes, pumps, balancing, pipe sections, lists, revisions and summary |
+
+## Tool tips
+Rest the mouse on a button of the ribbon. The tool tip shows the name, the shortcut and what the button does. If a button is grey, the tool tip also says what is missing, for example **Select an object first**. Press **F1** to open the chapter for the tab you see.
+
+![A tool tip explains a button and why it is grey](tooltip)
+
+## Fold panels and move windows
+- The small double arrow in the head of a panel folds it to a narrow strip. A click on the strip brings it back.
+- Headings with a triangle fold one section. The program remembers both.
+- Windows such as **Assign products** move by their title bar, so you can see the project behind them. **Own window** opens the product selection in a window of its own, for example on a second monitor.
+- A double-click on the dots in the title bar centres the window again.
+
+## One selection for everything
+Click a part in the schematic, in the plan, in 3D or in a table, and it is selected everywhere.
+
+> Tip: On a small screen, hide the ribbon with **Ctrl+F1** and fold the bottom panel while you draw.
+
+# Projects, saving and backup {#home}
+Tab: **Home**. Every change is stored at once. You never have to save by hand, but you should set up a backup folder.
+
+![The tab Home](rib-start)
+
+| Button | What it does |
+| New | Starts a new example project. The previous one stays stored. |
+| Open (Ctrl+O) | Opens a project file (.ved.json). The open project is backed up first. |
+| Save project file (Ctrl+S) | Writes the project to a file, to send or to archive |
+| Back up now | Makes a backup that is kept until you delete it |
+| Backups, projects | Opens the backup window |
+| Clean up project | Finds unused data and leftovers, see below |
+| Undo, Redo (Ctrl+Z, Ctrl+Y) | Up to 100 steps |
+| Delete (Del) | Removes the selection |
+
+## The backup window
+![Backups and projects](backup)
+
+- **Automatic backup** runs when something has changed: every 5, 10, 15, 30 or 60 minutes, or off. The default is 10 minutes.
+- **Kept copies:** the last 20 automatic backups of each project, and the last one of each day for 14 days.
+- **Backup folder:** choose a folder on your computer (Edge and Chrome). Without it, the backups exist only in the browser and disappear when its site data are cleared.
+- **Restore** brings a backup back. The current state is backed up first.
+- **All projects to one file** and **Read archive** move everything to another computer. Existing projects are not overwritten.
+- **Projects in this browser** lists all projects, to open or delete them. Deleting keeps one backup.
+
+The browser may ask again for access to the folder after a restart. The title bar then shows that the folder is not available. Open the backup window and choose **Allow access again**.
+
+## Clean up a project
+At the end of a project, click **Clean up project**. The window lists unused data, duplicate and lost objects and old states, with the space they take. Nothing is ticked and nothing is removed until you choose it. Approved revisions always stay.
+
+![Clean up project shows what can go](purge)
+
+> Do: Save a project file at the end of every working day, and give each state that you send out its own revision.
+> Don't: Don't rely on the browser storage alone. Clearing the browser data deletes the projects stored there.
+
+# Building: rooms and storeys {#building}
+Tab: **Building**. Here you plan a house with several storeys. Pipes, schematic, 3D model and lists follow from the floor plans.
+
+![The tab Building](rib-building)
+
+## Start a house
+1. Click **New house**. You get a cellar, a ground floor and two upper floors, all still empty.
+2. Enter length, width and wall thickness on the right. All sizes of the building are inner sizes.
+3. On the left, each storey has the button **Heights** for its clear height and slab. You can add, rename or remove storeys there.
+
+## Draw rooms
+1. Choose the storey in the small list beside the drawing.
+2. Choose the **use** of the room and type a **name**.
+3. Click **Draw room** and drag a rectangle. The size in metres is shown while you drag, and the edges snap to walls and rooms.
+4. The tool stays active. Change the name and draw the next room. **Esc** ends the tool.
+
+![Drawing a room in the floor plan](drawroom)
+
+The use sets the room temperature and the estimated heat demand per square metre. One room of a heated house must have the use **Plant room**: the distributor stands there.
+
+Select a room to see its area and heat demand. Replace the estimate with the value from the heat load calculation to DIN EN 12831.
+
+![The floor plan of the first floor](floor1)
+
+> Tip: Work from large to small. Draw all rooms first, then doors and windows, then stairs, then heating, and choose the products last.
+> Careful: If a room overlaps another one, the program refuses it and says why. The outline of the house is one rectangle.
+
+## Appliances
+**Washing machine**, **Dryer**, **Sink**, **Freezer** and **Shelf** snap to the wall that you click next to. They are obstacles for the clash test. Their sizes are usual values, not manufacturer data. Type the real sizes on the right.
+
+# Doors, windows, stairs and garages {#openings}
+Tab: **Building**.
+
+## Doors and windows
+1. Choose a type under **Doors and gates** or **Window types**, or use the plain buttons **Door** and **Window**.
+2. Click next to a wall. The program refuses a place that is too short or already taken. Front doors, lift-and-slide doors and garage doors go in outer walls only.
+3. Set width, height, sill, hinge side and sun protection on the right. Fire class, burglary class and U-value are your own entries, not proof.
+4. **Round to brick module** sets the width to steps of 12.5 cm plus 1 cm.
+5. The button at the end copies sizes and data to all openings of the same type.
+
+![Properties of a window](window)
+
+Drag a door or a window along its wall to move it. **Opens to the other side** changes the side of a door. **Del** removes the selected one.
+
+**Door and window list** shows every opening with its number, rooms and sizes, and saves it as CSV. The checks report openings that overlap, openings higher than the room, and living rooms with a window area below 1/8 of the floor area.
+
+![The door and window list](openings)
+
+## Stairs
+1. Choose a type: straight, with landing, L or U with landing, with winders, or spiral.
+2. Click in the room where the stair starts. Rise, going and number of steps follow from the storey height.
+3. On the right, change width, direction, side of the turn and number of steps.
+4. **Stair manager** lists all stairs of the house with sizes and checks.
+
+![The stair manager](stairs)
+
+The opening in the slab is made automatically. Pipes go around it where a way exists, and the headroom is checked. This is not a structural calculation, and the building regulation of your state counts.
+
+> Tip: Place the stairs before the radiators. The pipes then find their way around the stair openings from the start.
+
+## Garages
+**New garage** starts a separate project in one of four sizes, with gate, side door, window, parking spaces, light, sockets and a distribution board. A garage has no heating. A room used as plant room, or a heating circuit, adds the plant.
+
+![A double garage in 3D](garage)
+
+The list **Garage** adds parts such as a workbench, shelves, a floor drain or a gate drive. The checks compare each parking space with the German model garage regulation: 5.00 m long, and 2.30 to 2.50 m wide depending on the walls beside it.
+
+# Heating in the house {#heating}
+Tab: **Building**, group **Heating**.
+
+## The right order
+1. **Riser shaft:** all pipes to the other storeys run through this one place. Put it near the middle of the house, and keep it free on every storey.
+2. **Hot water tank:** click a place in the technical room.
+3. **Floor zone:** choose the pipe spacing, then click the rooms. Each click makes one zone with its own loop.
+4. **Manifold:** click next to a wall, near the heated rooms. The loops appear at once.
+5. **Radiator:** choose length and height, and click next to a wall. A good place is below a window.
+6. **Outdoor unit:** click beside the house. The heat pump becomes a split unit with its indoor unit in the technical room.
+
+![Ground floor with six floor heating zones](floorheat)
+
+After every click the program finds the pipe routes again.
+
+## Valves, safety and controls
+**Add what is missing** adds the usual valves, safety parts, sensors, actuators, air vents, drain valves and the controller. A message lists every part. Nothing that exists is changed, and one **Ctrl+Z** takes it all back.
+
+![Add what is missing lists every new part](missing)
+
+The tab **Controls** at the bottom is the list for the electrician: tag, room, signal and a proposal for the cable.
+
+## Are the radiators large enough?
+Assign a product to the radiators. The program converts the output of the manufacturer to your supply temperature. If a radiator is too small, a warning names the room. Choose a longer one under **Length in the catalogue**.
+
+> Do: Check every radiator again when you lower the supply temperature. With a heat pump this is the most common mistake.
+> Don't: Don't order material as long as the bill of materials still shows placeholders.
+
+# Plant data and sizing rules {#system}
+The tab **System** in the left panel holds the input for the plant. After each entry, network, pipe sizes, schematic, 3D model and checks are calculated again.
+
+![The plant data in the left panel](system)
+
+## Generation
+- **Generator:** heat pump, boiler or district heating, with output, supply temperature and spread.
+- **Pressure loss:** the value from the data sheet. It shows “missing” until you enter it. The program does not make one up, and until then the head of the pump is incomplete.
+- **Decoupling:** hydraulic separator or buffer tank. For the tank, enter its volume.
+
+## Circuits
+The buttons with a plus add radiators, floor heating, an air handling unit, fan coils or domestic hot water. Click a circuit to edit it on the right: name, consumer type, supply and return temperature, return layout, consumers, and the position on the distributor. A mixing valve is needed when the circuit is colder than the header. The checks tell you.
+
+## Sizing rules
+| Rule | Meaning |
+| Pipe | Steel EN 10255 / 10220 or copper EN 1057 |
+| Max. friction | Highest pipe friction in Pa/m. The program takes the smallest size that meets this and the velocity. |
+| Velocity | Highest velocity in m/s |
+| Insulation | Thickness in mm, used in 3D and in the clash test |
+| Clearance | Distance in mm between parts of the distributor. It changes the pipe routing. |
+
+## Room
+For a single plant room, enter length, depth and height in metres. **+ Beam** adds a beam under the ceiling. The clash test includes beams and walls. In a house, the room follows from the floor plan.
+
+> Tip: Hot water usually has priority over heating. The program then does not add its power to the heating load. Compare the generator output with the load at your own design temperature.
+
+# Schematic and components {#schematic}
+The schematic shows the whole network, supply in red and return in blue. The mouse wheel zooms, dragging the background moves the picture, and **F** shows everything.
+
+![The schematic of the house](schematic)
+
+## Read values
+Click a component or a pipe. The right panel shows flow, temperature, pressure loss, position and size. A label tells where a value comes from:
+| Label | Meaning |
+| Calculated | Follows from your input |
+| Estimate | Uses a generic value, for example for bends and tees |
+| Catalogue | Comes from the assigned product |
+| Missing | A value is needed that nobody has entered. Results that depend on it are marked with “>”. |
+
+## Add and change components
+- **Add:** open the tab **Components** on the left and drag a component onto a pipe. Or click it, and then click a highlighted pipe. **Esc** cancels.
+- **Pipe size:** automatic, or fixed by hand.
+- **Own values:** your own kvs or ζ as long as no product is assigned. An empty field means automatic.
+- **Label:** a short name such as MV-01. It replaces the standard name in the lists.
+- **Installed against the flow** turns the component.
+- **Change type** in the right-click menu turns a component into another type, for example a boiler into a heat pump.
+- **Del** takes a component out. The pipe closes again.
+
+> Careful: Assign the product after you have chosen the type. The type is locked while a product is assigned.
+
+# VDI 3805: catalogues and real products {#vdi}
+Tab: **VDI 3805**. An assigned product replaces the estimates of a component with the values of the manufacturer: kvs, size, pressure rating, temperature limits, dimensions and shape.
+
+![The tab VDI 3805](rib-vdi)
+
+## Open the products
+| What you have | What to do |
+| Main database (.vedcat) | Click **Open product database** and select the file. It is stored and loads again at every start. |
+| One database of the kit (.accdb) | Click **Open product database**. It is used on its own, and you open it again after each start. |
+| Several databases of the kit | Select them all at once. They are joined into the main database. |
+
+You can also drag the files into the window. Products that are already assigned stay in the project without the database.
+
+## Product groups
+![The main database with its product groups](maindb)
+
+The catalogues are sorted into ten product groups. In the window **Main database**, tick the groups that this project needs. Only those are loaded and searched, so the program needs less memory and the lists stay short.
+| Group | VDI 3805 parts |
+| Heat generators and heat pumps | 3, 22 |
+| Storage tanks and solar | 19, 20 |
+| Radiators and convectors | 6 |
+| Surface heating and manifolds | 18, 32 |
+| Heating valves | 2 |
+| Pumps | 4 |
+| Ventilation and fire protection | 5, 14, 16, 23, 35 |
+| Drinking water and sanitary | 17, 21 |
+| Pipes and fittings | 29 |
+| Controls and general | 24, 99 |
+
+- The choice is saved in the project. A new project starts with all groups.
+- **Only those in use** keeps the groups of products that are already assigned.
+- A click on a grey part in the ribbon switches its group on.
+- **Save only the project groups** writes a smaller .vedcat file, for example for a colleague.
+
+## Assign a product
+1. Select a component. For several of a kind, use **Select similar** or **Same product** first.
+2. Press **T**, or choose **Assign product** in the right-click menu.
+3. Narrow the list: manufacturer, catalogue, article number, **DN** and **PN**. The number beside each size tells how many products there are.
+4. Look at the shape and the data, and click the assign button.
+
+![Assign products, with filters for DN and PN](assign)
+
+The window stays open beside the drawing. Drag it away by its title bar when it covers the project. The right panel then shows all technical data of the product, with the source file and its date. **Remove assigned product** takes it away again.
+
+A filter hides products whose catalogue gives no DN or PN. The window says how many. **Clear filters** shows them again.
+
+## Connections of the product
+Pipes end at the connections of the assigned product. A generator with several connections shows a warning: the catalogue does not say what flows where. Choose supply and return in the properties.
+
+## Level of detail
+| Button | Drawn shape |
+| Symbol | Simplified body, the fastest choice |
+| Coarse [970.02] (key G) | Coarse geometry of the manufacturer |
+| Fine [970.03] (key D) | Fine geometry of the manufacturer |
+If a manufacturer supplies only one level, that one is drawn.
+
+> Tip: Work with **Symbol** or **Coarse**, and switch to **Fine** only for pictures and for checking the space around a device.
+
+# Insert new products {#insert}
+Tab: **Insert**, or the key **I**. One button per VDI 3805 part, grouped by heating, ventilation, sanitary and controls.
+
+![The tab Insert](rib-insert)
+
+## Place a product
+- **In a pipe:** valves and pumps go into the pipework. Click **Insert**, and then a highlighted pipe in the schematic. If you click a component of the same kind instead, that component gets the product.
+- **As the generator:** heat generators and heat pumps can become the generator of the plant.
+- **Free in the room:** everything else stands free. Choose the mounting: on the floor, on the wall or on the ceiling. Move the mouse to the place and click. **R** turns the product by 90°, **Esc** ends placing.
+
+![The product window with preview and filters](insertwin)
+
+Free products appear in 3D, plan, bill of materials, IFC and the clash test. They are not part of the calculation. Lay pipes to them with **Connect**, see the chapter on selecting and moving.
+
+Most radiators (part 6) are described only by formulas in the catalogues. They are drawn as a box from height, depth and the length you choose.
+
+# Select, move and connect {#modify}
+Tab: **Modify**. These tools work on free products and on plant components. Copying, mirroring and arrays are for free products only.
+
+![The tab Modify](rib-modify)
+
+## Select
+| Action | Result |
+| Click | Selects one object |
+| Ctrl+click, or Ctrl+right-click | Adds an object to the selection, or takes it out |
+| Window | Drag to the right: only what is fully inside. Drag to the left: also what the window touches. |
+| Select similar | Every object of the same type |
+| Same product | Everything with the same product |
+| Whole circuit | All components of the same heating circuit |
+| Ctrl+A | Everything |
+| Esc | Ends the tool, then clears the selection |
+
+The object selected first is the reference for aligning and for fixed distances. Click another one in the list on the right to make it the reference.
+
+## Move and turn
+- **Drag moves** is on by default. Drag a component in 3D or in the plan. Only this component moves, and its pipes follow.
+- Hold **Shift** while you drag in 3D to move only up or down.
+- The **arrow keys** move by the grid step, with **Shift** by 1 cm. **Page up** and **Page down** change the height.
+- **R** turns by 90°, **K** tilts a component on a pipe.
+- **By distance** moves by exact values. **Point to point** picks a point on the object and then the target.
+- **Automatic position** puts a component back to the place the program chose.
+
+![Several components are selected and moved together](moved)
+
+Radiators, floor zones and appliances of a house belong to their rooms. Move them in the floor plan.
+
+## Snap
+Switch on what an object snaps to while you drag: **Objects**, **Walls** or **Grid**, with the step beside it.
+
+## Connect components
+1. Select two or more components, for example with **Ctrl** and the right mouse button.
+2. Right-click and choose **Connect**, or use the button in the tab **Modify**.
+
+The program lays pipes between the connections, around other parts. One selected product is connected to the plant. Assumed connection points are marked. These pipes are in the bill of materials, but not in the pressure loss calculation.
+
+![Connect lays the pipes between selected products](connect)
+
+## Align, spread and repeat
+- **Align:** choose an edge or a centre line. The first object stays.
+- **Spread:** equal clear gaps between three or more objects.
+- **Array:** rows, columns and layers, or a circle. The count includes the original.
+- **Symmetry:** mirrors at a plane, for example the centre of the room.
+- **Mirror:** mirrors at a line that you draw with two clicks. Hold **Ctrl** on the second click to move the original.
+
+A preview shows the result before you apply it.
+
+> Careful: Mirroring changes place and direction, not the product. Left and right versions are separate articles and must be chosen separately.
+
+## Groups
+| Kind | Meaning |
+| Group | Objects that are selected and moved together |
+| Subgroup | A group inside a group |
+| Bundle | A fixed unit. Its parts cannot be moved one by one, and in IFC it becomes one assembly. |
+**Dissolve** removes the group and keeps the objects. **List** shows all groups on the left.
+
+# Roof and solar {#roof}
+Tab: **Roof and solar**. It puts a roof on the house, places photovoltaic and solar thermal fields, connects the collectors to the tank, and tests the roof for clashes.
+
+![The tab Roof and solar](rib-roof)
+
+## Put up a roof
+1. Click a roof type: flat, mono-pitch, gable, hip, half-hip, tent or mansard. A click on another type changes the roof.
+2. Click **Sizes, structure** to set pitch, ridge direction, overhang, build-up, and the sizes and spacings of the timber.
+3. Look at the result with **Roof plan** or **Roof in 3D**. **Solid covering** hides the rafters.
+4. **Roof window**, **Chimney** and **Vent pipe** are placed with a click in the roof plan. **Cut the rafters in the way and add trimmers** makes the opening in the structure.
+
+![The roof with its structure and solar fields](roof3d)
+
+## Location and sun
+Enter the latitude and longitude of the site, on either hemisphere, and the compass direction of the plan. The program shows the path of the sun, the best tilt and direction for the site, and the light on each slope compared with the best plane.
+
+![Location, path of the sun and best tilt](sun)
+
+> Tip: South of the equator the noon sun stands in the north. Enter a negative latitude, and the program turns its proposals around.
+
+## Lay modules and collectors
+- By hand: choose rows, columns and the long side, click **Photovoltaics** or **Solar thermal**, and click in the roof plan. Drag a field to move it.
+- **Automatic layout** fills one slope or all suitable ones. It keeps the distance to the edge, chimneys and windows. On flat roofs, the rows stand far enough apart for the shortest day of the year.
+- In the properties of a field, a click on a single place takes one module out or puts it back.
+- **PV strings** finds the modules per string from the voltages of module and inverter. Enter them from the data sheets.
+
+![Roof plan with modules and collectors](roofplan)
+
+The PV yield is an estimate from climate data. Hills, trees and neighbouring houses are not included.
+
+## Connect the collectors to the tank
+**Connect to tank** lays supply and return through roof and shaft to a solar station and the hot water tank. Choose the glycol share and the flow per m². The program sizes the pipe and calculates its pressure loss. Enter the losses of collector, coil and station from the data sheets. Until then the required pump head is a minimum.
+
+![The solar circuit from the roof to the tank](solarloop)
+
+## Clash test of the roof
+| Tested | Reported as |
+| Pipes, components and products in rafters, purlins, covering or panels | Hard clash, or soft clash when too close |
+| Roof windows and chimneys in rafters, purlins or collar beams | Hard clash until the rafters are trimmed |
+| Panels on windows, chimneys, vent pipes or other panels | Hard clash |
+| Panels beyond the edge or too close to it | Separate message in the checks |
+
+> Don't: Don't take the timber sizes as a structural design. They are starting values for coordination.
+
+# Electrical and automation {#electric}
+Tab: **Electrical and automation**. It covers sockets, switches, lights, distribution boards, building automation, security, cameras and the data network.
+
+![The tab Electrical and automation](rib-electric)
+
+1. **Equip rooms** places sockets, switches, lights, data outlets and smoke alarms by the use of the rooms. The quantities are starting values.
+2. Place a **Main distribution board**, and a **Network cabinet** or an **Automation station** if you need one.
+3. Add single parts from the lists. Cameras show their field of view.
+4. Read the results in the bottom panel.
+
+![Electrical parts in the floor plan](electric)
+
+| List | Content |
+| Circuits | Load, fuse, conductor size, length and voltage drop of each circuit |
+| Data points | Inputs and outputs of the building automation, with type and station |
+| Cables | Data and control cables with their lengths |
+
+**Electrical planning** holds the settings, and shows which functions of the building automation still miss a part. The storage time of video, data volume and network ports are calculated there too.
+
+![Circuits with conductor size and voltage drop](circuits)
+
+> Careful: This is a preliminary design. Short-circuit current, selectivity, shutdown times, earthing and lightning protection are not calculated. A qualified electrician must check it.
+
+# Measure and clear spaces {#measure}
+Tab: **Measure**.
+
+![The tab Measure](rib-measure)
+
+## Distances and dimensions
+- **Point to point** (key **M**): click two points. Corners snap.
+- **Object to object:** click two objects, or an object and a wall or the floor. You get the distance along each axis.
+- **Dimension selection** adds dimensions between all selected objects.
+- With **Keep dimensions** on, every measured distance stays in the project and follows when an object moves.
+- Choose the unit, clear distance or centre to centre, and the kind of lines.
+
+![Distance between two components](dimension)
+
+## Place at a fixed distance
+1. Select the reference first, then the objects to move with **Ctrl+click**.
+2. Click **Fixed distance**.
+3. Choose where it starts: at the first object, or at a wall, the floor or the ceiling.
+4. Choose the direction and a distance from 0 to 1000 mm, or type your own.
+5. Check the preview and click **Apply**.
+
+## Envelopes and clear spaces
+**Envelopes** shows the boxes used for distances and clashes. **Clear spaces** shows the areas that must stay free, in 3D and in the plan: service, assembly, delivery and product spaces of VDI 3805, the areas at doors and windows, and your own.
+
+Many catalogues do not contain these spaces. Select the object, click **Enter clear space**, and type the distances for each side in mm.
+
+![Clear spaces of doors and windows in the plan](spaces)
+
+# Clash test {#clash}
+The clash test runs by itself after every change. The tab **Clashes** in the bottom panel shows the settings and the results.
+
+![The list of clashes](clashes)
+
+| Kind | A clash is reported when |
+| Hard | Two bodies overlap by more than the tolerance |
+| Soft | Two bodies are closer than the minimum distance |
+| Space | A body stands in the clear space of another object |
+| Doors and windows | A part stands in the opening (hard) or in front of it (space) |
+| Roof | A part touches the structure, the covering or a solar field |
+
+## Work through the list
+1. Click a row. Both objects are selected and shown in 3D.
+2. If other storeys hide the place, show only one storey in the list beside the drawing.
+3. Look for the common cause. One door in the wrong place can cause many entries.
+4. Move one of the objects. The list follows at once.
+
+![A clash marked in 3D](clash3d)
+
+## Settings
+- Tolerance for hard clashes and minimum distance for soft ones. An empty minimum distance uses the clearance from the sizing rules.
+- The free area is 600 mm deep at doors and 300 mm at windows. These are planning values, not values of a standard.
+- Insulation counts for the minimum distance, also as a hard body, or not at all.
+- For each pair, such as pipe and free product, switch the test off or set an own distance.
+
+The settings change only the test. They never move a pipe or a product.
+
+> Do: Repeat the test after each change of product. Real products are often larger than the placeholders.
+> Don't: Don't switch a test off to get an empty list. Solve the cause, or write down why you accept it.
+> Careful: The test compares envelopes, not exact shapes, and it knows only what is in the model. It does not replace the coordination in your BIM program.
+
+# View, display and colours {#view}
+Tab: **View**.
+
+![The tab View](rib-view)
+
+## Move around in 3D
+Left button: turn. Right button: move the picture. Wheel: zoom. **F** shows everything, **Z** goes to the selected object, **+** and **−** zoom in steps.
+| View | Key |
+| Front, Back, Left, Right | 1, 2, 3, 4 |
+| Top, Bottom | 5, 6 |
+| Isometric | 7 |
+| Perspective | P |
+| Section | in the ribbon, with a slider for the depth of the cut |
+
+## Display styles
+![Six display styles](styles)
+
+| Style | Good for |
+| Shaded | A quiet overall picture |
+| Shaded + edges | Everyday work |
+| Wireframe | Seeing all edges, also hidden ones |
+| Wireframe, facets | Checking how the surfaces of the manufacturer are built |
+| Wireframe, outlines | A light contour drawing |
+| Hidden line | Printed drawings and reports |
+
+**Transparency** shows parts behind others. **Orbit** turns every view with the mouse, also plan and section; objects cannot be dragged meanwhile. **Automatic** turns the model by itself.
+
+## System colours
+Every pipe belongs to a system with a code and a colour, and every part has a type with its own colour and IFC class. **Colour and system library** opens the lists.
+
+![The colour and system library](colours)
+
+| Choice | Result |
+| Drawing (as delivered) | Supply red and solid, return blue and dashed, with a shade for each type of circuit |
+| Plain | One red and one blue for all heating circuits |
+| DIN 2403 | Colour by medium: heating supply and return are both water and therefore both green |
+
+- Click the colour field in a row to pick a colour. Type a new code in the same row. The code is also the layer name in DXF.
+- **Save library** and **Load library** move your office standard to other projects.
+- **Legend** shows the systems of the project in the drawing. **By material** colours by steel, copper, brass and insulation.
+
+> Careful: The colours come from public tables and CAD rules, not from the text of the standards. A drawing colour does not replace the marking of the pipes on site.
+
+# Checks and lists {#checks}
+The bottom panel is calculated again after every change. A click on a row selects the part in the drawing.
+
+![Checks with errors, warnings and notes](checks)
+
+| Tab | Content |
+| Checks | Errors, warnings and notes, each with a suggestion |
+| Clashes | Settings and results of the clash test |
+| Pumps and valves | Flow, head and critical consumer of each pump; kvs, pressure loss and authority of each control valve |
+| Balancing | Pressure loss, excess pressure and required valve setting per consumer |
+| Sections | Size, flow, temperature, velocity, friction and pressure loss of every pipe section |
+| Controls | Sensors, actuators and controllers with signal and cable |
+| Doors and windows | Numbered list of all openings |
+| Circuits, Data points, Cables | Results of the electrical planning |
+| Bill of materials | Pipes, insulation, fittings, components and free products |
+| Product changes | Differences between assigned products and the opened database |
+| Revisions | Saved states of the project |
+| Summary | Key figures, points to remember, possible error sources and next steps |
+
+## Errors, warnings, notes
+- **Error:** the design cannot work or cannot be built like this. Solve it.
+- **Warning:** something is outside the usual range, or a value is missing. Solve it, or accept it with a reason.
+- **Note:** an assumption you should know.
+
+The program never repairs a finding by itself. No findings does not mean that the design is approved.
+
+## Bill of materials
+![The bill of materials](bom)
+
+The list always matches the model. Pipes are listed by size with their length. Assigned products show the manufacturer and the article number, if the catalogue contains one. Other parts are marked as placeholders.
+
+> Tip: Add an allowance for waste, hangers and small material. The program counts exactly what is in the model.
+
+## Product changes and revisions
+Open a newer database, and **Product changes** lists every assigned product that has changed or no longer exists. Nothing is changed before you accept it. Under **Revisions**, type a note and choose **Save revision** or **Save as approved**. **Restore** brings a revision back as a new change.
+
+## Summary
+![The summary of the project](summary)
+
+The summary is written from the current project. Read the points to remember to your client: they are the assumptions of the design. If one is wrong, the result is wrong as well.
+
+# Import and export {#io}
+Tab: **Import / Export**. Files go to the download folder. Their language follows the language of the program.
+
+![The tab Import / Export](rib-io)
+
+| Export | File | Use |
+| Floor plans DXF | .dxf | All storeys in one drawing at true size, with layers for walls, pipes, devices and text |
+| Floor plan SVG | .svg | The storey on the screen, for documents |
+| 3D DXF | .dxf | The whole model as 3D drawing |
+| STL, OBJ | .stl, .obj | Surface models for viewers, rendering and 3D printers |
+| IFC4 | .ifc | BIM model with storeys, rooms, walls, pipes, devices and their data |
+| Schematic DXF, SVG | .dxf, .svg | The schematic, without scale |
+| Report | .html | Data, schematic, results, findings and lists. Print it from the browser to get a PDF. |
+| Lists | .csv | Bill of materials, sections, controls, doors and windows, for Excel |
+| Project file | .ved.json | The whole project, with its products and revisions |
+
+## DWG
+DWG is not written directly, because it is a closed format of Autodesk. Open the DXF file in AutoCAD and save it as DWG.
+
+## Import
+The designer opens the databases of the VDI DMS Kit, main database files and project files. New VDI 3805 catalogues are imported in the kit.
+
+> Do: After the first export, open the file in the target program and check scale, units and layers once.
+
+# Right-click menu {#context}
+Click a component with the right mouse button in the schematic, the floor plan or 3D. The click also selects it. On empty space the menu shows only the commands for the view.
+
+![The right-click menu](context)
+
+| Entry | What it does | Key |
+| Connect | Lays pipes between the selected objects, or to the plant |  |
+| Assign product, Replace product | Opens the product selection at the present range. Position and settings stay. | T |
+| Change type | Turns the component into another type. Locked while a product is assigned. |  |
+| Remove assigned product | The component stays, without manufacturer data. |  |
+| Product view, Properties | Shows the product large, or opens the right panel |  |
+| Move and rotate | By distance, point to point, turn, tilt, automatic position | R, K |
+| Select similar, Select all, More selection | Extends the selection | Ctrl+A |
+| Level of detail | Symbol, coarse or fine |  |
+| View, Visual style | Cameras and display styles |  |
+| Zoom, Fit all | One step in or out, everything, or the selection | +, −, F, Z |
+
+In 3D, dragging with the right button still moves the picture. While you place or draw something, a right click cancels it.
+
+> Tip: Hold **Ctrl** and click objects with the right button to collect them. The menu stays closed until you right-click without **Ctrl**.
+
+# Settings and help {#help}
+**Settings** changes the language (German or English) and the colour theme: light, dark or like Windows. Reports and drawings always stay light.
+
+![The help window in the program](helpwin)
+
+The tab **Help** has four entries:
+- **Manual** opens this text inside the program, with a search. **F1** opens the chapter for the tab you see.
+- **Help file (.chm)** opens the Windows help file with all pictures. It is part of the Windows program.
+- **Shortcuts** shows all keys at a glance.
+- **About** shows the version.
+
+## If the help file shows empty pages
+Windows blocks .chm files that come from the internet or from a network drive. Right-click the file, choose **Properties**, tick **Unblock**, and open it again. Keep the file on a local drive.
+
+# Example: a family house in ten steps {#example}
+The video “A family house in ten steps” shows this project from the empty plan to the finished drawings. The house has a cellar, a ground floor and two upper floors, a Bosch split heat pump, six floor heating zones and sixteen radiators.
+
+## Step 1: create and save
+**Building**, **New house**. Enter an inner length of 10.8 m and a width of 9 m. Type the project name, and save the project file with **Ctrl+S**. Save again after every step.
+
+## Step 2: upper floors
+First floor: four bedrooms, two bathrooms and a landing. Second floor: three rooms, one bathroom and a landing. Add doors, windows and the stairs.
+
+![First floor of the example](ex-floor1)
+
+## Step 3: ground floor
+Kitchen, dining room, living room, study, bedroom and hall. Add the front door in the hall and the terrace door in the living room. Click each room with **Floor zone** to get six zones.
+
+![Ground floor of the example](ex-ground)
+
+## Step 4: cellar
+Technical room with the use **Plant room**, storage, cellar store, cellar hall, and the wash room with washing machine and dryer.
+
+![Cellar of the example](ex-cellar)
+
+## Step 5: technical room
+Riser shaft, hot water tank, manifold in the hall, outdoor unit beside the house, and sixteen radiators. Assign the heat pump and the radiators from the main database.
+
+![The technical room of the example](ex-plant)
+
+## Step 6: pipes and insulation
+The pipes are routed by themselves. Check material, friction, velocity and insulation in the tab **System**. Click **Add what is missing**. Then add the roof, the solar fields and the electrical layout.
+
+![The pipes of the example](ex-pipes)
+
+## Step 7: clash test
+Look for common causes. In the example, the door of the living room opens into the manifold. Moving the door solves all entries of this kind at once.
+
+## Step 8: bill of materials
+Open the list at the bottom, check the placeholders, and save it as CSV for Excel.
+
+## Step 9: drawings and models
+Export floor plans, schematic, 3D DXF, STL, OBJ and IFC4, and print the report.
+
+## Step 10: summary
+Read the key figures, the points to remember and the possible error sources, and save the state as a revision.
+
+# Practical hints {#hints}
+## Do
+- Enter the real heat load to DIN EN 12831 before you choose the heat pump.
+- Enter the pressure losses from the data sheets. Without them the pump head is only a minimum.
+- Place the riser shaft and the stairs before the radiators.
+- Load only the product groups you need.
+- Check doors and windows again after every new appliance.
+- Check the noise of the outdoor unit and its distance to the neighbour.
+- Give a revision to every state that leaves your office.
+
+## Don't
+- Don't order from placeholders.
+- Don't ignore warnings because the number of errors is zero.
+- Don't take 600 mm as a rule for every door. Escape routes and wheelchair access need more.
+- Don't tilt a pump without looking at its manual. The shaft must usually stay horizontal.
+- Don't edit the databases of the kit while the designer reads them.
+
+## Potential error sources
+| Source | Effect | What to do |
+| Heat demand from W/m² | Heat pump and radiators too large or too small | Enter the calculated heat load |
+| Missing pressure losses | Pump head too low | Take them from the data sheets |
+| Radiator output at the wrong temperature | Rooms stay cold | Assign a product and read the checks |
+| Placeholder sizes | Clashes appear only after the real product is chosen | Repeat the clash test after assigning |
+| Clear spaces missing in the catalogue | No room for service | Enter own clear spaces |
+| Supply and return swapped at a generator | Wrong connection on site | Choose the connections in the properties, compare with the manual |
+| Insulation thickness | Heat loss or no space | Check the building regulation, then repeat the clash test |
+| Scale and units after export | Wrong sizes in CAD | Check one known length after opening |
+
+## Before you send the project
+1. No errors in **Checks**, and every warning solved or explained.
+2. No clashes, or a written reason for each one.
+3. No placeholders left in the bill of materials.
+4. **Summary** read, and open points agreed with the client.
+5. Project cleaned up, state saved as a revision, project file archived.
+
+# Shortcuts {#keys}
+| Key | Action |
+| F1 | Manual, at the chapter for the tab you see |
+| Ctrl+O, Ctrl+S | Open or save a project file |
+| Ctrl+Z, Ctrl+Y | Undo, redo |
+| Del | Delete the selection |
+| Esc | End the current tool, then clear the selection |
+| Ctrl+A | Select everything |
+| Ctrl+click, Ctrl+right-click | Add to or take out of the selection |
+| T | Assign or replace the product |
+| I | Insert a product |
+| R | Turn by 90°, also while placing a product |
+| K | Tilt a component on a pipe by 90° |
+| Arrow keys | Move the selection by the grid step, with Shift by 1 cm |
+| Page up, Page down | Move the selection up or down |
+| Shift+drag | In 3D: move only up or down. In the schematic: selection window. |
+| M | Measure point to point |
+| G, D | Coarse, fine geometry |
+| F, Z | Fit all, zoom to selection |
+| +, − | Zoom in, zoom out |
+| 1 to 7, P | Front, back, left, right, top, bottom, isometric, perspective |
+| Ctrl+F1 | Show or hide the ribbon |
+
+# Limits and troubleshooting {#limits}
+## Limits of this version
+- It calculates water heating distributors. Ventilation, sanitary and cooling products can be placed, but they are not calculated.
+- Losses of bends, tees and parts without a product use generic values, marked as estimates.
+- The databases contain no pump curves. The program shows the required flow and head, but it cannot confirm that a pump reaches them.
+- Shapes that a manufacturer describes only by formulas are drawn as a box or marked as a placeholder.
+- In a house, drinking water, drainage and the refrigerant limits are not planned.
+- The outline of the house is one rectangle, and one roof covers it. Dormers, L-shaped roofs and attached garages are not modelled.
+- Timber sizes and stairs are no structural calculation.
+- The heat yield of solar collectors is not calculated. PV cables are not routed.
+- Electrical cables are not part of the clash test.
+
+## Troubleshooting
+| What you see | What to do |
+| “Not saved here” in the title bar | Open the file directly in Edge or Chrome, not in a preview |
+| “Saved, but backup folder not available” | Open the backup window and choose **Allow access again** |
+| The database is the front end of the kit | Choose VDI_Backend.accdb, not the program file of the kit |
+| The database is too large for this browser | Use the main database file and load only the groups you need |
+| A part is grey in the tab Insert | It is not in the opened database. Open another one. |
+| A product is not in the list | Clear the filters. Its catalogue may give no DN or PN. |
+| The pump head shows “>” | Enter the missing pressure losses listed in the checks |
+| An object cannot be moved | It belongs to a room of the house (move it in the plan) or to a bundle, **Drag moves** is off, or **Orbit** is on |
+| The own window does not open | Allow pop-ups for this file in the browser |
+| The drawing is empty or far away | Press **F** |
+| The help file shows empty pages | Unblock it, see the chapter on settings and help |
+
+# Glossary {#glossary}
+| Term | Meaning |
+| VDI 3805 | Guideline for the exchange of product data in building services. Each part (Blatt) covers one product group. |
+| 970.02, 970.03 | Records of the coarse and the fine geometry in a catalogue |
+| DN, PN | Nominal size and pressure rating |
+| kvs, kv | Flow in m³/h through a fully open valve, or at the present setting, at a pressure loss of 1 bar |
+| Authority | Share of the control valve in the pressure loss of its circuit. Higher means better control. |
+| Spread | Difference between supply and return temperature |
+| Head | Pressure a pump must deliver, in metres of water |
+| Reverse return | Pipe layout with the same length for every consumer (Tichelmann) |
+| Riser shaft | Place where all pipes pass through the storeys |
+| Envelope | Box around an object, used for distances and clashes |
+| Clear space | Area that must stay free for service, doors or windows |
+| IFC | Open format for building models |
+| Bundle | Fixed unit of several products |
+| .vedcat | Main database file of the designer |
+| .ved.json | Project file of the designer |

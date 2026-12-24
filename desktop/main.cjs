@@ -1,11 +1,15 @@
 // Desktop window for the designer. The page is the same single file as in the browser and has no access to Node.
 const { app, BrowserWindow, dialog, Menu, net, protocol, screen, session, shell } = require('electron');
+const { existsSync } = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
 // An own address keeps saved projects and backups in one place, wherever the program is installed.
 protocol.registerSchemesAsPrivileged([{ scheme: 'designer', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 const HOME = 'designer://app/index.html';
+/** The help file with pictures, put in by the setup when desktop/help held one. Windows opens it with its own help viewer. */
+const HELP = 'designer://app/help.chm';
+const helpFile = () => path.join(app.isPackaged ? process.resourcesPath : __dirname, 'help', 'VDI-3805-BIM-Engineering-Designer.chm');
 const ALLOWED = new Set(['fileSystem', 'fullscreen', 'clipboard-sanitized-write', 'persistent-storage']);
 
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -19,6 +23,7 @@ else {
     win.once('ready-to-show', () => { win.maximize(); win.show(); });
     win.on('closed', () => { win = null; });
     win.webContents.setWindowOpenHandler(({ url, frameName }) => {
+      if (url === HELP) { shell.openPath(helpFile()).then((e) => { if (e) dialog.showErrorBox('CHM', e); }); return { action: 'deny' }; }
       if (/^https:\/\//.test(url)) shell.openExternal(url);
       // Windows of the program that the user puts beside it or on the next monitor. They stay in front of the main window and close with it.
       if (url === 'about:blank' && frameName.startsWith('ved-')) return { action: 'allow', overrideBrowserWindowOptions: { parent: win, minWidth: 560, minHeight: 360, backgroundColor: '#17252b', autoHideMenuBar: true } };
@@ -43,7 +48,12 @@ else {
   app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
   app.on('window-all-closed', () => app.quit());
   app.whenReady().then(() => {
-    protocol.handle('designer', (request) => (new URL(request.url).pathname === '/index.html' ? net.fetch(pathToFileURL(path.join(__dirname, 'app', 'index.html')).href) : new Response(null, { status: 404 })));
+    protocol.handle('designer', (request) => {
+      const { pathname } = new URL(request.url);
+      if (pathname === '/index.html') return net.fetch(pathToFileURL(path.join(__dirname, 'app', 'index.html')).href);
+      // Only the answer whether the help file is there; the window handler above opens it.
+      return new Response(null, { status: pathname === '/help.chm' && existsSync(helpFile()) ? 200 : 404 });
+    });
     // Nothing is loaded from the internet, dictionaries included.
     session.defaultSession.setSpellCheckerEnabled(false);
     session.defaultSession.setPermissionRequestHandler((_, permission, done) => done(ALLOWED.has(permission)));

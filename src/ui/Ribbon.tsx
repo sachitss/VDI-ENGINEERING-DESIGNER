@@ -1,11 +1,13 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useApp } from './context';
+import { tipFor } from './tips';
 
 /** Drawn on a 24 × 24 grid; `a` parts get the accent colour. */
 const ICON: Record<string, [line: string, a?: string]> = {
   new: ['M6 3h8l4 4v14H6zM14 3v4h4', 'M12 11v6M9 14h6'], open: ['M3 19V5h6l2 3h9v3M3 19l3-8h15l-3 8z'], save: ['M4 4h13l3 3v13H4zM8 4v5h8V4M7 20v-7h10v7'],
   undo: ['M9 6L4 11l5 5M4 11h10a5 5 0 010 9h-3'], redo: ['M15 6l5 5-5 5M20 11H10a5 5 0 000 9h3'], del: ['M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5M14 11v5'],
   library: ['M4 5h16v14H4zM4 10h16M4 14.5h16M10 5v14'], legend: ['M4 7h6M4 12h6M4 17h6', 'M13 7h7M13 12h7M13 17h7'], material: ['M12 3l8 4.5v9L12 21l-8-4.5v-9z', 'M4 7.5l8 4.5 8-4.5M12 12v9'],
+  manual: ['M4 5c3-1.500 6-1 8 1v14c-2-2-5-2.500-8-1zM20 5c-3-1.500-6-1-8 1v14c2-2 5-2.500 8-1z', 'M6.500 9h3M6.500 12h3M14.500 9h3M14.500 12h3'], chm: ['M5 3h14v18H5zM8 3v18', 'M11.500 9.500a2.200 2.200 0 1 1 3 2c-.8.4-1 .8-1 1.700M13.500 16v.1'],
   schema: ['M3 8h5M16 8h5M8 4v8l8-8v8z', 'M3 18h7M14 18h7M12 16a2 2 0 100 4 2 2 0 000-4'], fit: ['M3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5', 'M8 8h8v8H8z'],
   front: ['M8 8l3-4h10v10l-4 3M17 8l4-4', 'M4 8h13v12H4z'], back: ['M4 8h13v12H4zM4 8l4-4M17 20l4-4M17 8l4-4', 'M8 4h13v12'], left: ['M8 4h13v12l-4 4M17 8l4-4M4 8h13v12H4', 'M4 8l4-4v12l-4 4z'],
   right: ['M4 8h13v12H4zM4 8l4-4h13', 'M17 8l4-4v12l-4 4z'], top: ['M4 8v12h13l4-4V4M17 8v12', 'M4 8l4-4h13l-4 4z'], bottom: ['M17 20V8H4v12M4 8l4-4h13v12M17 8l4-4', 'M4 20l4-4h13l-4 4z'],
@@ -79,18 +81,35 @@ export interface RibbonTab { id: string; label: string; groups: RibbonGroup[] }
 export interface RibbonGroup { label: string; items: Command[]; fields?: ReactNode }
 
 /** Groups of large buttons and columns of three small ones, in the order of the list. */
-function Group({ label, items, fields }: RibbonGroup) {
+function Group({ label, items, fields, tab, tipOf }: RibbonGroup & { tab: string; tipOf: (tab: string, c: Command) => string }) {
   const blocks: Command[][] = [];
   for (const c of items) { const last = blocks[blocks.length - 1]; if (!c.big && last && !last[0]!.big && last.length < 3) last.push(c); else blocks.push([c]); }
   const button = (c: Command) => (
-    <button key={c.label} className={c.big ? 'rb big' : 'rb'} aria-pressed={c.on} disabled={!!c.off} title={c.off || c.hint || (c.key ? `${c.label} (${c.key})` : c.label)} onClick={c.run}><RibbonIcon name={c.icon} /><span>{c.label}</span></button>
+    <button key={c.label} className={c.big ? 'rb big' : 'rb'} aria-pressed={c.on} disabled={!!c.off} data-tip={JSON.stringify([c.label, c.key ?? '', tipOf(tab, c), c.off || ''])} onClick={c.run}><RibbonIcon name={c.icon} /><span>{c.label}</span></button>
   );
   return <div className="rgroup" role="group" aria-label={label}><div className="ritems">{fields}{blocks.map((b, i) => (b[0]!.big ? button(b[0]!) : <div className="rcol" key={i}>{b.map(button)}</div>))}</div><div className="rlabel">{label}</div></div>;
 }
 
 export function Ribbon({ tabs, quick, collapsed, setCollapsed }: { tabs: RibbonTab[]; quick: Command[]; collapsed: boolean; setCollapsed: (c: boolean) => void }) {
-  const { t } = useApp();
+  const { t, lang } = useApp();
   const [tab, setTab] = useState(tabs[0]!.id);
+  const [tip, setTip] = useState<{ text: [label: string, key: string, tip: string, off: string]; x: number; y: number } | null>(null);
+  const body = useRef<HTMLDivElement>(null);
+  const over = useRef<Element | null>(null);
+  const timer = useRef(0);
+  const close = () => { clearTimeout(timer.current); over.current = null; setTip(null); };
+  /** Shows the tooltip of the button at this place. Buttons that are off send no events themselves, so the place is compared. */
+  const point = (x: number, y: number) => {
+    const at = [...body.current!.querySelectorAll('[data-tip]')].find((e) => { const r = e.getBoundingClientRect(); return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; }) ?? null;
+    if (at === over.current) return;
+    const quick = !!tip;
+    close();
+    over.current = at;
+    if (at) timer.current = window.setTimeout(() => show(at), quick ? 60 : 450);
+  };
+  const show = (at: Element) => { const r = at.getBoundingClientRect(); setTip({ text: JSON.parse((at as HTMLElement).dataset.tip!), x: Math.max(8, Math.min(r.left, innerWidth - 330)), y: body.current!.getBoundingClientRect().bottom + 4 }); };
+  useEffect(() => { close(); return () => clearTimeout(timer.current); }, [tab, collapsed]);
+  const tipOf = (id: string, c: Command) => c.hint ?? tipFor(id, c.label, lang);
   const now = tabs.find((x) => x.id === tab) ?? tabs[0]!;
   const move = (e: React.KeyboardEvent) => {
     const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
@@ -108,7 +127,8 @@ export function Ribbon({ tabs, quick, collapsed, setCollapsed }: { tabs: RibbonT
         </div>
         <button className="rfold" title={t('Menüband ein- oder ausklappen (Strg+F1)', 'Show or hide the ribbon (Ctrl+F1)')} aria-label={t('Menüband ein- oder ausklappen', 'Show or hide the ribbon')} aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)}><svg viewBox="0 0 24 24" className="ri" aria-hidden><path d={collapsed ? 'M6 9l6 6 6-6' : 'M6 15l6-6 6 6'} /></svg></button>
       </div>
-      {!collapsed && <div className="rbody" role="tabpanel" aria-label={now.label}>{now.groups.map((g) => <Group key={`${now.id} ${g.label}`} {...g} />)}</div>}
+      {!collapsed && <div ref={body} className="rbody" role="tabpanel" aria-label={now.label} onPointerMove={(e) => { if (e.pointerType === 'mouse') point(e.clientX, e.clientY); }} onPointerLeave={close} onPointerDown={close} onFocus={(e) => { if (e.target.matches('[data-tip]:focus-visible')) { close(); show(e.target); } }} onBlur={close}>{now.groups.map((g) => <Group key={`${now.id} ${g.label}`} {...g} tab={now.id} tipOf={tipOf} />)}</div>}
+      {tip && <div className="tip" role="tooltip" style={{ left: tip.x, top: tip.y }}><b>{tip.text[0]}{tip.text[1] && <kbd>{tip.text[1]}</kbd>}</b>{tip.text[2] && <p>{tip.text[2]}</p>}{tip.text[3] && <p className="why">{t('Jetzt nicht möglich', 'Not available now')}: {tip.text[3]}</p>}</div>}
     </div>
   );
 }

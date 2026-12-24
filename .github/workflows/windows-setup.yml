@@ -8,8 +8,8 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with: { node-version: 24 }
       - run: npm ci
       - run: npm run build
@@ -37,7 +37,7 @@ jobs:
           if (Test-Path $exe) { throw 'not removed' }
           if (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\VDI 3805 BIM Engineering Designer.lnk") { throw 'shortcut left' }
           "setup test passed"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: windows-setup
