@@ -1,3 +1,4 @@
+import { electricProps, EquipButtons } from './Electric';
 import { addStorey, area, badRooms, copyRooms, editBuilding, editHeater, editItem, editRoom, editStorey, removeHouse, surface } from '../core/building';
 import { radiatorOutputs } from '../core/radiator';
 import { LOOP, USE_ORDER } from '../core/house';
@@ -17,7 +18,7 @@ import { Fold, ProductData } from './ProductData';
 
 export const USE: Record<RoomUse, [string, string]> = {
   plant: ['Technikraum', 'Plant room'], storage: ['Lager', 'Storage'], laundry: ['Waschküche', 'Wash room'], living: ['Wohnzimmer', 'Living room'], dining: ['Esszimmer', 'Dining room'], kitchen: ['Küche', 'Kitchen'],
-  study: ['Arbeitszimmer', 'Study'], bedroom: ['Schlafzimmer', 'Bedroom'], bath: ['Bad', 'Bathroom'], hall: ['Flur', 'Hall'], other: ['Raum', 'Room'],
+  study: ['Arbeitszimmer', 'Study'], bedroom: ['Schlafzimmer', 'Bedroom'], bath: ['Bad', 'Bathroom'], hall: ['Flur', 'Hall'], garage: ['Garage', 'Garage'], other: ['Raum', 'Room'],
 };
 export const ITEM_NAME: Record<ItemKind, [string, string]> = { washer: ['Waschmaschine', 'Washing machine'], dryer: ['Trockner', 'Dryer'], sink: ['Waschbecken', 'Sink'], freezer: ['Gefrierschrank', 'Freezer'], shelf: ['Regal', 'Shelf'] };
 /** Names a new room and counts up when the name is taken. */
@@ -138,6 +139,8 @@ export function houseProps(d: Design, id: string): (() => React.ReactNode) | nul
   if (!b) return null;
   if (id === 'stairs') return () => <StairManager />;
   if (b.stairs?.some((x) => x.id === id)) return () => <StairProps id={id} />;
+  const el = electricProps(d, id);
+  if (el) return el;
   const roof = roofProps(d, id);
   if (roof) return roof;
   if (b.storeys.some((s) => s.rooms.some((r) => r.id === id))) return () => <RoomProps id={id} />;
@@ -176,7 +179,7 @@ function RoomProps({ id }: { id: string }) {
     <p className="muted">{t('Fläche mal eingegebener Wert. Das ersetzt keine Heizlastberechnung nach DIN EN 12831.', 'Area times the entered value. This does not replace a heat load calculation to EN 12831.')}</p>
   </section>
   <Fold id="roomheaters" title={t('Heizflächen', 'Heaters')} note={`${own.length}`} open>{own.map((x) => <Row key={x.id} label={x.name}><button className="link" onClick={() => select(x.id)}>{fmt(lang, x.kw * 1000, 0)} W</button></Row>)}{!own.length && <p className="muted">{t('Keine.', 'None.')}</p>}</Fold>
-  <section><Remove id={id} label={t('Raum mit Inhalt löschen', 'Delete room and contents')} /></section></div>;
+  <section><Remove id={id} label={t('Raum mit Inhalt löschen', 'Delete room and contents')} /></section><Fold id="roomequip" title={t('Elektro ausstatten', 'Electrical equipment')}><EquipButtons rooms={[id]} /></Fold></div>;
 }
 
 function StoreyProps({ id }: { id: string }) {

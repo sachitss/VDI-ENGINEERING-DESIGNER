@@ -1,6 +1,7 @@
 import { moveStair, removeStair } from './stairs';
 import { DOOR_HEAD, WINDOW } from './openings';
 import { cloneDesign } from './edit';
+import { moveFixture, removeFixtures } from './fixtures';
 import type { Building, CircuitInput, ConsumerInput, Design, HouseRoom, Item, ItemKind, Opening, Placement, RoomUse, Storey } from './model';
 import { moveOnRoof, onRoofId, removeOnRoof } from './roof';
 import { circuitTemplate, uid } from './template';
@@ -12,7 +13,7 @@ const round = (v: number) => Math.round(v * 1000) / 1000 || 0;
 export const area = (r: HouseRoom): number => r.l * r.w;
 
 /** Usual heat demand in W/m² for a first estimate, to be replaced by a heat load calculation. */
-export const DEMAND: Record<RoomUse, number> = { living: 45, dining: 45, kitchen: 45, study: 45, bedroom: 40, bath: 70, hall: 30, laundry: 30, plant: 0, storage: 0, other: 40 };
+export const DEMAND: Record<RoomUse, number> = { living: 45, dining: 45, kitchen: 45, study: 45, bedroom: 40, bath: 70, hall: 30, laundry: 30, plant: 0, storage: 0, garage: 0, other: 40 };
 export const ITEM_SIZE: Record<ItemKind, [number, number, number]> = { washer: [600, 600, 850], dryer: [600, 600, 850], sink: [600, 500, 900], freezer: [600, 650, 1800], shelf: [1200, 400, 2000] };
 /** Direction into the room and along the back of something with the given turns. */
 export const FACE: [number, number][] = [[0, 1], [-1, 0], [0, -1], [1, 0]];
@@ -240,6 +241,7 @@ export function editHeater(d: Design, id: string, patch: Partial<Placement>): De
 export function moveTo(d: Design, storey: string, id: string, x: number, y: number): Design | null {
   if (onRoofId(d.building, id)) return moveOnRoof(d, id, x, y);
   if (d.building?.stairs?.some((s) => s.id === id)) return moveStair(d, id, x, y);
+  if (d.building?.fixtures?.some((s) => s.id === id)) return moveFixture(d, storey, id, x, y);
   return edit(d, (b, next) => {
     const s = storeyOf(b, storey);
     const r = roomAt(s, x, y);
@@ -333,6 +335,7 @@ export function removeHouse(d: Design, id: string): Design | null {
   const without = removeOnRoof(d, id);
   if (without) return without;
   if (d.building?.stairs?.some((s) => s.id === id)) return removeStair(d, id);
+  if (d.building?.fixtures?.some((s) => s.id === id)) return removeFixtures(d, [id]);
   return edit(d, (b, next) => {
     const heaters = (keep: (u: ConsumerInput, cid: string) => boolean) => {
       for (const c of next.circuits) c.consumers = c.consumers.filter((u) => keep(u, c.id));

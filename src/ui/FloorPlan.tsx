@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { addHeater, addItem, addManifold, addOpening, addOutdoor, addRoom, editBuilding, editRoom, frameOf, inRoom, ITEM_SIZE, manifoldLength, moveTo, onRoomWall, roomAt, TANK, wallsOf } from '../core/building';
 import { arranged, moveBy, toggle } from '../core/arrange';
 import type { Vec3 } from '../core/geometry';
-import type { Design, HouseRoom, ItemKind, StairType, Storey } from '../core/model';
+import { addFixture, FIXTURES, isFixture, seatOf, sizeOf } from '../core/fixtures';
+import type { Design, FixtureKind, HouseRoom, ItemKind, StairType, Storey } from '../core/model';
 import { addStair, canStair, stairsOf } from '../core/stairs';
 import { TRADES } from './trades';
 import { addFitting, addSolar, FITTING, MODULE, onRoofId, roofOf } from '../core/roof';
@@ -95,6 +96,7 @@ export function FloorPlan({ fit }: { fit: number }) {
     else if (draw === 'shaft') { change(editBuilding(design, { shaft: { x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 } })); select('shaft'); setDraw(null); }
     else if (draw === 'outdoor') { change(addOutdoor(design, x, y)); setDraw(null); }
     else if (draw === 'manifold') { const d = addManifold(design, st.id, x, y); setNote(d ? '' : refuse.manifold); if (d) { change(d); setDraw(null); } }
+    else if (isFixture(draw)) done(addFixture(design, st.id, draw, FIXTURES[draw].name[k], x, y), FIXTURES[draw].outside ? t('In einen Raum oder außen neben das Haus klicken.', 'Click in a room or outside beside the house.') : refuse.none);
     else if (isItem(draw)) { const r = addItem(design, st.id, draw, ITEM_NAME[draw][lang === 'de' ? 0 : 1], x, y); done(r, refuse.none); }
   };
 
@@ -110,6 +112,7 @@ export function FloorPlan({ fit }: { fit: number }) {
     const r = roomAt(st, x, y);
     const wall = (size: readonly number[]) => { if (!r) return null; const p = onRoomWall(b, r, x, y, size, 0.03); return box(p.x, p.y, size[0]! / 1000, size[1]! / 1000, p.turns); };
     const free = (size: readonly number[]) => { if (!r) return null; const p = inRoom(b, r, x, y, size); return box(p.x, p.y, size[0]! / 1000, size[1]! / 1000); };
+    const part = (kind: FixtureKind, size: readonly [number, number, number], turns: 0 | 1 | 2 | 3) => { const p = seatOf(b, st, kind, x, y, size, turns); return p && box(p.x, p.y, Math.max(0.12, size[0] / 1000), Math.max(0.12, size[1] / 1000), p.turns); };
     const moving = act.current?.mode === 'move' && act.current.moved ? act.current.id : undefined;
     const inWall = (door: boolean, width: number) => {
       const w = wallsOf(b, st).filter((q) => door || q.outer).map((q) => ({ q, d: Math.abs((q.dir ? x : y) - q.at), u: q.dir ? y : x })).filter((q) => q.d < 0.8 && q.u > q.q.from - 0.3 && q.u < q.q.to + 0.3).sort((p, q) => p.d - q.d)[0];
@@ -128,6 +131,8 @@ export function FloorPlan({ fit }: { fit: number }) {
       if (b.stairs?.some((q) => q.id === moving)) { const d = moveTo(design, st.id, moving, x, y); return d && outline(d, moving); }
       const o = st.openings.find((q) => q.id === moving);
       if (o) return inWall(o.kind === 'door', o.width);
+      const fx = b.fixtures?.find((q) => q.id === moving);
+      if (fx) return part(fx.kind, sizeOf(fx), fx.turns);
       const spot = sol.geo.spots.get(moving);
       if (spot) { const [m, n] = [spot.box.min, spot.box.max]; const [dx, dy] = [x - act.current!.from[0] + frame.ox, y - act.current!.from[1] + frame.oy]; return box((m[0] + n[0]) / 2 + dx, (m[1] + n[1]) / 2 + dy, n[0] - m[0], n[1] - m[1]); }
       if (moving === 'shaft' || moving === 'outdoor' || moving === 'gen') return box(x, y, 0.5, 0.5);
@@ -150,6 +155,7 @@ export function FloorPlan({ fit }: { fit: number }) {
     if (draw === 'outdoor') return box(x, y, 1.3, 0.55);
     if (draw === 'door' || draw === 'window') return inWall(draw === 'door', drawing[draw]);
     if (stairType(draw)) { const r = addStair(design, st.id, stairType(draw)!, '', x, y); return r && outline(r.design, r.id); }
+    if (isFixture(draw)) return part(draw, FIXTURES[draw].size, draw === 'car' && r && r.l > r.w ? 1 : 0);
     return isItem(draw) ? wall(ITEM_SIZE[draw]) : null;
   })();
 
@@ -162,7 +168,7 @@ export function FloorPlan({ fit }: { fit: number }) {
     if (side === 2) return { x: r.x, y: r.y, l: r.l, w: q[1] - r.y };
     return { x: q[0], y: r.y, l: r.x + r.l - q[0], w: r.w };
   };
-  const movable = (id: string) => st === ROOF ? onRoofId(b, id) : id === 'shaft' || id === 'outdoor' || (id === 'gen' && !!b.outdoor) || id.startsWith('manifold:') || b.items.some((i) => i.id === id) || !!b.stairs?.some((q) => q.id === id && q.storey === st.id) || st.openings.some((o) => o.id === id) || sol.geo.spots.has(id) || design.circuits.some((c) => c.type !== 'floor' && c.consumers.some((u) => `${c.id}.${u.id}` === id));
+  const movable = (id: string) => st === ROOF ? onRoofId(b, id) : id === 'shaft' || id === 'outdoor' || (id === 'gen' && !!b.outdoor) || id.startsWith('manifold:') || b.items.some((i) => i.id === id) || !!b.fixtures?.some((i) => i.id === id && i.storey === st.id) || !!b.stairs?.some((q) => q.id === id && q.storey === st.id) || st.openings.some((o) => o.id === id) || sol.geo.spots.has(id) || design.circuits.some((c) => c.type !== 'floor' && c.consumers.some((u) => `${c.id}.${u.id}` === id));
 
   /** The object under the pointer. A radiator below a window or a part in a doorway wins over the opening. */
   const under = (e: React.MouseEvent) => {
@@ -227,6 +233,7 @@ export function FloorPlan({ fit }: { fit: number }) {
         : draw === 'pv' || draw === 'thermal' || draw === 'roofWindow' || draw === 'chimney' || draw === 'vent' ? t('Stelle auf dem Dach anklicken. Esc beendet.', 'Click a place on the roof. Esc ends.')
         : stairType(draw) ? t('In den Raum klicken, in dem die Treppe beginnt. Sie dreht sich in die passende Lage. Esc beendet.', 'Click in the room where the stair starts. It turns itself to fit. Esc ends.')
         : draw === 'outdoor' ? t('Neben das Haus klicken. Das Gerät stellt sich vor die nächste Außenwand.', 'Click beside the house. The unit goes in front of the nearest outer wall.')
+          : isFixture(draw) ? `${FIXTURES[draw].name[lang === 'de' ? 0 : 1]}: ${FIXTURES[draw].mount === 'wall' ? t('neben eine Wand klicken', 'click next to a wall') : t('Platz im Raum anklicken', 'click a place in the room')}${FIXTURES[draw].outside ? t(', auch außen am Haus', ', also outside the house') : ''}. ${t('Esc beendet.', 'Esc ends.')}`
           : draw === 'dhw' ? t('Platz im Raum anklicken. Esc beendet.', 'Click a place in the room. Esc ends.') : t('Neben eine Wand klicken. Esc beendet.', 'Click next to a wall. Esc ends.'));
 
   return (

@@ -297,7 +297,7 @@ export interface Group {
   parts?: string[];
 }
 
-export type RoomUse = 'plant' | 'storage' | 'laundry' | 'living' | 'dining' | 'kitchen' | 'study' | 'bedroom' | 'bath' | 'hall' | 'other';
+export type RoomUse = 'plant' | 'storage' | 'laundry' | 'living' | 'dining' | 'kitchen' | 'study' | 'bedroom' | 'bath' | 'hall' | 'garage' | 'other';
 /** Rectangular room between wall axes. The corner x, y is the one next to the origin of the building. */
 export interface HouseRoom {
   id: string; name: string; use: RoomUse; x: number; y: number; l: number; w: number;
@@ -366,6 +366,10 @@ export interface Building {
   stairs?: Stair[];
   /** Pipes between the solar thermal fields and a hot water tank. Absent while there are none. */
   solarLoop?: SolarLoop;
+  /** Electrical, automation, security, data and garage parts. Absent while there are none. */
+  fixtures?: Fixture[];
+  /** Values that differ from the usual ones. */
+  electric?: Partial<Electric>;
   /** Where the house stands. Absent until it is entered. */
   site?: Site;
 }
@@ -438,6 +442,49 @@ export interface SolarField {
   product?: ProductSnapshot;
   /** Places of the grid without a module, counted row by row from the upper left. */
   skip?: number[];
+}
+export type PowerKind = 'meter' | 'board' | 'subBoard' | 'socket' | 'socket2' | 'socketCee' | 'cooker' | 'fixed' | 'switch' | 'switch2' | 'changeover' | 'light' | 'wallLight' | 'floodLight' | 'inverter' | 'battery' | 'wallbox';
+export type AutoKind = 'station' | 'roomController' | 'presence' | 'windowContact' | 'co2' | 'leak' | 'blind' | 'weather' | 'pushButton' | 'energyMeter' | 'display';
+export type SafeKind = 'alarmPanel' | 'smoke' | 'heatDetector' | 'coDetector' | 'callPoint' | 'siren' | 'motion' | 'doorContact' | 'camera' | 'intercom' | 'reader';
+export type DataKind = 'rack' | 'outlet' | 'tv' | 'accessPoint' | 'recorder';
+export type GarageKind = 'car' | 'gateDrive' | 'workbench' | 'cabinet' | 'heavyRack' | 'tyreRack' | 'ceilingRack' | 'bikes' | 'drain' | 'garageVent' | 'bollard';
+export type FixtureKind = PowerKind | AutoKind | SafeKind | DataKind | GarageKind;
+/** One device or part in the house. Absent values are the usual ones of its kind or not known. */
+export interface Fixture {
+  id: string; kind: FixtureKind; name: string; storey: string;
+  /** Middle of the footprint, m. */
+  x: number; y: number; turns: 0 | 1 | 2 | 3;
+  /** Middle above the floor, m; ceiling and floor parts follow from their size. */
+  z?: number;
+  /** Width, depth, height, mm. */
+  size?: P3;
+  /** Load from the data sheet, W. */
+  watts?: number | null;
+  /** Own circuit name. Absent = shared out automatically. */
+  circuit?: string;
+  /** Fuse, A, and conductor, mm², of the circuit it belongs to. Absent = automatic. */
+  amps?: number; mm2?: number;
+  /** Camera: data rate in Mbit/s, angle of view in degrees, range in m, turn from the wall in degrees. */
+  mbit?: number | null; angle?: number | null; range?: number | null; aim?: number;
+  /** Automation station: inputs and outputs it has. */
+  io?: Partial<Record<'AI' | 'AO' | 'DI' | 'DO', number | null>>;
+}
+export type LayMethod = 'A2' | 'B2' | 'C';
+/** Rules of the electrical planning. They are entered by the engineer. */
+export interface Electric {
+  method: LayMethod;
+  /** Reduction for bundles and warm rooms, 0 to 1. */
+  factor: number;
+  /** Highest voltage drop in percent for light and for everything else. */
+  dropLight: number; dropOther: number;
+  /** Parts per circuit. */
+  sockets: number; lights: number;
+  /** Days that recordings are kept. */
+  days: number;
+  /** Power the switch can give to its devices, W. */
+  poe: number | null;
+  /** Functions of the building automation that were chosen. */
+  functions: string[];
 }
 /** Closed circuit between the collectors and the solar coil of a hot water tank. Losses come from data sheets; null = not entered. */
 export interface SolarLoop {

@@ -1,3 +1,5 @@
+import { CABLE, electricPlan, pointsOf, SIGNALS } from '../core/electric';
+import { FIXTURES } from '../core/fixtures';
 import type { Solution } from '../core/engine';
 import { billOfMaterials } from '../core/bom';
 import { partName } from '../products/registry';
@@ -15,7 +17,7 @@ const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 type Row = string[];
 export interface Table { title: string; head: string[]; rows: Row[]; numeric: number[] }
 
-export function tables(s: Solution, lang: Lang): { pumps: Table; consumers: Table; sections: Table; valves: Table; bom: Table; controls: Table; issues: Table } {
+export function tables(s: Solution, lang: Lang): { pumps: Table; consumers: Table; sections: Table; valves: Table; bom: Table; controls: Table; circuits: Table; points: Table; cables: Table; issues: Table } {
   const t = (de: string, en: string) => (lang === 'de' ? de : en);
   const f = (x: number | null | undefined, d = 1) => fmt(lang, x, d);
   const q = (k: keyof typeof QUALITY) => QUALITY[k][lang === 'de' ? 0 : 1];
@@ -55,6 +57,29 @@ export function tables(s: Solution, lang: Lang): { pumps: Table; consumers: Tabl
       title: t('Regelung', 'Controls'), numeric: [],
       head: [t('Kennz.', 'Tag'), t('Gerät', 'Device'), t('Raum', 'Room'), t('Gehört zu', 'Belongs to'), 'Signal', t('Regler', 'Controller'), t('Kabel, Vorschlag', 'Cable, proposal'), t('Produkt', 'Product')],
       rows: s.devices.map((v) => [v.tag, DEVICE[v.kind][lang === 'de' ? 0 : 1], v.room ? nm(v.room) : v.storey ? nm(v.storey) : v.kind === 'outdoorSensor' ? t('außen', 'outside') : '', v.on === 'gen' ? t('Anlage', 'System') : nm(v.on), SIGNAL[v.signal][lang === 'de' ? 0 : 1], v.to, v.cable, design.overrides[v.id]?.product ? `${design.overrides[v.id]!.product!.manufacturer} ${design.overrides[v.id]!.product!.name}` : '']),
+    },
+    circuits: {
+      title: t('Stromkreise', 'Circuits'), numeric: [3, 6, 7, 8, 9],
+      head: [t('Kreis', 'Circuit'), t('Verteiler', 'Board'), t('Teile', 'Parts'), t('Sicherung A', 'Fuse A'), t('Leitung mm²', 'Cable mm²'), t('FI Nr.', 'RCD no.'), t('Last W', 'Load W'), t('weitester Punkt m', 'farthest point m'), t('Leitung m', 'Cable m'), t('Spannungsfall %', 'Voltage drop %'), 'Status'],
+      rows: (electricPlan(design)?.circuits ?? []).map((c) => {
+        const n = new Map<string, number>();
+        for (const x of c.parts) { const k = FIXTURES[x.kind].name[lang === 'de' ? 0 : 1]; n.set(k, (n.get(k) ?? 0) + 1); }
+        return [c.name, c.board.name, [...n].map(([k, v]) => `${v} × ${k}`).join(', '), `${c.phases === 3 ? '3 × ' : ''}${c.amps}`, c.cable, c.rcd ? String(c.rcd) : '', c.kind === 'socket' || c.kind === 'feeder' ? '' : `${c.unknown ? '> ' : ''}${f(c.watts, 0)}`, f(c.far), f(c.length), f(c.drop, 2), c.problems.length ? t('prüfen', 'check') : t('im Grenzwert', 'within limits')];
+      }),
+    },
+    points: (() => {
+      const list = pointsOf(design, s.devices);
+      const sum = SIGNALS.map((k) => list.reduce((n, x) => n + (x.signals[k] ?? 0), 0));
+      return {
+        title: t('Datenpunkte der Gebäudeautomation', 'Data points of the building automation'), numeric: [2, 3, 4, 5, 6],
+        head: [t('Kennz.', 'Tag'), t('Gerät', 'Device'), ...SIGNALS, t('Station, Regler', 'Station, controller')],
+        rows: [...list.map((x) => { const v = s.devices.find((q) => q.id === x.id); return [x.tag, v ? DEVICE[v.kind][lang === 'de' ? 0 : 1] : x.name, ...SIGNALS.map((k) => (x.signals[k] ? String(x.signals[k]) : '')), x.to]; }), ...(list.length ? [['', t('Summe', 'Total'), ...sum.map(String), '']] : [])],
+      };
+    })(),
+    cables: {
+      title: t('Daten-, Steuer- und Meldeleitungen', 'Data, control and alarm cables'), numeric: [3],
+      head: [t('Von', 'From'), t('Nach', 'To'), t('Leitung, Vorschlag', 'Cable, proposal'), t('Länge m', 'Length m'), 'PoE'],
+      rows: (electricPlan(design)?.links ?? []).map((l) => [l.hub.name, l.part.name, CABLE[l.net], f(l.length), l.poe ? 'PoE' : '']),
     },
     issues: {
       title: t('Prüfergebnisse', 'Check results'), numeric: [],
@@ -105,7 +130,7 @@ footer{margin-top:26px;border-top:1px solid #cfd8dc;padding-top:10px;display:fle
 ${design.building ? design.building.storeys.map((x, i) => (x.rooms.length ? `<h2>${esc(x.name)}</h2>${planSvg(s, i, lang, x.name)}` : '')).join('') + (design.building.roof ? `<h2>${t('Dach', 'Roof')}</h2>${planSvg(s, design.building.storeys.length, lang, t('Dach', 'Roof'))}` : '') : ''}
 <h2>${t('Anlagenschema', 'System schematic')}</h2>${svg}
 <h2>${t('Systeme und Farben', 'Systems and colours')}</h2><table><thead><tr><th></th><th>Code</th><th>System</th><th>${t('Durchflussstoff nach DIN 2403', 'Medium after DIN 2403')}</th><th class=n>${t('Rohr m', 'Pipe m')}</th><th class=n>${t('AutoCAD-Farbe', 'AutoCAD colour')}</th></tr></thead><tbody>${systemTable(s).map(({ x, metres }) => `<tr><td><svg width="46" height="8"><line x1="0" x2="46" y1="4" y2="4" stroke="${onPaper(x.colour)}" stroke-width="4"${x.dashed ? ' stroke-dasharray="10 4"' : ''}/></svg></td><td>${esc(x.code)}</td><td>${esc(x.name[k])}</td><td>${x.din === undefined ? '' : esc(`${x.din} ${DIN[x.din].name[k]}, ${DIN[x.din].ral}`)}</td><td class=n>${f(metres)}</td><td class=n>${x.aci}</td></tr>`).join('')}</tbody></table><p>${esc(SCHEMES[design.library?.scheme ?? 'drawing'][k])}.</p>
-${table(T.pumps)}${table(T.valves)}${table(T.consumers)}${table(T.issues)}${table(T.sections)}${table(T.bom)}${T.controls.rows.length ? table(T.controls) : ''}
+${table(T.pumps)}${table(T.valves)}${table(T.consumers)}${table(T.issues)}${table(T.sections)}${table(T.bom)}${[T.controls, T.circuits, T.points, T.cables].map((x) => (x.rows.length ? table(x) : '')).join('')}
 ${list(t('Zu beachten', 'Points to remember'), O.remember)}${list(t('Mögliche Fehlerquellen', 'Potential error sources'), O.risks)}${list(t('Nächste Schritte', 'Next steps'), O.next)}
 <h2>${t('Verfahren', 'Methods')}</h2><p>${t('Rohrreibung: Darcy-Weisbach mit Reibungszahl nach Colebrook-White (laminar 64/Re, Übergang linear zwischen Re 2320 und 4000). Stoffwerte: reines Wasser, Dichte nach Kell, Viskosität nach Vogel, cp = 4,19 kJ/(kg·K). Ventile: Δp = 100 kPa · (V̇/kv)² · ρ/1000. Glykolgemische werden nicht berechnet.', 'Pipe friction: Darcy-Weisbach with the Colebrook-White friction factor (64/Re when laminar, linear transition between Re 2320 and 4000). Fluid: pure water, density after Kell, viscosity after Vogel, cp = 4.19 kJ/(kg·K). Valves: Δp = 100 kPa · (V̇/kv)² · ρ/1000. Glycol mixtures are not calculated.')}</p>
 <footer><span>${APP_NAME} ${VERSION}<br>Powered by${logos.length ? '' : ` ${POWERED_BY}`}</span>${logos.map((x) => `<img src="${esc(x)}" alt="">`).join('')}</footer></html>`;

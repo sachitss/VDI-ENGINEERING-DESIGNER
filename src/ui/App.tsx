@@ -43,6 +43,9 @@ import { FloorPlan } from './FloorPlan';
 import { freeRoom, HeaterFields, ITEM_NAME, RoomFields, USE } from './House';
 import { Dialog } from './Dialog';
 import { InsertDialog } from './InsertDialog';
+import { equip, FIXTURES } from '../core/fixtures';
+import type { FixtureKind } from '../core/model';
+import { FixturePick } from './Electric';
 import { LOOP_ID, newLoop, setLoop, tanksOf } from '../core/solarLoop';
 import { STAIR, STAIR_TYPES } from '../core/stairs';
 import { SHORT } from './Stairs';
@@ -331,6 +334,8 @@ export function App() {
     [t('Schema SVG', 'Schematic SVG'), 'svg', () => download('.svg', schematicSvg(sol, layoutSchematic(sol), lang), 'image/svg+xml')],
     [t('Stückliste CSV', 'Bill of materials CSV'), 'bom', () => download('_bom.csv', csv(tables(sol, lang).bom, lang), 'text/csv')],
     [t('Teilstrecken CSV', 'Sections CSV'), 'sections', () => download('_sections.csv', csv(tables(sol, lang).sections, lang), 'text/csv')],
+    [t('Stromkreise CSV', 'Circuits CSV'), 'circuits', () => download('_circuits.csv', csv(tables(sol, lang).circuits, lang), 'text/csv')],
+    [t('Datenpunkte CSV', 'Data points CSV'), 'points', () => download('_points.csv', csv(tables(sol, lang).points, lang), 'text/csv')],
     [t('Regelung CSV', 'Controls CSV'), 'controls', () => download('_controls.csv', csv(tables(sol, lang).controls, lang), 'text/csv')],
     [t('Grundrisse DXF', 'Floor plans DXF'), 'plans', () => download('_plans.dxf', planDxf(sol, lang, [...house!.storeys.map((_, i) => i).filter((i) => house!.storeys[i]!.rooms.length), ...(house!.roof ? [house!.storeys.length] : [])]), 'image/vnd.dxf')],
     [t('Grundriss SVG', 'Floor plan SVG'), 'plansvg', () => { const s = house!.storeys[storey] ?? { name: t('Dach', 'Roof') }; download(`_${s.name.replace(/[^\p{L}\p{N}]+/gu, '_')}.svg`, planSvg(sol, storey, lang, `${project.name}, ${s.name}`), 'image/svg+xml'); }],
@@ -479,6 +484,18 @@ export function App() {
     setToast({ text: `${t('Ergänzt', 'Added')}:\n${list.join('\n')}\n${t('Vorhandenes blieb unverändert. Rückgängig mit Strg+Z.', 'Nothing existing was changed. Undo with Ctrl+Z.')}`, bad: false });
   };
   const fallback = freeRoom(house, USE[drawing.use][lang === 'de' ? 0 : 1]);
+  const equipHouse = () => { const r = equip(design, house!.storeys.flatMap((s) => s.rooms.map((q) => q.id)), ['power', 'data', 'safe'], (k) => FIXTURES[k].name[lang === 'de' ? 0 : 1]); if (r.added) change(r.design); setToast({ text: r.added ? t(`${r.added} Teile gesetzt. Anzahl und Lage sind eigene Planungswerte. Rückgängig mit Strg+Z.`, `${r.added} parts placed. Number and place are own planning values. Undo with Ctrl+Z.`) : t('Alle Räume haben schon Teile.', 'All rooms already have parts.'), bad: false }); if (r.added) setView('floor'); };
+  const quick = (k: FixtureKind, icon: string, big?: boolean) => draws(k, icon, FIXTURES[k].name[lang === 'de' ? 0 : 1], FIXTURES[k].mount === 'wall' ? t('Neben eine Wand klicken', 'Click next to a wall') : t('Platz im Raum anklicken', 'Click a place in the room'), big, anyRoom);
+  const sheet = (icon: string, label: string, tab: BottomTab): Command => ({ icon, label, off: !house?.fixtures?.length && t('Zuerst Teile setzen', 'Place parts first'), on: panels.bottom && bottomTab === tab, run: () => { setBottomTab(tab); setPanels((p) => ({ ...p, bottom: true })); } });
+  const electrical: RibbonTab = { id: 'electric', label: t('Elektro und Automation', 'Electrical and automation'), groups: [
+    { label: t('Planung', 'Planning'), items: [
+      { icon: 'eplan', label: t('Elektroplanung', 'Electrical planning'), big: true, off: noHouse || anyRoom, on: selected === 'electric', hint: t('Regeln, Funktionen der Automation, Datennetz und Video', 'Rules, automation functions, data network and video'), run: () => { select('electric'); setPanels((p) => ({ ...p, right: true })); } },
+      { icon: 'equip', label: t('Räume ausstatten', 'Equip rooms'), big: true, off: noHouse || anyRoom, hint: t('Setzt Steckdosen, Schalter, Leuchten, Datendosen und Rauchwarnmelder nach Nutzung der Räume', 'Places sockets, switches, lights, data outlets and smoke alarms by the use of the rooms'), run: equipHouse }] },
+    { label: t('Häufige Teile', 'Common parts'), items: [quick('board', 'eboard', true), quick('socket2', 'esocket'), quick('switch', 'eswitch'), quick('light', 'elight'), quick('rack', 'erack'), quick('station', 'estation'), quick('camera', 'ecamera')] },
+    { label: t('Alle Teile', 'All parts'), fields: house && <FixturePick trades={['power', 'auto']} />, items: [] },
+    { label: t('Sicherheit und Daten', 'Security and data'), fields: house && <FixturePick trades={['safe', 'data']} />, items: [] },
+    { label: t('Auswertung', 'Lists'), items: [sheet('efuse', t('Stromkreise', 'Circuits'), 'circuits'), sheet('epoints', t('Datenpunkte', 'Data points'), 'points'), sheet('enet', t('Leitungen', 'Cables'), 'cables')] },
+  ] };
   const building: RibbonTab = { id: 'building', label: t('Gebäude', 'Building'), groups: [
     { label: t('Haus', 'House'), items: [
       { icon: 'house', label: t('Neues Haus', 'New house'), big: true, hint: t('Neues Projekt mit Keller, Erdgeschoss und zwei Obergeschossen, noch ohne Räume', 'New project with a cellar, a ground floor and two upper floors, still without rooms'), run: () => { load({ ...newProject(t('Neues Haus', 'New house'), lang), design: emptyHouse(lang) }); setStorey(0); setVis({ only: 'house' }); setLeftTab('house'); setView('floor'); } }, c.floor] },
@@ -588,7 +605,7 @@ export function App() {
       ...(other.length ? [{ label: t('Weitere Blätter', 'Other parts'), items: other.map((no) => ({ ...partButton(no, ''), icon: 'product' })) }] : []),
     ] },
     building,
-    roofing,
+    roofing, electrical,
     modify,
     { id: 'vdi', label: 'VDI 3805', groups: [
       { label: t('Daten', 'Data'), items: [c.main, c.data,
@@ -605,7 +622,7 @@ export function App() {
       { label: t('Austausch', 'Exchange'), items: [{ ...cleaner, big: true }, exporter('ifc', true), exporter('dxf'), exporter('svg'), exporter('project')] },
       { label: t('CAD, 3D-Modell', 'CAD, 3D model'), items: [exporter('dxf3d', true), exporter('stl'), exporter('obj')] },
       ...(house ? [{ label: t('CAD, Grundrisse', 'CAD, floor plans'), items: [exporter('plans', true), exporter('plansvg', true)] }] : []),
-      { label: t('Auswertung', 'Reports'), items: [{ ...exporter('report', true), label: t('Bericht', 'Report') }, exporter('bom'), exporter('sections'), ...(sol.devices.length ? [exporter('controls')] : []),
+      { label: t('Auswertung', 'Reports'), items: [{ ...exporter('report', true), label: t('Bericht', 'Report') }, exporter('bom'), exporter('sections'), ...(sol.devices.length ? [exporter('controls')] : []), ...(house?.fixtures?.length ? [exporter('circuits'), exporter('points')] : []),
         { icon: 'info', label: t('Zusammenfassung', 'Summary'), big: true, run: () => { setBottomTab('summary'); setPanels((p) => ({ ...p, bottom: true })); } }] },
     ] },
     { id: 'measure', label: t('Messen', 'Measure'), groups: [

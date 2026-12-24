@@ -8,6 +8,7 @@ import type { Extra } from './extra';
 import type { Design, Network } from './model';
 import { buildNetwork } from './network';
 import { linkExtras } from './links';
+import { fixtureExtras } from './electric';
 import { solarExtras } from './solarLoop';
 import { stairExtras } from './stairs';
 import { sizeNetwork, type Sizes } from './sizing';
@@ -27,7 +28,7 @@ export function solve(design: Design): Solution {
   const sizes = sizeNetwork(design, net, flows);
   const geo = buildGeometry(design, net, sizes);
   const hyd = solveHydraulics(design, net, flows, sizes, geo);
-  const extras = [...stairExtras(design), ...linkExtras(design, net, geo, sizes), ...solarExtras(design, geo, sizes)];
+  const extras = [...stairExtras(design), ...linkExtras(design, net, geo, sizes), ...solarExtras(design, geo, sizes), ...fixtureExtras(design)];
   const clashes = findClashes(design, net, geo, sizes, extras);
   const devices = devicesOf(design, net, geo);
   const issues = evaluate(design, net, flows, sizes, hyd, geo, clashes);

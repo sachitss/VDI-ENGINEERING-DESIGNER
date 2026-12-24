@@ -84,6 +84,11 @@ export function findings(p: Project, s: Solution): Finding[] {
       const st = b.storeys.find((q) => q.id === i.storey);
       if (!st || !roomAt(st, i.x, i.y) || b.items.slice(0, n).some((q) => q.kind === i.kind && q.storey === i.storey && Math.hypot(q.x - i.x, q.y - i.y) < 0.01)) add('item', false, i.id, i.name, i);
     });
+    (b.fixtures ?? []).forEach((x, n, all) => {
+      const st = b.storeys.find((q) => q.id === x.storey);
+      const inside = x.x >= 0 && x.y >= 0 && x.x <= b.length && x.y <= b.width;
+      if (!st || (inside && !roomAt(st, x.x, x.y)) || all.slice(0, n).some((q) => q.kind === x.kind && q.storey === x.storey && Math.hypot(q.x - x.x, q.y - x.y) < 0.01 && q.z === x.z)) add('item', false, x.id, x.name, x);
+    });
     const ways = stairsOf(d);
     for (const x of b.stairs ?? []) if (!ways.some((q) => q.stair.id === x.id)) add('item', false, x.id, x.name, x);
     // Only storeys above the last used one: removing one below would lower the rest of the house.
@@ -134,6 +139,7 @@ function without(p: Project, list: Finding[]): Project {
     for (const f of b.roof?.solar ?? []) if (ids('skip').has(f.id)) { f.skip = f.skip!.filter((k) => k >= 0 && k < f.rows * f.cols); if (!f.skip.length) delete f.skip; }
     const items = ids('item');
     b.items = b.items.filter((x) => !items.has(x.id));
+    if (b.fixtures) { b.fixtures = b.fixtures.filter((x) => !items.has(x.id)); if (!b.fixtures.length) delete b.fixtures; }
     if (b.stairs) { b.stairs = b.stairs.filter((x) => !items.has(x.id)); if (!b.stairs.length) delete b.stairs; }
     const openings = ids('opening');
     const storeys = ids('storey');

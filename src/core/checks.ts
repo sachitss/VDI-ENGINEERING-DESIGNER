@@ -6,13 +6,15 @@ import type { Hydraulics } from './hydraulics';
 import type { Design, Network } from './model';
 import type { Sizes } from './sizing';
 import { inAttic, noShade, roofOf } from './roof';
+import { capacityOf, electricPlan, LINK_MAX, missingFor, poeOf } from './electric';
+import { electricOf, FIXTURES, sizeOf } from './fixtures';
 import { linksOf } from './links';
 import { LOOP_ID, solarLoopOf } from './solarLoop';
 import { stairsOf } from './stairs';
 import { stringsOf } from './strings';
 import { shareOf } from './sun';
 import { DOOR_HEAD, WINDOW } from './openings';
-import { area, badRooms, frameOf, plantRoom } from './building';
+import { roomAt, wallsOf, area, badRooms, frameOf, plantRoom } from './building';
 import { isPlaced } from './house';
 import { radiatorOutputs } from './radiator';
 
@@ -202,6 +204,30 @@ function house(d: Design, geo: Geometry, sizes: Sizes, add: (severity: Severity,
       }
     }
     b.storeys.forEach((s, i) => { if (b.storeys[i + 1]?.rooms.length && s.rooms.length && !list.some((x) => x.from === i)) add('info', 'geometry', 'stairMissing', s.id, { name: s.name }); });
+  }
+  const el = electricPlan(d);
+  if (el) {
+    const all = b.fixtures!;
+    for (const o of el.orphans) add('warning', 'data', 'noHub', o.parts[0]!.id, { hub: o.hub, n: o.parts.length });
+    for (const c of el.circuits) for (const p of c.problems) add(p === 'drop' ? 'warning' : 'error', 'data', 'circuit', `elt:${c.key}`, { name: c.name, p, a: c.amps, mm2: String(c.mm2), iz: f(c.capacity, 1), i: f(c.current, 1), drop: f(c.drop, 1), limit: f(c.limit, 1), far: f(c.far, 0) });
+    const blank = el.circuits.filter((c) => c.unknown);
+    if (blank.length) add('info', 'data', 'loadUnknown', blank[0]!.parts.find((x) => !x.watts)!.id, { n: blank.reduce((s, c) => s + c.unknown, 0) });
+    for (const l of el.links) if (l.net === 'data' && l.length > LINK_MAX) add('error', 'data', 'linkLong', `net:${l.part.id}`, { name: l.part.name, m: f(l.length, 0) });
+    for (const x of all) {
+      const s = b.storeys.find((q) => q.id === x.storey);
+      const t = FIXTURES[x.kind];
+      const inside = x.x >= 0 && x.y >= 0 && x.x <= b.length && x.y <= b.width;
+      if (!s || (inside && !roomAt(s, x.x, x.y))) { add('warning', 'geometry', 'fixtureLost', x.id, { name: x.name }); continue; }
+      if (t.mount === 'wall' && inside && !wallsOf(b, s).some((w) => { const [u, v] = w.dir ? [x.y, x.x] : [x.x, x.y]; return u > w.from - 0.05 && u < w.to + 0.05 && Math.abs(v - w.at) < sizeOf(x)[1] / 2000 + b.innerWall / 2 + 0.06; })) add('warning', 'geometry', 'fixtureOff', x.id, { name: x.name });
+    }
+    for (const c of capacityOf(d)) for (const k of ['AI', 'AO', 'DI', 'DO'] as const) { const has = c.has?.[k]; if (has !== null && has !== undefined && has < c.need[k]) add('error', 'data', 'ioShort', c.station.id, { name: c.station.name, k, need: c.need[k], has }); }
+    for (const id of electricOf(b).functions) { const m = missingFor(d, id); if (m.length) add('warning', 'data', 'functionParts', 'electric', { id, kinds: m.map((q) => q[0]!).join(',') }); }
+    const poe = poeOf(d);
+    const budget = electricOf(b).poe;
+    if (budget !== null && poe.watts > budget) add('error', 'data', 'poeShort', all.find((x) => x.kind === 'rack')?.id ?? 'electric', { need: f(poe.watts, 0), has: budget });
+    const bare = b.storeys.flatMap((s) => s.rooms.filter((r) => (r.use === 'bedroom' || r.use === 'hall') && !all.some((x) => x.kind === 'smoke' && x.storey === s.id && roomAt(s, x.x, x.y)?.id === r.id)));
+    if (bare.length) add('info', 'data', 'smokeMissing', bare[0]!.id, { n: bare.length });
+    if (el.circuits.length) add('info', 'data', 'electricLimits', 'electric');
   }
   const loop = solarLoopOf(d, geo, sizes);
   if (loop?.gap) add('error', 'geometry', 'loopGap', LOOP_ID, { gap: loop.gap });

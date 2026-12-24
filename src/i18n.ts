@@ -1,3 +1,6 @@
+import { FUNCTIONS } from './core/electric';
+import { FIXTURES } from './core/fixtures';
+import type { FixtureKind } from './core/model';
 import type { StairProblem } from './core/stairs';
 import { roofOf, type RoofSolid } from './core/roof';
 import type { Issue } from './core/checks';
@@ -69,6 +72,7 @@ export function stairFault(p: { code: StairProblem; have: number; need: number }
 export function nameOf(s: Solution, id: string, lang: Lang): string {
   const L = (p: Pair) => p[lang === 'de' ? 0 : 1];
   if (id === 'solar') return lang === 'de' ? 'Solarplanung' : 'Solar planning';
+  if (id === 'electric') return lang === 'de' ? 'Elektroplanung' : 'Electrical planning';
   if (id === 'solar:loop') return lang === 'de' ? 'Solarkreis' : 'Solar circuit';
   if (id === 'stairs') return lang === 'de' ? 'Treppenplanung' : 'Stair manager';
   const extra = s.extras.find((x) => x.id === id);
@@ -173,6 +177,33 @@ export const ISSUES: Record<string, Msg> = {
   stairFloor: (a) => ({ title: [`${a.name}: Fußbodenheizung an der Deckenöffnung`, `${a.name}: floor heating at the slab opening`], fix: [`Die Heizkreise in „${a.room}“ sparen die Öffnung nicht aus. Belegte Fläche und Leistung dort von Hand prüfen.`, `The loops in “${a.room}” do not leave out the opening. Check the covered area and the output there by hand.`] }),
   stairStatics: () => ({ title: ['Treppen und Deckenöffnungen sind nicht statisch berechnet', 'Stairs and slab openings have no structural calculation'], fix: ['Tragfähigkeit, Randbewehrung und Auflager durch eine Tragwerksplanung nachweisen lassen.', 'Have the load capacity, edge reinforcement and supports proven by a structural engineer.'] }),
   solarLoose: () => ({ title: ['Sonnenkollektoren sind nicht an die Anlage angeschlossen', 'Solar thermal collectors are not connected to the system'], fix: ['Sie stehen in Dachplan, 3D, Stückliste und Kollisionsprüfung, aber noch nicht in Hydraulik und Wärmebilanz.', 'They are in the roof plan, 3D, bill of materials and clash test, but not yet in hydraulics or the heat balance.'] }),
+  noHub: (a) => {
+    const h: Record<string, [Pair, Pair]> = {
+      board: [['Kein Verteiler', 'No distribution board'], ['Hauptverteiler an eine Wand setzen. Erst dann entstehen Stromkreise.', 'Place a main distribution board on a wall. Circuits need it.']],
+      rack: [['Kein Netzwerkschrank', 'No network cabinet'], ['Netzwerkschrank setzen. Erst dann entstehen Datenleitungen.', 'Place a network cabinet. Data cables need it.']],
+      station: [['Keine Automationsstation', 'No automation station'], ['Automationsstation setzen. Erst dann entstehen Steuerleitungen.', 'Place an automation station. Control cables need it.']],
+      alarmPanel: [['Keine Alarmzentrale', 'No alarm panel'], ['Alarmzentrale setzen. Erst dann entstehen Meldeleitungen.', 'Place an alarm panel. Alarm cables need it.']],
+    };
+    const [n, fix] = h[String(a.hub)]!;
+    return { title: [`${n[0]} für ${a.n} Teile`, `${n[1]} for ${a.n} parts`], fix };
+  },
+  circuit: (a) => a.p === 'drop'
+    ? { title: [`Stromkreis ${a.name}: Spannungsfall ${a.drop} %, erlaubt ${a.limit} %`, `Circuit ${a.name}: voltage drop ${a.drop} %, allowed ${a.limit} %`], fix: [`Der weiteste Punkt ist ${a.far} m entfernt. Größerer Querschnitt, kleinere Sicherung, Unterverteiler oder den Kreis teilen.`, `The farthest point is ${a.far} m away. Larger conductor, smaller fuse, a sub-board or split the circuit.`] }
+    : a.p === 'load' ? { title: [`Stromkreis ${a.name}: Last größer als Sicherung ${a.a} A`, `Circuit ${a.name}: load above the ${a.a} A fuse`], fix: ['Kreis teilen oder größere Sicherung mit passendem Querschnitt wählen.', 'Split the circuit or choose a larger fuse with a matching conductor.'] }
+      : { title: [`Stromkreis ${a.name}: ${a.mm2} mm² trägt ${a.iz} A, Sicherung ${a.a} A`, `Circuit ${a.name}: ${a.mm2} mm² carries ${a.iz} A, fuse ${a.a} A`], fix: ['Größeren Querschnitt oder kleinere Sicherung wählen, sonst ist die Leitung nicht geschützt.', 'Choose a larger conductor or a smaller fuse, otherwise the cable is not protected.'] },
+  loadUnknown: (a) => ({ title: [`Leistung von ${a.n} Geräten fehlt`, `Power of ${a.n} devices is missing`], fix: ['Watt aus dem Datenblatt eintragen. Bis dahin rechnet der Spannungsfall mit dem vollen Sicherungsstrom.', 'Enter watts from the data sheet. Until then the voltage drop uses the full fuse current.'] }),
+  linkLong: (a) => ({ title: [`Datenleitung zu ${a.name}: ${a.m} m`, `Data cable to ${a.name}: ${a.m} m`], fix: ['Fest verlegte Leitungen bleiben unter 90 m. Zweiten Netzwerkschrank setzen.', 'Fixed cables stay below 90 m. Place a second network cabinet.'] }),
+  fixtureLost: (a) => ({ title: [`${a.name} steht in keinem Raum`, `${a.name} stands in no room`], fix: ['In einen Raum ziehen oder löschen.', 'Drag it into a room or delete it.'] }),
+  fixtureOff: (a) => ({ title: [`${a.name} hängt an keiner Wand`, `${a.name} is not on a wall`], fix: ['Der Raum wurde geändert. Das Teil an eine Wand ziehen.', 'The room was changed. Drag the part to a wall.'] }),
+  ioShort: (a) => ({ title: [`${a.name}: ${a.need} × ${a.k} nötig, ${a.has} vorhanden`, `${a.name}: ${a.need} × ${a.k} needed, ${a.has} available`], fix: ['Erweiterungsmodul oder zweite Station vorsehen.', 'Provide an extension module or a second station.'] }),
+  functionParts: (a) => {
+    const name = FUNCTIONS.find((x) => x.id === a.id)!.name;
+    const list = String(a.kinds).split(',').map((k) => FIXTURES[k as FixtureKind].name);
+    return { title: [`Funktion „${name[0]}“: Teile fehlen`, `Function “${name[1]}”: parts are missing`], fix: [`Es fehlt: ${list.map((x) => x[0]).join(', ')}.`, `Missing: ${list.map((x) => x[1]).join(', ')}.`] };
+  },
+  poeShort: (a) => ({ title: [`Switch speist ${a.has} W, nötig ${a.need} W`, `Switch feeds ${a.has} W, needed ${a.need} W`], fix: ['Switch mit mehr PoE-Leistung oder eigene Netzteile vorsehen.', 'Provide a switch with more PoE power or separate power supplies.'] }),
+  smokeMissing: (a) => ({ title: [`${a.n} Schlafräume oder Flure ohne Rauchwarnmelder`, `${a.n} bedrooms or halls without a smoke alarm`], fix: ['Die Bauordnungen der Länder verlangen sie dort. „Räume ausstatten“ setzt sie.', 'German building codes require them there. “Equip rooms” places them.'] }),
+  electricLimits: () => ({ title: ['Elektroplanung ist eine Vorplanung', 'The electrical planning is a preliminary design'], fix: ['Hausanschluss, Selektivität, Kurzschluss, Schleifenimpedanz, Schutzbereiche im Bad, Erdung und Überspannungsschutz weist die Elektrofachkraft nach. Leitungen sind nicht im Kollisionstest.', 'The electrician proves service connection, selectivity, short circuit, loop impedance, bathroom zones, earthing and surge protection. Cables are not in the clash test.'] }),
   loopGap: (a) => {
     const why: Record<string, [Pair, Pair]> = {
       tank: [['kein Speicher im Haus', 'no tank in the house'], ['Trinkwarmwasser-Speicher in einen Raum setzen und im Solarkreis wählen.', 'Place a hot water tank in a room and choose it in the solar circuit.']],
