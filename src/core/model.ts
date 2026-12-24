@@ -582,10 +582,67 @@ export interface Design {
   building?: Building;
   /** Own colours and codes. Absent while the libraries are used as delivered. */
   library?: Library;
+  /** Imported drawings that lie under the floor plans. Absent while there are none. */
+  underlays?: Underlay[];
 }
 
 /** Dimension that stays in the model. Between two objects it follows them, between two points it is fixed. */
 export interface Dimension { id: string; a?: string; b?: string; points?: [P3, P3]; mode: 'clear' | 'centre' }
+
+/** Lines of a CAD or BIM file. Read once and never edited, so all states of a project share it. */
+export interface Drawing {
+  id: string;
+  /** Name of the file, and of the storey inside it. */
+  file: string; name: string;
+  kind: 'dwg' | 'dxf' | 'ifc';
+  /** Metres per unit of the file. `sure` = the file says so and the size fits a building. */
+  unit: number; sure: boolean;
+  /** Subtracted from all coordinates, because sites are often drawn far away from zero. File units. */
+  origin: [number, number];
+  /** Extent without stray objects, in units from the origin, y upwards. */
+  box: [number, number, number, number];
+  /** Extent of the walls, if layers or parts tell which lines are walls. */
+  walls?: [number, number, number, number];
+  /** Angle of the main walls against the axes, degrees, -45 to 45. */
+  slant: number;
+  layers: DrawingLayer[];
+  /** Rooms of an IFC file. */
+  spaces?: { name: string; pts: number[] }[];
+  /** Storey of an IFC file, m. */
+  level?: { z: number; height: number | null };
+  /** What was left out: kind and number. */
+  notes: [note: DrawingNote, n: number, names?: string[]][];
+}
+export interface DrawingLayer {
+  name: string; colour: string;
+  /** Switched off or frozen in the file. */
+  off?: boolean;
+  /** Each one x, y, x, y … */
+  lines: number[][];
+  texts?: { x: number; y: number; h: number; turn: number; text: string }[];
+}
+export type DrawingNote = 'xref' | 'proxy' | 'solid' | 'cut' | 'failed' | 'noStorey';
+/** A drawing under the floor plan of one storey. */
+export interface Underlay {
+  id: string; drawing: string; storey: string;
+  /** Metres per unit of the file, and a correction from measuring a known length. */
+  unit: number; scale: number;
+  /** This point of the drawing, in its units, lies at `at` in the plan, m. */
+  base: [number, number]; at: [number, number];
+  /** Degrees, anticlockwise on the screen. */
+  turn: number;
+  hidden: string[];
+  /** 0 to 1. */
+  opacity: number;
+  /** In the colours of the file instead of grey. */
+  colours?: boolean;
+  /** Not shown. */
+  off?: boolean;
+  /** Its lines do not hold the pointer. */
+  loose?: boolean;
+  /** Also shown on the floor in 3D. */
+  in3d?: boolean;
+}
 
 export interface Revision { no: number; at: string; note: string; approved: boolean; design: Design }
 
@@ -598,6 +655,8 @@ export interface Project {
   revisions: Revision[];
   /** Product groups that this project loads from the main database; all if missing. */
   groups?: string[];
+  /** Imported drawings, used by `underlays` of the design and its revisions. */
+  drawings?: Drawing[];
 }
 
 // ---- Generated network (never edited directly; always derived from Design) ----

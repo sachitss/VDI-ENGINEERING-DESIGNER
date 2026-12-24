@@ -15,6 +15,8 @@ const KIND: Record<Finding['kind'], Two> = {
   colour: ['Farbeinträge ohne Wirkung', 'Colour entries without effect'],
   skip: ['Lücken außerhalb eines Solarfelds', 'Gaps outside a solar field'],
   link: ['Verbindungen, denen ein Ende fehlt', 'Connections with one end missing'],
+  underlay: ['Zeichnungen auf einem Geschoss, das es nicht mehr gibt', 'Drawings on a storey that no longer exists'],
+  drawing: ['Importierte Zeichnungen, die kein Geschoss zeigt', 'Imported drawings that no storey shows'],
   twin: ['Doppelte Produkte an derselben Stelle', 'Duplicate products at the same place'],
   circuit: ['Heizkreise ohne Verbraucher', 'Circuits without a consumer'],
   consumer: ['Heizflächen ohne Raum', 'Heaters without a room'],

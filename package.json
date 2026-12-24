@@ -10,12 +10,14 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@node-projects/acad-ts": "^3.10.0",
     "buffer": "^6.0.3",
     "fflate": "^0.8.2",
     "mdb-reader": "^4.0.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "three": "^0.188.0"
+    "three": "^0.188.0",
+    "web-ifc": "^0.0.81"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

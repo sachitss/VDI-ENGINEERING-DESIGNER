@@ -17,7 +17,8 @@ import { DEVICE_SPACES, shownSpaces, spaces } from '../core/space';
 import { arranged, axisBoxes, boxes, clickSelects, copies, groupsOf, intoRoom, isMovable, mirror, mirrored, moveBy, snapBox, toggle, union, unitsOf, withBundles, type Axis, type Box, type SnapOptions } from '../core/arrange';
 import { addFree, editFree } from '../core/edit';
 import { freeBox, onWall, quarters, supportOf } from '../core/geometry';
-import { fullName, type Dimension, type FreeProduct, type Pipe, type ShapeLevel } from '../core/model';
+import { fullName, type Dimension, type Drawing, type FreeProduct, type Pipe, type ShapeLevel } from '../core/model';
+import { matrixOf, shownLayers, toPlan } from '../core/drawing';
 import { nameOf } from '../i18n';
 import { useApp, type Camera, type Placing, type Vis } from './context';
 import { dimLines, dimText, SPACE_COLOUR, SpaceLegend } from './Measure';
@@ -152,7 +153,7 @@ function hull(g: THREE.Group, b: Box, colour: THREE.ColorRepresentation, opacity
   g.add(m, e);
 }
 
-function buildScene(sol: Solution, vis: Vis, ink: string): THREE.Group {
+function buildScene(sol: Solution, vis: Vis, ink: string, drawings?: Drawing[]): THREE.Group {
   const g = new THREE.Group();
   const drawn = lineStyle(vis.shade);
   const lib = sol.design.library;
@@ -284,6 +285,17 @@ function buildScene(sol: Solution, vis: Vis, ink: string): THREE.Group {
     if (x.glass && !x.glass.shown) for (const q of x.glass.shapes) put(mesh(q, mat(shade('glass'), { wireframe: false, transparent: true, opacity: 0.4, depthWrite: false })));
     if (x.line && x.line.pts.length > 1) { const m = new THREE.Mesh(new THREE.TubeGeometry(pipeCurve(x.line.pts, x.line.r * 2), Math.max(2, (x.line.pts.length - 1) * 6), x.line.r, 8), bodyMaterial(colour, vis)); m.userData.id = x.id; g.add(m); }
   }
+  // Imported drawings on the floor of their storey.
+  if (house) for (const u of sol.design.underlays ?? []) {
+    const n = house.storeys.findIndex((x) => x.id === u.storey);
+    const d = drawings?.find((x) => x.id === u.drawing);
+    const f = frameOf(house);
+    if (!d || !u.in3d || u.off || n < 0 || !(vis.only === 'house' || n === (vis.only === 'plant' ? f.plant : vis.only))) continue;
+    const m = matrixOf(u);
+    const pts: THREE.Vector3[] = [];
+    for (const l of shownLayers(d, u)) for (const q of l.lines) for (let i = 2; i < q.length; i += 2) for (const k of [i - 2, i]) { const p = toPlan(m, q[k]!, q[k + 1]!); pts.push(V([p[0] - f.ox, p[1] - f.oy, f.levels[n]! + 0.01])); }
+    g.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0x5f7680, transparent: true, opacity: u.opacity })));
+  }
   const { room } = sol.design;
   // Measuring grid, slightly in front of each surface. Whole metres are drawn darker.
   const lattice = (on: boolean, u: number, v: number, at: (a: number, b: number) => Vec3) => {
@@ -322,7 +334,7 @@ function buildScene(sol: Solution, vis: Vis, ink: string): THREE.Group {
 }
 
 export function View3D({ preset, fit, focus }: { preset: Camera; fit: number; focus: number }) {
-  const { sol, select, selected, picked, pick, movable, tool, setTool, snap, ghosts, lang, t, vis, placing, place, change, dim, setVis, menuAt, zoomStep } = useApp();
+  const { project, sol, select, selected, picked, pick, movable, tool, setTool, snap, ghosts, lang, t, vis, placing, place, change, dim, setVis, menuAt, zoomStep } = useApp();
   const ink = useInk();
   const host = useRef<HTMLDivElement>(null);
   const tags = useRef<HTMLDivElement>(null);
@@ -772,10 +784,10 @@ export function View3D({ preset, fit, focus }: { preset: Camera; fit: number; fo
     if (!a) return;
     const free = (g: THREE.Object3D) => g.traverse((o) => { const m = o as THREE.Mesh; if (!o.userData.shared) m.geometry?.dispose(); (m.material as THREE.Material | undefined)?.dispose?.(); });
     if (a.group) { a.scene.remove(a.group); free(a.group); }
-    a.group = buildScene(sol, vis, ink);
+    a.group = buildScene(sol, vis, ink, project.drawings);
     a.scene.add(a.group);
     a.render();
-  }, [sol, vis, ink]);
+  }, [sol, vis, ink, project.drawings]);
 
   useEffect(() => { api.current?.view(preset); }, [preset, fit, vis.only, !!sol.design.building]);
   useEffect(() => { api.current?.steer(); }, [vis.orbit]);

@@ -1,6 +1,7 @@
 import { automatic, boxes, membersOf } from './arrange';
 import { removeHouse, roomAt, wallsOf } from './building';
 import { devicesOf } from './controls';
+import { removeUnderlay, withoutUnused } from './drawing';
 import { cloneDesign } from './edit';
 import { solve, type Solution } from './engine';
 import { dimensionOf, withRoom } from './measure';
@@ -17,7 +18,7 @@ import { SYSTEMS, type Library } from './systems';
  * `leftover` data belong to objects that no longer exist, so the result of the design stays the same without them.
  * `choice` are real objects or old states that are probably not wanted; each one is for the engineer to decide.
  */
-export type Leftover = 'solarLoop' | 'override' | 'place' | 'group' | 'dimension' | 'deviceOff' | 'colour' | 'skip' | 'link';
+export type Leftover = 'solarLoop' | 'override' | 'place' | 'group' | 'dimension' | 'deviceOff' | 'colour' | 'skip' | 'link' | 'underlay' | 'drawing';
 export type Choice = 'twin' | 'circuit' | 'consumer' | 'opening' | 'item' | 'storey' | 'revision';
 export interface Finding {
   key: string; kind: Leftover | Choice; sure: boolean;
@@ -63,6 +64,10 @@ export function findings(p: Project, s: Solution): Finding[] {
   for (const id of b?.controls?.off ?? []) if (!all.includes(id)) add('deviceOff', true, id, id.replace('device:', ''), id);
   for (const id of idleColours(d.library)) { const [part, k] = id.split('.') as ['systems' | 'objects' | 'materials', string]; add('colour', true, id, k, d.library?.[part]?.[k]); }
   for (const f of b?.roof?.solar ?? []) { const lost = f.skip?.filter((k) => k < 0 || k >= f.rows * f.cols) ?? []; if (f.skip && (lost.length || !f.skip.length)) add('skip', true, f.id, f.name, lost); }
+
+  for (const u of d.underlays ?? []) if (!p.drawings?.some((x) => x.id === u.drawing) || !b?.storeys.some((x) => x.id === u.storey)) add('underlay', true, u.id, p.drawings?.find((x) => x.id === u.drawing)?.file ?? u.drawing, u);
+  const kept = new Set(withoutUnused(p).drawings?.map((x) => x.id));
+  for (const x of p.drawings ?? []) if (!kept.has(x.id)) add('drawing', true, x.id, `${x.file}, ${x.name}`, x);
 
   // ---- Objects and old states the engineer decides about ----
   const free = d.free ?? [];
@@ -131,6 +136,8 @@ function without(p: Project, list: Finding[]): Project {
   d = removeLinks(d, [...ids('link')]) ?? d;
   for (const id of ids('colour')) { const [part, k] = id.split('.') as ['systems' | 'objects' | 'materials', string]; delete d.library![part]![k]; if (!Object.keys(d.library![part]!).length) delete d.library![part]; }
   if (d.library && !Object.keys(d.library).length) delete d.library;
+  for (const id of ids('underlay')) d = removeUnderlay(d, id);
+  const drawings = ids('drawing');
   const b = d.building;
   if (b) {
     if (ids('solarLoop').size) delete b.solarLoop;
@@ -150,7 +157,9 @@ function without(p: Project, list: Finding[]): Project {
   const circuits = ids('circuit');
   d.circuits = d.circuits.filter((c) => !circuits.has(c.id));
   const revisions = ids('revision');
-  return { ...p, design: d, revisions: p.revisions.filter((r) => r.approved || !revisions.has(String(r.no))) };
+  const next: Project = { ...p, design: d, revisions: p.revisions.filter((r) => r.approved || !revisions.has(String(r.no))) };
+  if (drawings.size) { next.drawings = p.drawings!.filter((x) => !drawings.has(x.id)); if (!next.drawings.length) delete next.drawings; }
+  return next;
 }
 
 /** What other programs stumble over. The clean-up leaves it alone because the answer is a decision of the engineer. */

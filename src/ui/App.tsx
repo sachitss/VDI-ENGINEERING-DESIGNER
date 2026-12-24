@@ -9,7 +9,9 @@ import { changeKind, INSERTABLE, kindLocked, removeItem, setOverride } from '../
 import { objectOf } from '../core/objects';
 import { addDimension, removeDimensions } from '../core/measure';
 import { clashRules, fullName } from '../core/model';
-import type { Design, Kind, ProductSnapshot, Project } from '../core/model';
+import type { Design, Drawing as CadDrawing, Kind, ProductSnapshot, Project } from '../core/model';
+import { withoutUnused } from '../core/drawing';
+import { DrawingsDialog } from './DrawingsDialog';
 import { layoutSchematic } from '../core/schematic';
 import { newProject } from '../core/template';
 import { emptyHouse, removeHouse } from '../core/building';
@@ -41,7 +43,7 @@ import { KitError, type KitErrorCode, type ProductDb } from '../products/types';
 import { BottomPanel, type BottomTab } from './BottomPanel';
 import { ClashFields, DimFields, GridFields } from './Measure';
 import { switchSpaces, type SpaceKind } from '../core/space';
-import { Ctx, DIM, VIS, type DimOptions, type Camera, type Placing, type Vis, type Form, type DrawTool, type Drawing, type PlanShow, type Snap, type Tool, type ZoomStep } from './context';
+import { Ctx, DIM, VIS, type DimOptions, type Camera, type Placing, type Vis, type Form, type DrawTool, type Drawing, type PlanShow, type Snap, type Tool, type Trace, type ZoomStep } from './context';
 import { FloorPlan } from './FloorPlan';
 import { freeRoom, HeaterFields, ITEM_NAME, OpeningFields, RoomFields, USE } from './House';
 import { Dialog } from './Dialog';
@@ -162,6 +164,13 @@ export function App() {
   const [snap, setSnap] = useState<Snap>({ objects: true, walls: true, grid: false, step: 0.1, drag: true });
   const [storey, setStorey] = useState(0);
   const [draw, setDrawState] = useState<DrawTool | null>(null);
+  const [trace, setTraceState] = useState<Trace | null>(null);
+  const setTrace = useCallback((x: Trace | null) => { setTraceState(x); if (x) setDrawState(null); }, []);
+  /** Window with the imported drawings; `ask` counts the requests to choose a file. */
+  const [layout, setLayout] = useState<{ id: string | null; ask: number } | null>(null);
+  const [dropped, setDropped] = useState<File[]>([]);
+  const openDrawings = useCallback((id?: string) => setLayout((x) => ({ id: id ?? x?.id ?? null, ask: 0 })), []);
+  const closeDrawings = useCallback(() => { setLayout(null); setTraceState(null); setDropped([]); }, []);
   const [drawing, setDrawingState] = useState<Omit<Drawing, 'fallback'>>({ use: 'living', name: '', length: 1000, height: 600, spacing: 0, door: 0.9, window: 1.2, rows: 2, cols: 5, upright: true });
   const setDrawing = useCallback((p: Partial<Drawing>) => setDrawingState((x) => ({ ...x, ...p })), []);
   const [planShow, setPlanShow] = useState<PlanShow>({ loops: true, pipes: true, devices: true, dims: true, items: true, frame: true, trades: {} });
@@ -178,10 +187,12 @@ export function App() {
       try {
         const ps = await db.projects();
         const last = localStorage.getItem('ved-project');
-        // Left behind when the window was closed before the last change was stored.
+        // Left behind when the window was closed before the last change was stored. Drawings are too large for that place and come from the stored project.
         const rest = localStorage.getItem('ved-pending');
         localStorage.removeItem('ved-pending');
-        const p = rest ? JSON.parse(rest) as Project : ps.find((x) => x.id === last) ?? ps[0];
+        const late = rest ? JSON.parse(rest) as Project : null;
+        const drawings = late && ps.find((x) => x.id === late.id)?.drawings;
+        const p = late ? { ...late, ...(drawings && { drawings }) } : ps.find((x) => x.id === last) ?? ps[0];
         if (p?.schema === 1) { setProjectState(p); lastBackup.current = { project: p, at: Date.now() }; void backups.take(p, 'auto').catch(() => undefined); }
         setStored('yes');
         // Asks the browser not to clear the projects when space runs low.
@@ -198,7 +209,7 @@ export function App() {
     setSavedAt(null);
     const h = setTimeout(save, 400);
     // The database is too slow for a window that is closing, so the last change is kept aside until the next start.
-    const keep = () => { if (waiting) try { localStorage.setItem('ved-pending', JSON.stringify(project)); } catch { /* larger than this storage; the state before the last change is safe */ } };
+    const keep = () => { if (waiting) try { localStorage.setItem('ved-pending', JSON.stringify({ ...project, drawings: undefined })); } catch { /* larger than this storage; the state before the last change is safe */ } };
     addEventListener('pagehide', keep);
     return () => { clearTimeout(h); removeEventListener('pagehide', keep); };
   }, [project, stored]);
@@ -227,13 +238,13 @@ export function App() {
     return () => clearInterval(h);
   }, [stored, every, backUp]);
 
-  const change = useCallback((next: Design | null) => {
+  const change = useCallback((next: Design | null, drawings?: CadDrawing[]) => {
     if (!next) return;
     let d = next;
     if (d.places || d.groups?.some((g) => g.parts)) { const { components } = buildNetwork(d); d = withoutLost(d, (id) => components.has(id)); }
     setUndo((u) => [...u.slice(-99), project.design]);
     setRedo([]);
-    setProjectState({ ...project, design: d });
+    setProjectState({ ...project, design: d, ...(drawings && { drawings: [...project.drawings ?? [], ...drawings] }) });
   }, [project]);
   const step = useCallback((from: Design[], setFrom: typeof setUndo, setTo: typeof setUndo) => {
     const d = from[from.length - 1];
@@ -254,7 +265,7 @@ export function App() {
     setCleaning(false);
     setToast({ text: `${t(`${n} Einträge entfernt, ${Math.max(0, Math.round(saved / 1000))} kB weniger.`, `${n} entries removed, ${Math.max(0, Math.round(saved / 1000))} kB less.`)} ${kept ? t('Der Stand davor liegt in den Sicherungen.', 'The state before is in the backups.') : t('Rückgängig mit Strg+Z.', 'Undo with Ctrl+Z.')}`, bad: false });
   };
-  const load = (p: Project) => { setProjectState(p); setUndo([]); setRedo([]); select(null); };
+  const load = (p: Project) => { setProjectState(withoutUnused(p)); setUndo([]); setRedo([]); select(null); setTrace(null); };
 
   const why: Record<KitErrorCode, [string, string]> = {
     notAccess: ['Diese Datei ist keine lesbare Access-Datenbank.', 'This file is not a readable Access database.'],
@@ -360,7 +371,7 @@ export function App() {
     [t('3D DXF', '3D DXF'), 'dxf3d', () => download('_3d.dxf', dxf3d(sol, meshes(sol, (id) => nameOf(sol, id, lang))), 'image/vnd.dxf')],
     ['STL', 'stl', () => download('.stl', stl(meshes(sol, (id) => nameOf(sol, id, lang))), 'model/stl')],
     ['OBJ', 'obj', () => download('.obj', obj(meshes(sol, (id) => nameOf(sol, id, lang))), 'model/obj')],
-    [t('Projektdatei', 'Project file'), 'project', () => download('.ved.json', JSON.stringify(project, null, 1), 'application/json')],
+    [t('Projektdatei', 'Project file'), 'project', () => download('.ved.json', project.drawings ? JSON.stringify(withoutUnused(project)) : JSON.stringify(project, null, 1), 'application/json')],
   ];
   const openProject = async (f: File) => {
     try {
@@ -387,7 +398,7 @@ export function App() {
   const removable = loners.length > 0 || !!cutPipes || !!inHouse || (!!selected && !!sol.net.components.get(selected)?.chainItem);
   /** Tools of the 3D view: only one is active, and it needs a view of the room. */
   const setTool = (x: Tool) => { setToolState(x); if (x) { setPlacing(null); setArmed(null); setVis({ measure: false }); setDrawState(null); if (x !== 'window') to3d(); } };
-  const setDraw = (x: DrawTool | null) => { setDrawState(x); if (x) { setToolState(null); setPlacing(null); setArmed(null); setView('floor'); if (house) setStorey((n) => (ON_ROOF.includes(x) ? house.storeys.length : n === house.storeys.length ? topStorey(house) : n)); } if (x === 'pv') setDrawing({ rows: 2, cols: 5 }); if (x === 'thermal') setDrawing({ rows: 1, cols: 2 }); };
+  const setDraw = (x: DrawTool | null) => { setDrawState(x); if (x) { setTraceState(null); setToolState(null); setPlacing(null); setArmed(null); setView('floor'); if (house) setStorey((n) => (ON_ROOF.includes(x) ? house.storeys.length : n === house.storeys.length ? topStorey(house) : n)); } if (x === 'pv') setDrawing({ rows: 2, cols: 5 }); if (x === 'thermal') setDrawing({ rows: 1, cols: 2 }); };
   const setForm = (x: Form) => { setFormState(x); if (x) { setToolState(null); setPanels((p) => ({ ...p, right: true })); to3d(); } };
   /** Places in the schematic or in 3D, whichever fits the product. */
   const place = (p: Placing | null) => {
@@ -538,9 +549,12 @@ export function App() {
     { label: t('Druckbegrenzung', 'Pressure limiting'), items: [curveOpen('relief', 'hrelief', t('Überströmventil', 'Relief valve'))] },
     { label: t('Listen', 'Lists'), items: [{ ...sheet('info', t('Pumpen und Ventile', 'Pumps and valves'), 'pumps'), off: undefined }] },
   ] };
+  const importDrawing: Command = { icon: 'underlay', label: t('Zeichnung importieren', 'Import drawing'), big: true, hint: t('DWG, DXF oder IFC als Layout unter den Grundriss legen. Einheit, Lage, Geschoss und Layer lassen sich danach einstellen.', 'Puts DWG, DXF or IFC as a layout under the floor plan. Unit, position, storey and layers can be set afterwards.'), run: () => setLayout((x) => ({ id: x?.id ?? null, ask: (x?.ask ?? 0) + 1 })) };
+  const manageDrawings: Command = { icon: 'params', label: t('Zeichnungen einstellen', 'Adjust drawings'), off: !design.underlays?.length && t('Zuerst eine Zeichnung importieren', 'Import a drawing first'), hint: t('Maßstab, Nullpunkt, Drehung, Geschoss, Layer und Darstellung der importierten Zeichnungen', 'Scale, zero point, rotation, storey, layers and appearance of the imported drawings'), run: () => openDrawings() };
   const building: RibbonTab = { id: 'building', label: t('Gebäude', 'Building'), groups: [
     { label: t('Haus', 'House'), items: [
       { icon: 'house', label: t('Neues Haus', 'New house'), big: true, hint: t('Neues Projekt mit Keller, Erdgeschoss und zwei Obergeschossen, noch ohne Räume', 'New project with a cellar, a ground floor and two upper floors, still without rooms'), run: () => { load({ ...newProject(t('Neues Haus', 'New house'), lang), design: emptyHouse(lang) }); setStorey(0); setVis({ only: 'house' }); setLeftTab('house'); setView('floor'); } }, c.floor] },
+    { label: t('Layout aus Zeichnung', 'Layout from drawing'), items: [importDrawing, manageDrawings] },
     { label: t('Räume', 'Rooms'), fields: house && <RoomFields />, items: [draws('room', 'room', t('Raum zeichnen', 'Draw room'), t('Nutzung wählen, dann im Grundriss ein Rechteck aufziehen', 'Choose the use, then drag a rectangle in the floor plan'), true),
       draws('door', 'door', t('Tür', 'Door'), t('Neben eine Wand klicken', 'Click next to a wall'), false, anyRoom), draws('window', 'pane', t('Fenster', 'Window'), t('Neben eine Außenwand klicken', 'Click next to an outer wall'), false, anyRoom)] },
     { label: t('Modulare Türen und Fenster', 'Modular doors and windows'), fields: house && <OpeningFields />, items: [{ icon: 'schedule', label: t('Türen- und Fensterliste', 'Door and window list'), off: !house?.storeys.some((s) => s.openings.length) && t('Zuerst Türen oder Fenster setzen', 'Place doors or windows first'), on: panels.bottom && bottomTab === 'openings', run: () => { setBottomTab('openings'); setPanels((p) => ({ ...p, bottom: true })); } }] },
@@ -665,6 +679,7 @@ export function App() {
     ] },
     { id: 'io', label: t('Import / Export', 'Import / Export'), groups: [
       { label: t('Öffnen', 'Open'), items: [c.data, { ...c.open, label: t('Projekt öffnen', 'Open project') }] },
+      { label: t('Zeichnung als Layout', 'Drawing as layout'), items: [importDrawing, manageDrawings, { ...importDrawing, icon: 'revit', big: false, label: t('Aus Revit', 'From Revit'), hint: t('RVT-Datei wählen: zeigt ihre Version und den Weg über IFC oder DWG', 'Choose an RVT file: shows its version and the way through IFC or DWG') }] },
       { label: t('Austausch', 'Exchange'), items: [{ ...cleaner, big: true }, exporter('ifc', true), exporter('dxf'), exporter('svg'), exporter('project')] },
       { label: t('CAD, 3D-Modell', 'CAD, 3D model'), items: [exporter('dxf3d', true), exporter('stl'), exporter('obj')] },
       ...(house ? [{ label: t('CAD, Grundrisse', 'CAD, floor plans'), items: [exporter('plans', true), exporter('plansvg', true)] }] : []),
@@ -761,9 +776,9 @@ export function App() {
     if (e.key === 'Escape') {
       if (beside) return;
       // The first Escape ends a tool, a dialog or a drag, the next one clears the selection.
-      const busy = armed || placing || draw || tool || form || (help && help !== 'manual') || menu || vis.measure || e.defaultPrevented || (e.target as Element).closest?.('input, select, textarea') || document.querySelector('.modal');
+      const busy = armed || placing || draw || trace || tool || form || (help && help !== 'manual') || menu || vis.measure || e.defaultPrevented || (e.target as Element).closest?.('input, select, textarea') || document.querySelector('.modal');
       if (!busy && picked.length) pick([]);
-      arm(null); setDrawState(null); setVis({ measure: false }); if (help !== 'manual') setHelp(null); setToolState(null); setFormState(null);
+      arm(null); setDrawState(null); setTraceState(null); setVis({ measure: false }); if (help !== 'manual') setHelp(null); setToolState(null); setFormState(null);
     }
     // A field without unsaved typing leaves undo to the design; the browser would only change the text of some field.
     if (mod && (k === 'z' || k === 'y') && !beside && (!help || help === 'manual') && !saving && !cleaning && !catalogue && (e.target as HTMLElement).closest('input[data-clean=true],select')) { e.preventDefault(); run(k === 'y' || e.shiftKey ? c.redo : c.undo); return; }
@@ -807,8 +822,8 @@ export function App() {
   const shortcuts = [c.open, c.save, c.undo, c.redo, c.del, selectAll, quarter, quarterBack, tipping, c.insert, { ...replace, label: t('Produkt tauschen oder zuordnen', 'Replace or assign product') }, c.coarse, c.fine, c.fit, c.zoomIn, c.zoomOut, ...cameras, c.measure].filter((x) => x.key);
 
   return (
-    <Ctx.Provider value={{ curves: (id) => setCurveView({ tab: curveTabFor(sol.net.components.get(id)?.kind), id }), lang, t, project, sol, selected, select, picked, pick, movable, tool, setTool, form, setForm, snap, ghosts, setGhosts, change, setProject: setProjectState, armed, arm: (k) => { arm(k); if (k) setView('schematic'); }, products, asleep, loadPart, choice, choices, pickChoice, menuAt, zoomStep, reading: reading || (unpacking ? '…' : ''), vis, setVis, show, placing, place, dim, setDim, addDims, enterAreas, look, storey, setStorey, goPlan, draw, setDraw, drawing: { ...drawing, fallback }, setDrawing, plan: planShow, setPlan: setPlanShow }}>
-      <div className="app" style={{ '--left': panels.left ? '290px' : '26px', '--right': panels.right ? `${wide}px` : '26px', '--bottom': panels.bottom ? (bottomTab === 'library' ? 'max(230px, 42vh)' : '230px') : '28px' } as React.CSSProperties} onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }} onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); void openDatabases([...e.dataTransfer.files]); } }}>
+    <Ctx.Provider value={{ trace, setTrace, drawings: openDrawings, curves: (id) => setCurveView({ tab: curveTabFor(sol.net.components.get(id)?.kind), id }), lang, t, project, sol, selected, select, picked, pick, movable, tool, setTool, form, setForm, snap, ghosts, setGhosts, change, setProject: setProjectState, armed, arm: (k) => { arm(k); if (k) setView('schematic'); }, products, asleep, loadPart, choice, choices, pickChoice, menuAt, zoomStep, reading: reading || (unpacking ? '…' : ''), vis, setVis, show, placing, place, dim, setDim, addDims, enterAreas, look, storey, setStorey, goPlan, draw, setDraw, drawing: { ...drawing, fallback }, setDrawing, plan: planShow, setPlan: setPlanShow }}>
+      <div className="app" style={{ '--left': panels.left ? '290px' : '26px', '--right': panels.right ? `${wide}px` : '26px', '--bottom': panels.bottom ? (bottomTab === 'library' ? 'max(230px, 42vh)' : '230px') : '28px' } as React.CSSProperties} onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }} onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); const l = [...e.dataTransfer.files]; if (l.some((f) => /\.(dwg|dxf|ifc|rvt)$/i.test(f.name))) { setDropped(l); openDrawings(); } else void openDatabases(l); } }}>
         <header className="top">
           <strong className="brand">{APP_NAME}<small>powered by BIMDAS</small></strong>
           <input className="pname" aria-label={t('Projektname', 'Project name')} value={project.name} onChange={(e) => setProjectState({ ...project, name: e.target.value })} />
@@ -833,6 +848,7 @@ export function App() {
           save={(list) => save(`${list.length < dbs.length ? `${project.name.replace(/[^\p{L}\p{N}_-]+/gu, '_')}_${t('Produktgruppen', 'product-groups')}` : t('Hauptdatenbank', 'Main-database')}_${new Date().toISOString().slice(0, 10)}${FILE_END}`, new Blob(pieces(list.map((d) => d.part))), 'application/octet-stream')} onClose={closeCatalogue} />}
         {menu && <ContextMenu x={menu.x} y={menu.y} title={menuTitle} items={menuItems} onClose={closeMenu} />}
         {areaEntry && <AreasDialog apply={(d, uses) => { change(d); setVis({ spaces: true, spacesPicked: false, hideSpaces: vis.spaces ? vis.hideSpaces.filter((x) => !(uses as SpaceKind[]).includes(x)) : [] }); closeAreas(); toSpaces(); }} onClose={closeAreas} />}
+        {layout && <DrawingsDialog first={layout.id} setFirst={(id) => setLayout((x) => x && { ...x, id })} ask={layout.ask} dropped={dropped} onClose={closeDrawings} />}
         {curveView && <CurvesDialog view={curveView} setView={setCurveView} download={(name, text) => download(name, text, 'text/csv')} onClose={closeCurves} />}
         {cleaning && <PurgeDialog apply={applyPurge} onClose={closeCleaning} />}
         {saving && <BackupDialog stored={stored === 'yes'} every={every} setEvery={setEvery} backUp={backUp} load={load} download={save} onClose={closeSaving} />}
