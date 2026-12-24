@@ -210,9 +210,20 @@ export const size = (d: Drawing): [number, number] => {
 export const clearOf = (d: Drawing): number => cm(Math.min(6, Math.max(2, (d.level?.height ?? 3.02) - 0.42)));
 
 /** Storey of the house for a storey of the file: by name, otherwise by its number above the ground floor. */
+/** Storey that a name or file name speaks of, counted from the ground floor. */
+export function floorIn(name: string): number | null {
+  const n = ` ${name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ')} `;
+  if (/keller|untergesch| [ku]g |cellar|basement/.test(n)) return -1;
+  if (/erdgesch| eg |ground|parterre/.test(n)) return 0;
+  const up = /(\d) ?(?:og |obergesch)|(\d) ?(?:st|nd|rd|th) (?:floor|storey|story)|(?:og|obergeschoss) ?(\d)/.exec(n);
+  if (up) return Number(up[1] ?? up[2] ?? up[3]);
+  const word = ['first', 'second', 'third'].findIndex((w) => n.includes(` ${w} floor`));
+  return word < 0 ? null : word + 1;
+}
 export function storeyFor(d: Drawing, all: Drawing[], b: Building): string | null {
   const same = b.storeys.find((s) => s.name.trim().toLowerCase() === d.name.trim().toLowerCase());
-  if (same || !d.level) return same?.id ?? null;
+  if (same) return same.id;
+  if (!d.level) { const n = floorIn(d.name); return n === null ? null : b.storeys[n + Math.max(0, b.storeys.findIndex((s) => floorIn(s.name) === 0))]?.id ?? null; }
   const ground = (names: string[]) => Math.max(0, names.findIndex((n) => /erdgesch|^\s*eg\b|ground|parterre/i.test(n)));
   const inFile = all.filter((x) => x.level);
   const file0 = inFile.some((x) => /erdgesch|^\s*eg\b|ground/i.test(x.name)) ? ground(inFile.map((x) => x.name)) : Math.max(0, inFile.findIndex((x) => x.level!.z > -0.5));

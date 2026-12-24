@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { emptyHouse } from '../src/core/building';
-import { adjust, clearOf, fitted, gridOf, guessUnit, houseFrom, levelled, matrixOf, measured, moved, nearEdge, nearPoint, outline, placeAll, roomsFrom, sizeFrom, storeyFor, toDrawing, toPlan, turned, underlayFor, useFrom, withoutUnused, type P2 } from '../src/core/drawing';
+import { floorIn, adjust, clearOf, fitted, gridOf, guessUnit, houseFrom, levelled, matrixOf, measured, moved, nearEdge, nearPoint, outline, placeAll, roomsFrom, sizeFrom, storeyFor, toDrawing, toPlan, turned, underlayFor, useFrom, withoutUnused, type P2 } from '../src/core/drawing';
 import type { Design, Drawing, Project, Underlay } from '../src/core/model';
 import { readCad } from '../src/io/import/cad';
 import { readIfc } from '../src/io/import/ifc';
@@ -138,5 +138,9 @@ describe('drawings under the plan', () => {
     expect(chain([[0, 0, 1, 0], [1, 1, 1, 0], [5, 5, 6, 6]], 0.001).map((l) => l.length).sort()).toEqual([4, 6]);
     const c = Math.cos(Math.PI / 9), s = Math.sin(Math.PI / 9);
     expect(slantOf([[0, 0, 10 * c, 10 * s], [0, 0, -8 * s, 8 * c]])).toBeCloseTo(20, 1);
+  });
+
+  it('reads the storey out of a file name', () => {
+    for (const [n, k] of [['Architect_ground_floor', 0], ['Grundriss-EG', 0], ['Plan KG 01', -1], ['Haus_2.OG', 2], ['1st floor', 1], ['second floor', 2], ['Begehung', null], ['Projekt 4711', null], ['Lageplan', null]] as const) expect(floorIn(n), n).toBe(k);
   });
 });
