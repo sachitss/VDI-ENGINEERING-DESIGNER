@@ -161,9 +161,11 @@ describe('free angles', () => {
     const s = solve(make([a]));
     expect(hullOf(s.geo.free[0]!.shape)[1][0]).toBeCloseTo(3 + 0.6 * Math.SQRT1_2, 3);
   });
-  it('writes the real direction to IFC and DXF', () => {
+  it('writes the real direction to IFC', () => {
     const p = newProject('T', 'de');
     p.design = turn({ ...p.design, free: [item('a', 3, 3)] }, ['a'], 30);
-    expect(exportIfc(solve(p.design), p, 'de')).not.toMatch(/NaN/);
+    const ifc = exportIfc(solve(p.design), p, 'de');
+    expect(ifc).not.toMatch(/NaN/);
+    expect(ifc.match(/'Tessellation'/g)).toHaveLength(1);
   });
 });

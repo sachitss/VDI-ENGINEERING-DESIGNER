@@ -180,7 +180,7 @@ export function exportIfc(s: Solution, project: { id: string; name: string; auth
   }
   (design.free ?? []).forEach((x, i) => {
     const [cls, type] = FREE[x.product.part] ?? ['IFCBUILDINGELEMENTPROXY', '.NOTDEFINED.'];
-    const el = e(`${cls}(${gid(x.id)},${oh},${str(fullName(x.product))},$,${str(`VDI 3805-${x.product.part}`)},${place(stP)},${shape([solid(geo.free[i]!.shape, objectColour(lib, objectOfPart(x.product.part)))])},${str(x.id)},${type})`);
+    const el = e(`${cls}(${gid(x.id)},${oh},${str(fullName(x.product))},$,${str(`VDI 3805-${x.product.part}`)},${place(stP)},${shape([solid(geo.free[i]!.shape, objectColour(lib, objectOfPart(x.product.part)))], geo.free[i]!.shape.type === 'convex' ? 'Tessellation' : undefined)},${str(x.id)},${type})`);
     ifcOf.set(x.id, el);
     pset(el, x.id, 'VED_Design', [['GeometryBasis', x.basis], ['Connected', 'no']]);
     catalogue(el, x.id, x.product);
