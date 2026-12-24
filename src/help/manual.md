@@ -319,6 +319,7 @@ Tab: **Modify**. These tools work on free products and on plant components. Copy
 | Action | Result |
 | Click | Selects one object |
 | Ctrl+click, or Ctrl+right-click | Adds an object to the selection, or takes it out |
+| Ctrl+click, Shift+click on rows of a list | In the bottom panel: collects single rows, or all rows in between, for example ten sensors that get the same product |
 | Window | Drag to the right: only what is fully inside. Drag to the left: also what the window touches. |
 | Select similar | Every object of the same type |
 | Same product | Everything with the same product |

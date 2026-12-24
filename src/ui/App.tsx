@@ -765,19 +765,21 @@ export function App() {
   const same = picked.map((id) => sol.net.components.get(id) ?? design.free?.find((x) => x.id === id));
   const kinOf = (x: typeof same[number]) => (!x ? '' : 'product' in x ? `part ${x.product.part}` : x.kind === 'consumer' ? design.circuits.find((q) => q.id === x.circuit)?.type : x.kind);
   const takes = same.length > 0 && same.every((x) => x) && new Set(same.map(kinOf)).size === 1 && !['tee', 'bypassTee'].includes(String(kinOf(same[0])));
-  const device = selected ? sol.devices.find((x) => x.id === selected) : undefined;
+  const fields = picked.map((id) => sol.devices.find((x) => x.id === id));
+  /** A field device, or the first of several of the same kind. */
+  const device = fields.length && fields.every((x) => x && x.kind === fields[0]!.kind) ? fields[0] : undefined;
   const hasProduct = picked.some((id) => design.overrides[id]?.product);
   const oldPart = product?.part ?? twin?.part;
   const replace: Command = {
     icon: 'swap', key: 'T', label: hasProduct || twin ? t('Produkt tauschen …', 'Replace product …') : t('Produkt zuordnen …', 'Assign product …'),
     off: !takes && !device && (picked.length > 1 ? t('Die gewählten Objekte sind nicht gleichartig', 'The selected objects are not of the same kind') : t('Zuerst ein Bauteil oder Produkt wählen', 'Select a component or product first')),
-    run: () => browse(oldPart ?? (device ? (/actuator|head|motor/i.test(device.kind) ? 24 : -1) : (() => { const x = same[0]!; return 'product' in x ? x.product.part : objectOf(design, x).part ?? -1; })()), picked),
+    run: () => browse(oldPart ?? (device ? (/actuator|head|motor/i.test(device.kind) ? 24 : 99) : (() => { const x = same[0]!; return 'product' in x ? x.product.part : objectOf(design, x).part ?? -1; })()), picked),
   };
   const locked = !!selected && kindLocked(design, selected) && t('Zuerst das zugeordnete Produkt entfernen, es gehört zum jetzigen Typ', 'Remove the assigned product first, it belongs to the present type');
   const GEN = { heatpump: t('Wärmepumpe', 'Heat pump'), boiler: t('Heizkessel', 'Boiler'), districtHx: t('Fernwärmeübergabe', 'District heating') };
   const types: Command[] = comp?.kind === 'generator' ? (Object.keys(GEN) as (keyof typeof GEN)[]).map((g) => ({ icon: g === 'heatpump' ? 'p22' : g === 'boiler' ? 'p3' : 'p11', label: GEN[g], on: design.plant.generatorType === g, run: () => { if (design.plant.generatorType !== g) change({ ...design, plant: { ...design.plant, generatorType: g, generatorName: GEN[g] } }); } }))
     : comp?.chainItem ? INSERTABLE.map((x) => ({ icon: x === 'pump' ? 'p4' : 'p2', label: KIND[x][k2], on: comp.kind === x, run: () => { const r = changeKind(design, sol.net, comp.id, x); if (r) { change(r.design); if (r.dropped.length) setToast({ text: t(`Typ geändert. Eigene Werte des alten Typs entfernt: ${r.dropped.join(', ')}. Rückgängig mit Strg+Z.`, `Type changed. Own values of the old type removed: ${r.dropped.join(', ')}. Undo with Ctrl+Z.`), bad: false }); } } })) : [];
-  const menuTitle = picked.length > 1 ? t(`${picked.length} Objekte gewählt`, `${picked.length} objects selected`) : selected ? (twin ? fullName(twin) : device ? device.tag : nameOf(sol, selected, lang)) : '';
+  const menuTitle = picked.length > 1 ? t(`${picked.length} Objekte gewählt`, `${picked.length} objects selected`) : selected ? (twin ? fullName(twin) : selected && device ? device.tag : nameOf(sol, selected, lang)) : '';
   const menuItems: MenuItem[] = [
     ...(picked.length > 1 ? [joining, null] : []),
     ...(picked.length ? [replace,

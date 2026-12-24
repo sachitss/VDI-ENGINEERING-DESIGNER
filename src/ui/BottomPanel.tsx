@@ -1,6 +1,6 @@
 import { scheduleOf } from '../core/doors';
 import { electricPlan, pointsOf } from '../core/electric';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState, type MouseEvent } from 'react';
 import { assignProduct, cloneDesign } from '../core/edit';
 import { issueText } from '../i18n';
 import { overview } from '../io/overview';
@@ -22,10 +22,24 @@ export type BottomTab = 'library' | 'issues' | 'clashes' | 'pumps' | 'consumers'
 type Tab = BottomTab;
 
 function Grid({ table, ids }: { table: Table; ids?: string[] }) {
-  const { select, selected } = useApp();
+  const { select, picked, pick, menuAt } = useApp();
+  /** Row from which Shift extends the selection. */
+  const first = useRef<string | null>(null);
+  const click = (id: string, e: MouseEvent) => {
+    if (e.shiftKey && first.current && ids!.includes(first.current)) {
+      const [a, b] = [ids!.indexOf(first.current), ids!.indexOf(id)];
+      const row = ids!.slice(Math.min(a, b), Math.max(a, b) + 1);
+      pick([...new Set(e.ctrlKey || e.metaKey ? [...picked, ...row] : row)]);
+      getSelection()?.removeAllRanges();
+      return;
+    }
+    first.current = id;
+    if (e.ctrlKey || e.metaKey) pick(picked.includes(id) ? picked.filter((x) => x !== id) : [...picked, id]); else select(id);
+  };
+  const menu = (id: string, e: MouseEvent) => { e.preventDefault(); menuAt(e.clientX, e.clientY, id, e.ctrlKey); };
   return (
     <table><thead><tr>{table.head.map((h, i) => <th key={i} className={table.numeric.includes(i) ? 'n' : ''}>{h}</th>)}</tr></thead>
-      <tbody>{table.rows.map((r, i) => <tr key={i} className={ids ? `click${ids[i] === selected ? ' on' : ''}` : ''} onClick={() => ids && select(ids[i]!)}>{r.map((c, j) => <td key={j} className={table.numeric.includes(j) ? 'n' : ''}>{j === 0 && ids ? <button className="cell" onClick={() => select(ids[i]!)}>{c}</button> : c}</td>)}</tr>)}</tbody></table>
+      <tbody>{table.rows.map((r, i) => <tr key={i} className={ids ? `click${picked.includes(ids[i]!) ? ' on' : ''}` : ''} onClick={ids && ((e) => click(ids[i]!, e))} onContextMenu={ids && ((e) => menu(ids[i]!, e))}>{r.map((c, j) => <td key={j} className={table.numeric.includes(j) ? 'n' : ''}>{j === 0 && ids ? <button className="cell">{c}</button> : c}</td>)}</tr>)}</tbody></table>
   );
 }
 
