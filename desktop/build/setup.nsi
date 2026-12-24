@@ -1,5 +1,5 @@
 ; Setup for one user, without administrator rights. Built with makensis on any system:
-; makensis -DVERSION=0.13.0 -DSOURCE=<unpacked program> -DOUT=<setup file> build/setup.nsi
+; makensis -DVERSION=0.13.0 -DSOURCE=<unpacked program> -DSEP=/ -DOUT=<setup file> build/setup.nsi
 Unicode true
 !include MUI2.nsh
 !include FileFunc.nsh
@@ -58,7 +58,7 @@ FunctionEnd
 Section
   Call WaitForClose
   SetOutPath "$INSTDIR"
-  File /r "${SOURCE}/*"
+  File /r "${SOURCE}${SEP}*"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateShortCut "$SMPROGRAMS\${NAME}.lnk" "$INSTDIR\${NAME}.exe"
   CreateShortCut "$DESKTOP\${NAME}.lnk" "$INSTDIR\${NAME}.exe"
