@@ -40,6 +40,10 @@ function around(min: Vec3, max: Vec3, c: Clear, turns: number): [Vec3, Vec3] {
   const [a, b] = turned([-mm(c.left), -mm(c.back), -mm(c.bottom)], [mm(c.right), mm(c.front), mm(c.top)], turns);
   return [min.map((v, k) => v + a[k]!) as Vec3, max.map((v, k) => v + b[k]!) as Vec3];
 }
+/** All clear distances of the engineer around one object, one entry for each purpose. */
+export const clearsOf = (x: { clear?: Clear; clears?: Clear[] } | undefined): Clear[] => [x?.clear, ...(x?.clears ?? [])].filter(anyClear);
+/** Areas around devices, unlike those of doors, windows and stairs. */
+export const DEVICE_SPACES: readonly SpaceKind[] = ['service', 'assembly', 'maintenance', 'delivery', 'product', 'own'];
 export const anyClear = (c: Clear | undefined): c is Clear => !!c && SIDES.some((s) => c[s] > 0);
 
 export function spaces(design: Design, net: Network, geo: Geometry): Space[] {
@@ -50,19 +54,19 @@ export function spaces(design: Design, net: Network, geo: Geometry): Space[] {
   for (const x of design.free ?? []) {
     const b = freeBox(x);
     rooms(x.id, x.product.shape, x.box, [x.x, x.y, x.z], quarters(x));
-    if (anyClear(x.clear)) addOwn(x.id, x.clear.use, around(b.min, b.max, x.clear, quarters(x)));
+    for (const v of clearsOf(x)) addOwn(x.id, v.use, around(b.min, b.max, v, quarters(x)));
   }
   for (const c of net.components.values()) {
     const o = design.overrides[c.id];
     const shape = o?.product?.shape;
-    if (!anyClear(o?.clear) && !(c.kind === 'generator' && shape?.box && shape.rooms)) continue;
+    if (!clearsOf(o).length && !(c.kind === 'generator' && shape?.box && shape.rooms)) continue;
     const list = geo.bodies.filter((b) => b.comp === c.id && !b.detail).map((b) => b.shape);
     if (!list.length) continue;
     const [min, max] = [Math.min, Math.max].map((f, i) => [0, 1, 2].map((k) => f(...list.map((s) => (s.type === 'box' ? (i ? s.max : s.min)[k]! : f(s.a[k]!, s.b[k]!) + (s.a[k] === s.b[k] ? (i ? s.r : -s.r) : 0)))))) as [Vec3, Vec3];
     const turns = geo.spots.get(c.id)?.turns ?? 0;
     // Only the generator stands upright in the room as the manufacturer describes it; in-line parts turn with their pipe.
     if (c.kind === 'generator' && shape?.box) rooms(c.id, shape, shape.box, [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, min[2]], turns);
-    if (anyClear(o?.clear)) addOwn(c.id, o.clear.use, around(min, max, o.clear, turns));
+    for (const v of clearsOf(o)) addOwn(c.id, v.use, around(min, max, v, turns));
   }
   // The space in front of doors and windows.
   if (clashRules(design.rules).openings) for (const g of gaps(design)) for (const z of g.zones) out.push({ owner: g.id, kind: g.kind, ...z });

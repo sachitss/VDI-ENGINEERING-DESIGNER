@@ -105,10 +105,11 @@ export function FloorPlan({ fit }: { fit: number }) {
 
   const frame = frameOf(b);
   /** Clear spaces on this storey. */
+  const allAreas = useMemo(() => (vis.spaces ? spaces(design, sol.net, sol.geo) : []), [vis.spaces, design, sol]);
   const areas = useMemo(() => {
     const z = st === ROOF ? undefined : frame.levels[at];
-    return vis.spaces && z !== undefined ? shownSpaces(spaces(design, sol.net, sol.geo), { ...vis, owners: vis.spacesPicked ? picked : null, level: [z, z + st.height] }) : [];
-  }, [vis.spaces, vis.hideSpaces, vis.spacesPicked, vis.spacesPicked && picked, design, sol, st, at]);
+    return vis.spaces && z !== undefined ? shownSpaces(allAreas, { ...vis, owners: vis.spacesPicked ? picked : null, level: [z, z + st.height] }) : [];
+  }, [allAreas, vis.spaces, vis.hideSpaces, vis.spacesPicked, vis.spacesPicked && picked, st, at]);
   /** Outline of what a click would place, or of what is being moved. */
   const ghost = ((): Shape2 | null => {
     if (!mouse) return null;
@@ -261,7 +262,7 @@ export function FloorPlan({ fit }: { fit: number }) {
         {st !== ROOF && !st.rooms.length && !rect && <text x={b.length / 2} y={b.width / 2} fontSize={16 * u} textAnchor="middle" className="draft-text">{t('Raum wählen und hier aufziehen', 'Choose a room and drag it here')}</text>}
       </svg>
       <StoreyBar />
-      {vis.spaces && !draw && st !== ROOF && <SpaceLegend areas={areas} />}
+      {vis.spaces && !draw && st !== ROOF && <SpaceLegend areas={areas} all={allAreas} />}
       {vis.legend && !vis.spaces && !draw && st !== ROOF && <SystemLegend />}
       <div className="canvas-tools"><span className="layers">{(st === ROOF ? [['frame', t('Tragwerk', 'Structure')], ['dims', t('Maße', 'Sizes')]] as const : [['pipes', t('Leitungen', 'Pipes')], ['loops', t('Heizrohr im Boden', 'Floor pipe')], ['devices', t('Feldgeräte', 'Devices')], ['items', t('Geräte', 'Appliances')], ['dims', t('Maße', 'Sizes')]] as const).map(([k, l]) => <button key={k} aria-pressed={show[k]} onClick={() => setPlan({ ...show, [k]: !show[k] })}>{l}</button>)}{TRADES.filter(([k]) => sol.extras.some((x) => x.trade === k && x.storey === at)).map(([k, de, en]) => <button key={k} aria-pressed={show.trades[k] !== false} onClick={() => setPlan({ ...show, trades: { ...show.trades, [k]: show.trades[k] === false } })}>{t(de, en)}</button>)}</span><button onClick={() => setView(null)}>{t('Einpassen', 'Fit')}</button></div>
       {note ? <div className="hint bad" role="alert">{note}</div> : what ? <div className="hint" role="status">{what}</div> : selected && name(selected) !== selected ? <div className="hint">{name(selected)}</div> : null}

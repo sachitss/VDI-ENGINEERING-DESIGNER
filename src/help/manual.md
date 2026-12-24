@@ -541,12 +541,27 @@ The tab **View** has one switch for each kind of clear area. The same switches a
 | Doors and windows | The free areas in front of them |
 | Headroom of stairs | The free height above the treads |
 | Only selected objects | Limits the areas to the objects you selected |
+| Areas for devices | Enters areas for many devices at once |
 
 If all areas are off, a click on one switch shows only this kind. More clicks add or hide other kinds.
 
 > Careful: VDI 3805 has no record of its own for maintenance, and many catalogues contain no clear spaces at all. Take the distances from the installation manual and enter them yourself.
 
 > Tip: The switches change only the display. The clash test always checks all clear spaces while **Space** is switched on in the tab **Measure**.
+
+## Nothing to see?
+An area can only appear where a device has data for it. If no device has any, a message in the viewer says so.
+
+1. Click **Enter areas for devices** in the message, or **Areas for devices** in the tab **View** or in the right-click menu.
+2. Tick service, mounting and maintenance area, and type the distances in front, at the sides and on top.
+3. Tick the devices. Devices that already have areas stay as they are.
+4. Click **Enter and show**.
+
+![Areas for many devices at once](areasentry)
+
+> Careful: The numbers in this window are starting values of the program. They come from no manufacturer and no standard. Replace them with the values of the installation manual.
+
+If areas exist but are hidden by a switch, the storey or the selection, the message has the button **Show all**. For one device, use **Enter clear space**: every purpose has its own distances.
 
 ## Display styles
 ![Six display styles](styles)

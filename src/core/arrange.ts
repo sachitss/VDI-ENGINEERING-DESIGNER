@@ -2,6 +2,7 @@ import { cloneDesign } from './edit';
 import { degrees, freeBox, heading, type Geometry, type Vec3 } from './geometry';
 import type { Clear, Design, FreeProduct, Group } from './model';
 import { hullOf, rotate } from './place';
+import { clearsOf } from './space';
 import { uid } from './template';
 
 /** Moving, aligning, repeating, mirroring and grouping of free-standing products; `arranged` does the same with plant components. */
@@ -176,12 +177,14 @@ function edit(d: Design, ids: string[], patch: Patch): Design {
   for (const x of next.free ?? []) if (ids.includes(x.id)) Object.assign(x, patch(x));
   return next;
 }
-/** Sets or removes the clear distances around free products and plant components. */
-export function setClear(d: Design, ids: string[], clear: Clear | undefined): Design {
+/** Own clear distances of these objects. One object has one entry for each purpose; without distances the entry of `use` goes. */
+export function setClear(d: Design, ids: string[], clear: Clear | undefined, use = clear?.use): Design {
   const next = cloneDesign(d);
   for (const id of ids) {
     const x = next.free?.find((f) => f.id === id) ?? (next.overrides[id] ??= {});
-    if (clear) x.clear = { ...clear }; else delete x.clear;
+    const [first, ...more] = [...clearsOf(x).filter((c) => c.use !== use && c.use !== clear?.use), ...(clear ? [{ ...clear }] : [])];
+    if (first) x.clear = first; else delete x.clear;
+    if (more.length) x.clears = more; else delete x.clears;
     if (next.overrides[id] && !Object.keys(next.overrides[id]).length) delete next.overrides[id];
   }
   return next;

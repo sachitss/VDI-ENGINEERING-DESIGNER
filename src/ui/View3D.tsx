@@ -13,7 +13,7 @@ import { sizeByDn } from '../core/pipes';
 import type { Solution } from '../core/engine';
 import type { Vec3 } from '../core/geometry';
 import { addDimension, between, dimensionOf, withRoom } from '../core/measure';
-import { shownSpaces, spaces } from '../core/space';
+import { DEVICE_SPACES, shownSpaces, spaces } from '../core/space';
 import { arranged, axisBoxes, boxes, clickSelects, copies, groupsOf, intoRoom, isMovable, mirror, mirrored, moveBy, snapBox, toggle, union, unitsOf, withBundles, type Axis, type Box, type SnapOptions } from '../core/arrange';
 import { addFree, editFree } from '../core/edit';
 import { freeBox, onWall, quarters, supportOf } from '../core/geometry';
@@ -143,10 +143,11 @@ export function detailCount(sol: Solution, detail: Vis['detail']): { shown: numb
 }
 
 /** Translucent box with edges. It never takes a click. */
-function hull(g: THREE.Group, b: Box, colour: THREE.ColorRepresentation, opacity: number) {
+function hull(g: THREE.Group, b: Box, colour: THREE.ColorRepresentation, opacity: number, /** The edges also show through walls and devices. */ through = false) {
   const m = mesh({ type: 'box', ...b }, new THREE.MeshBasicMaterial({ color: colour, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide }));
   m.raycast = () => {};
-  const e = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry), new THREE.LineBasicMaterial({ color: colour }));
+  const e = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry), new THREE.LineBasicMaterial({ color: colour, depthTest: !through, transparent: through }));
+  if (through) e.renderOrder = 20;
   e.position.copy(m.position);
   g.add(m, e);
 }
@@ -814,16 +815,17 @@ export function View3D({ preset, fit, focus }: { preset: Camera; fit: number; fo
     api.current?.render();
   }, [sol.design, vis.grid, vis.gridBack, vis.gridLeft]);
   // Clear spaces come and go without building the whole scene again.
+  const allAreas = useMemo(() => (vis.spaces ? spaces(sol.design, sol.net, sol.geo) : []), [sol, vis.spaces]);
   const areas = useMemo(() => {
     const b = sol.design.building;
     const [f, i] = b && vis.only !== 'house' ? [frameOf(b), vis.only === 'plant' ? frameOf(b).plant : vis.only] : [null, 0];
-    return vis.spaces ? shownSpaces(spaces(sol.design, sol.net, sol.geo), { ...vis, owners: vis.spacesPicked ? picked : null, level: f && f.levels[i] !== undefined ? [f.levels[i]!, f.levels[i]! + b!.storeys[i]!.height] : null }) : [];
-  }, [sol, vis.spaces, vis.hideSpaces, vis.spacesPicked, vis.only, vis.spacesPicked && picked]);
+    return vis.spaces ? shownSpaces(allAreas, { ...vis, owners: vis.spacesPicked ? picked : null, level: f && f.levels[i] !== undefined ? [f.levels[i]!, f.levels[i]! + b!.storeys[i]!.height] : null }) : [];
+  }, [allAreas, sol, vis.spaces, vis.hideSpaces, vis.spacesPicked, vis.only, vis.spacesPicked && picked]);
   useEffect(() => {
     const a = api.current;
     if (!a || !areas.length) return;
     const g = new THREE.Group();
-    for (const s of areas) hull(g, s, SPACE_COLOUR[s.kind], 0.16);
+    for (const s of areas) { const device = DEVICE_SPACES.includes(s.kind); hull(g, s, SPACE_COLOUR[s.kind], device ? 0.3 : 0.16, device); }
     a.scene.add(g);
     a.render();
     return () => { a.scene.remove(g); g.traverse((o) => { if (o instanceof THREE.Mesh || o instanceof THREE.LineSegments) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); } }); a.render(); };
@@ -887,7 +889,7 @@ export function View3D({ preset, fit, focus }: { preset: Camera; fit: number; fo
       <div ref={host} className="three" aria-label={t('3D-Installation', '3D installation')} />
       <div ref={tags} className="tags" />
       {sol.design.building && <StoreyBar all />}
-      {vis.spaces && <SpaceLegend areas={areas} />}
+      {vis.spaces && <SpaceLegend areas={areas} all={allAreas} />}
       {vis.legend && !vis.spaces && <SystemLegend solid />}
       {failed && <div className="empty">{t('Dieser Browser stellt kein WebGL bereit. Schema und Berechnung funktionieren weiter.', 'This browser does not provide WebGL. The schematic and calculation still work.')}</div>}
       <div className="canvas-tools">

@@ -205,3 +205,4 @@ details { border-top: 1px solid var(--line); padding: 6px 0; } details summary {
 @media (max-width: 700px) { .mbody { grid-template-columns: 1fr; grid-template-rows: 40% 1fr; } }
 
 .turnrow { display: flex; flex-wrap: wrap; gap: 6px; align-items: end; margin: 6px 0; } .turnrow > button { white-space: nowrap; margin: 0; } .turnrow .field { flex: 1 1 62px; min-width: 62px; margin: 0; }
+.legend .none { margin-top: 4px; } .legend .none button { display: block; margin-top: 6px; } div.areas { margin-bottom: 10px; } div.areas .check i { display: inline-block; width: 11px; height: 11px; border-radius: 2px; }

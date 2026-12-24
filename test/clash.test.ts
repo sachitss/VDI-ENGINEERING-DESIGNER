@@ -8,6 +8,7 @@ import { issueText } from '../src/i18n';
 import { fixOf } from '../src/core/fixes';
 import { beyond, partBoxes } from '../src/core/parts';
 import type { Solid } from '../src/core/model';
+import { sampleHouse } from './house';
 import { roomOf, sum } from '../src/products/bodies';
 
 const product = (rooms?: NonNullable<ProductSnapshot['shape']>['rooms']) => ({ name: 'P', series: '', manufacturer: 'M', articleNo: '', part: 23, props: {}, source: { file: '', edition: '', dataDate: '', database: '', productId: 1, variant: '', status: '', qa: '' }, ...(rooms && { shape: { geometry: '1', ports: [], rooms } }) }) as unknown as ProductSnapshot;
@@ -68,6 +69,23 @@ describe('clear space', () => {
     const s = solve(d);
     expect(spaces(d, s.net, s.geo).map((x) => [x.kind, !!x.own])).toEqual([['service', false], ['maintenance', true]]);
     expect(s.issues.filter((i) => i.code === 'space').map((i) => issueText(s, i, 'en').title).join()).toMatch(/maintenance space|service space/);
+  });
+  it('holds one own space for each purpose, on products and on plant components', () => {
+    const at = (d: Design) => { const s = solve(d); return spaces(d, s.net, s.geo).filter((x) => x.own).map((x) => `${x.owner} ${x.kind}`); };
+    let d = make([item('a', 3, 2)]);
+    for (const use of ['service', 'assembly', 'maintenance'] as const) d = setClear(d, ['a', 'gen'], { ...NO_CLEAR, front: 700, use });
+    expect(at(d)).toEqual(['a service', 'a assembly', 'a maintenance', 'gen service', 'gen assembly', 'gen maintenance']);
+    d = setClear(d, ['a', 'gen'], { ...NO_CLEAR, front: 900, use: 'service' });
+    expect(d.free![0]!.clears).toHaveLength(2);
+    d = setClear(setClear(d, ['a', 'gen'], undefined, 'assembly'), ['a'], undefined, 'service');
+    expect(at(d)).toEqual(['a maintenance', 'gen maintenance', 'gen service']);
+    d = setClear(setClear(d, ['a', 'gen'], undefined, 'maintenance'), ['gen'], undefined, 'service');
+    expect([at(d), d.overrides.gen?.clear, d.free![0]!.clears]).toEqual([[], undefined, undefined]);
+  });
+  it('takes the walls of the plant room only for what stands in it', () => {
+    const house = sampleHouse();
+    const room = (x: number, z: number) => { const s = solve({ ...house, free: [{ ...item('a', x, 1, z), clear: { ...NO_CLEAR, front: 9000 } }] }); return s.clashes.some((c) => c.a === 'a' && c.b === 'room'); };
+    expect([room(1, 0), room(1, 5), room(-4, 0)]).toEqual([true, false, false]);
   });
   it('shows the kinds one by one', () => {
     const every: SpaceKind[] = ['service', 'assembly', 'maintenance', 'door', 'window'];

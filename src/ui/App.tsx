@@ -26,6 +26,7 @@ import { csv, reportHtml, tables } from '../io/report';
 import { schematicSvg } from '../io/schematicSvg';
 import { db } from '../store/db';
 import { backups, folders } from '../store/backup';
+import { AreasDialog } from './AreasDialog';
 import { PurgeDialog } from './PurgeDialog';
 import { BackupDialog, INTERVALS } from './BackupDialog';
 import { groupOf, GROUPS, PARTS, PRODUCT_GROUPS } from '../products/registry';
@@ -110,6 +111,9 @@ export function App() {
   const [savedAt, setSavedAt] = useState<Date | null>(null);
   const [saving, setSaving] = useState(false);
   const [cleaning, setCleaning] = useState(false);
+  const [areaEntry, setAreaEntry] = useState(false);
+  const enterAreas = useCallback(() => setAreaEntry(true), []);
+  const closeAreas = useCallback(() => setAreaEntry(false), []);
   const [folderOk, setFolderOk] = useState(true);
   const [every, setEveryState] = useState(() => { try { const v = localStorage.getItem('ved-backup-min'); return v !== null && INTERVALS.includes(Number(v)) ? Number(v) : 10; } catch { return 10; } });
   const setEvery = (m: number) => { setEveryState(m); try { localStorage.setItem('ved-backup-min', String(m)); } catch { /* storage is blocked */ } };
@@ -450,7 +454,8 @@ export function App() {
   const spaceItems: Command[] = [allSpaces, ...SPACE_SWITCHES.map(([icon, label, kinds]): Command => ({
     icon, label, on: vis.spaces && kinds.some((x) => !vis.hideSpaces.includes(x)),
     run: () => { setVis(switchSpaces(vis, kinds, EVERY_SPACE)); toSpaces(); },
-  })), { icon: 'areapick', label: t('Nur gewählte Objekte', 'Only selected objects'), on: vis.spacesPicked, hint: t('Zeigt nur die Freiräume der gewählten Objekte. Ohne Auswahl erscheinen alle.', 'Shows only the clear areas of the selected objects. Without a selection all appear.'), run: () => { setVis(vis.spacesPicked ? { spacesPicked: false } : { spacesPicked: true, spaces: true }); toSpaces(); } }];
+  })), { icon: 'areapick', label: t('Nur gewählte Objekte', 'Only selected objects'), on: vis.spacesPicked, hint: t('Zeigt nur die Freiräume der gewählten Objekte. Ohne Auswahl erscheinen alle.', 'Shows only the clear areas of the selected objects. Without a selection all appear.'), run: () => { setVis(vis.spacesPicked ? { spacesPicked: false } : { spacesPicked: true, spaces: true }); toSpaces(); } },
+  { icon: 'areamany', label: t('Freiräume für Geräte', 'Areas for devices'), hint: t('Gibt Bedien-, Montage- und Wartungsräume für viele Geräte auf einmal ein', 'Enters service, mounting and maintenance areas for many devices at once'), run: enterAreas }];
   const partButton = (no: number, name: string): Command => { const n = inDb.get(no); return {
     icon: `p${no}`, label: `${no}  ${name}`,
     hint: asleep(no) ? t(`Blatt ${no}: Produktgruppe ist für dieses Projekt aus. Ein Klick schaltet sie ein.`, `Part ${no}: product group is off for this project. A click switches it on.`) : products ? `${t('Blatt', 'Part')} ${no}: ${n?.toLocaleString(lang)} ${t('Varianten', 'variants')}` : t(`Blatt ${no}: fragt zuerst nach der Produktdatenbank`, `Part ${no}: asks for the product database first`),
@@ -788,7 +793,7 @@ export function App() {
   const shortcuts = [c.open, c.save, c.undo, c.redo, c.del, selectAll, quarter, quarterBack, tipping, c.insert, { ...replace, label: t('Produkt tauschen oder zuordnen', 'Replace or assign product') }, c.coarse, c.fine, c.fit, c.zoomIn, c.zoomOut, ...cameras, c.measure].filter((x) => x.key);
 
   return (
-    <Ctx.Provider value={{ lang, t, project, sol, selected, select, picked, pick, movable, tool, setTool, form, setForm, snap, ghosts, setGhosts, change, setProject: setProjectState, armed, arm: (k) => { arm(k); if (k) setView('schematic'); }, products, asleep, loadPart, choice, choices, pickChoice, menuAt, zoomStep, reading: reading || (unpacking ? '…' : ''), vis, setVis, show, placing, place, dim, setDim, addDims, look, storey, setStorey, goPlan, draw, setDraw, drawing: { ...drawing, fallback }, setDrawing, plan: planShow, setPlan: setPlanShow }}>
+    <Ctx.Provider value={{ lang, t, project, sol, selected, select, picked, pick, movable, tool, setTool, form, setForm, snap, ghosts, setGhosts, change, setProject: setProjectState, armed, arm: (k) => { arm(k); if (k) setView('schematic'); }, products, asleep, loadPart, choice, choices, pickChoice, menuAt, zoomStep, reading: reading || (unpacking ? '…' : ''), vis, setVis, show, placing, place, dim, setDim, addDims, enterAreas, look, storey, setStorey, goPlan, draw, setDraw, drawing: { ...drawing, fallback }, setDrawing, plan: planShow, setPlan: setPlanShow }}>
       <div className="app" style={{ '--left': panels.left ? '290px' : '26px', '--right': panels.right ? `${wide}px` : '26px', '--bottom': panels.bottom ? (bottomTab === 'library' ? 'max(230px, 42vh)' : '230px') : '28px' } as React.CSSProperties} onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }} onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); void openDatabases([...e.dataTransfer.files]); } }}>
         <header className="top">
           <strong className="brand">{APP_NAME}<small>powered by BIMDAS</small></strong>
@@ -813,6 +818,7 @@ export function App() {
         {catalogue && <CatalogueDialog dbs={dbs} parts={active} inUse={inUse} setGroups={setGroups} single={single} kept={kept} busy={reading} unpacking={unpacking} add={(f) => void openDatabases(f, true)} remove={(f) => { setChoice(ALL); void setDbs(dbs.filter((d) => d.file !== f)); }} back={() => { setSingle(null); setChoice(ALL); }}
           save={(list) => save(`${list.length < dbs.length ? `${project.name.replace(/[^\p{L}\p{N}_-]+/gu, '_')}_${t('Produktgruppen', 'product-groups')}` : t('Hauptdatenbank', 'Main-database')}_${new Date().toISOString().slice(0, 10)}${FILE_END}`, new Blob(pieces(list.map((d) => d.part))), 'application/octet-stream')} onClose={closeCatalogue} />}
         {menu && <ContextMenu x={menu.x} y={menu.y} title={menuTitle} items={menuItems} onClose={closeMenu} />}
+        {areaEntry && <AreasDialog apply={(d, uses) => { change(d); setVis({ spaces: true, spacesPicked: false, hideSpaces: vis.spaces ? vis.hideSpaces.filter((x) => !(uses as SpaceKind[]).includes(x)) : [] }); closeAreas(); toSpaces(); }} onClose={closeAreas} />}
         {cleaning && <PurgeDialog apply={applyPurge} onClose={closeCleaning} />}
         {saving && <BackupDialog stored={stored === 'yes'} every={every} setEvery={setEvery} backUp={backUp} load={load} download={save} onClose={closeSaving} />}
         {shown && <ProductView product={shown} onClose={closeProduct} />}

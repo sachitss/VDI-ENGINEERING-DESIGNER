@@ -203,9 +203,12 @@ export function findClashes(design: Design, net: Network, geo: Geometry, sizes: 
       if (!prev || d < prev.distance) best.set(key, { a: b.owner, b: s.owner, kind: 'space', distance: d, at, space: s.kind });
     }
     if (gap || s.kind === 'stair' || design.building?.fixtures?.some((x) => x.id === s.owner)) continue;
-    // Walls, floor and ceiling limit a clear space as well.
+    // Walls, floor and ceiling limit a clear space as well. That goes for objects in the plant room, not for an outdoor unit or a radiator on another storey.
     const { room } = design;
     const size: Vec3 = [room.length, room.width, room.height];
+    const self = design.building && solids.find((b) => b.owner === s.owner)?.shape;
+    const middle = self && (self.type === 'cyl' ? [self.a, self.b] : self.type === 'box' ? [self.min, self.max] : null);
+    if (middle && size.some((v, k) => { const m = (middle[0]![k]! + middle[1]![k]!) / 2; return m < 0 || m > v; })) continue;
     const over = Math.max(...[0, 1, 2].flatMap((k) => [-s.min[k]!, s.max[k]! - size[k]!]));
     if (over > Math.max(tolerance, 0.001)) best.set(`${s.owner}>>room>>${s.kind}`, { a: s.owner, b: 'room', kind: 'space', distance: -over, at: s.min.map((v, k) => (Math.max(0, v) + Math.min(size[k]!, s.max[k]!)) / 2) as Vec3, space: s.kind });
   }

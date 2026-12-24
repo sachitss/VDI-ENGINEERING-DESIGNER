@@ -124,6 +124,8 @@ export interface AppState {
   setDim: (p: Partial<DimOptions>) => void;
   /** Keeps the distances between the selected objects as dimensions. */
   addDims: () => void;
+  /** Opens the window that enters clear areas for many devices. */
+  enterAreas: () => void;
   /** Selects objects and shows them in 3D. */
   look: (ids: string[]) => void;
   /** Storey of the floor plan, counted from the bottom. */

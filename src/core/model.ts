@@ -261,6 +261,8 @@ export interface Override {
   reversed?: boolean;
   product?: ProductSnapshot;
   clear?: Clear;
+  /** Further clear distances for other purposes, at most one for each. */
+  clears?: Clear[];
   /** Connections of the generator product that carry the heating water, as positions in the list of the manufacturer. */
   joints?: { out?: number; in?: number };
 }
@@ -288,6 +290,8 @@ export interface FreeProduct {
   /** Innermost group. */
   group?: string;
   clear?: Clear;
+  /** Further clear distances for other purposes, at most one for each. */
+  clears?: Clear[];
 }
 
 /**

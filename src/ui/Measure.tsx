@@ -3,7 +3,7 @@ import { boxes, setClear, union, unitsOf, type Axis, type Box } from '../core/ar
 import { PAIRS } from '../core/clash';
 import { between, dimensionOf, layAt, removeDimensions, withRoom, type DimMode, type Measured } from '../core/measure';
 import { CLASH, clashRules, type ClashGroup, type ClashPair, type ClashRules, type Clear, type ClearUse } from '../core/model';
-import { anyClear, NO_CLEAR, spaces, type Space, type SpaceKind } from '../core/space';
+import { anyClear, clearsOf, DEVICE_SPACES, NO_CLEAR, spaces, type Space, type SpaceKind } from '../core/space';
 import { fmt, nameOf, type Lang } from '../i18n';
 import { useApp, type DimOptions } from './context';
 import { Check, Num, Pick, Row } from './fields';
@@ -17,12 +17,22 @@ export const SPACE_COLOUR: Record<SpaceKind, string> = { product: '#3f7fd0', ser
 type T = (de: string, en: string) => string;
 export const spaceName = (k: SpaceKind | 'edge', t: T) => ({ product: t('Produktraum [970.11]', 'Product space [970.11]'), service: t('Bedienraum [970.12]', 'Service space [970.12]'), delivery: t('Einbringraum [970.13]', 'Delivery space [970.13]'), assembly: t('Montageraum [970.14]', 'Mounting space [970.14]'), maintenance: t('Wartungsraum', 'Maintenance space'), own: t('Eigener Freiraum', 'Own clear space'), door: t('Freier Bereich an Türen', 'Free area at doors'), window: t('Freier Bereich an Fenstern', 'Free area at windows'), stair: t('Durchgangshöhe der Treppe', 'Headroom of the stair'), edge: t('Randabstand', 'edge distance') })[k];
 
-/** Colours of the clear spaces that are drawn now. */
-export function SpaceLegend({ areas }: { areas: Space[] }) {
-  const { t } = useApp();
+/** Colours of the clear spaces that are drawn now, or why none are. `all` = every space of the project. */
+export function SpaceLegend({ areas, all }: { areas: Space[]; all: Space[] }) {
+  const { vis, setVis, enterAreas, t } = useApp();
   const kinds = [...new Set(areas.map((s) => s.kind))];
-  return <ul className="legend">{kinds.length ? kinds.map((k) => <li key={k}><i style={{ background: SPACE_COLOUR[k] }} />{spaceName(k, t)}</li>)
-    : <li>{t('Hier sind keine Freiräume dieser Art. Viele Kataloge liefern keine. Eigene stehen unter „Freiraum eingeben“.', 'There are no clear areas of this kind here. Many catalogues supply none. Enter your own with “Enter clear space”.')}</li>}</ul>;
+  /** The record number belongs to spaces of the manufacturer only. */
+  const label = (k: SpaceKind) => { const [own, given] = [areas.some((s) => s.kind === k && s.own), areas.some((s) => s.kind === k && !s.own)]; const name = spaceName(k, t); return !own || k === 'own' ? name : given ? `${name} ${t('und eigene', 'and own')}` : `${name.replace(/ \[.*/, '')}, ${t('eigene Angabe', 'own entry')}`; };
+  const device = (s: Space) => DEVICE_SPACES.includes(s.kind);
+  const wanted = DEVICE_SPACES.some((k) => !vis.hideSpaces.includes(k)) && !areas.some(device);
+  const hidden = all.filter(device).length;
+  return <ul className="legend">
+    {kinds.map((k) => <li key={k}><i style={{ background: SPACE_COLOUR[k] }} />{label(k)}</li>)}
+    {wanted ? <li className="none">{hidden
+      ? <>{t(`${hidden} Freiräume von Geräten sind ausgeblendet: durch die Schalter, das Geschoss oder die Auswahl.`, `${hidden} areas of devices are hidden by the switches, the storey or the selection.`)}<button onClick={() => setVis({ spaces: true, hideSpaces: [], spacesPicked: false, only: 'house' })}>{t('Alle zeigen', 'Show all')}</button></>
+      : <>{t('Kein Gerät in diesem Projekt hat Angaben zu Bedien-, Montage- oder Wartungsraum. Viele Kataloge liefern keine.', 'No device in this project has data for a service, mounting or maintenance area. Many catalogues supply none.')}<button className="primary" onClick={enterAreas}>{t('Freiräume für Geräte eingeben', 'Enter areas for devices')}</button></>}</li>
+      : !kinds.length && <li>{t('Hier sind keine Freiräume dieser Art.', 'There are no clear areas of this kind here.')}</li>}
+  </ul>;
 }
 
 const FACTOR = { mm: 1000, cm: 100, m: 1 };
@@ -120,20 +130,23 @@ export function ClashTab() {
 /** Clear distances entered by the engineer, and the spaces the manufacturer supplies. */
 export function ClearFold({ ids }: { ids: string[] }) {
   const { project: { design: d }, sol, change, vis, setVis, lang, t } = useApp();
-  const now = ids.map((id) => d.free?.find((x) => x.id === id)?.clear ?? d.overrides[id]?.clear);
-  const c = now[0] ?? NO_CLEAR;
-  const mixed = now.some((x) => JSON.stringify(x ?? NO_CLEAR) !== JSON.stringify(c));
+  const lists = ids.map((id) => clearsOf(d.free?.find((x) => x.id === id) ?? d.overrides[id]));
+  const [chosen, setUse] = useState<ClearUse | '' | null>(null);
+  const use = chosen ?? lists[0]?.[0]?.use ?? '';
+  const now = lists.map((l) => l.find((x) => (x.use ?? '') === use));
+  const c: Clear = now[0] ?? { ...NO_CLEAR, ...(use && { use }) };
+  const mixed = now.some((x) => JSON.stringify(x) !== JSON.stringify(now[0]));
   const given = useMemo(() => (ids.length === 1 ? spaces(d, sol.net, sol.geo).filter((s) => s.owner === ids[0] && !s.own) : []), [ids, d, sol]);
   const names: [Exclude<keyof Clear, 'use'>, string][] = [['front', t('Vorne', 'Front')], ['back', t('Hinten', 'Back')], ['left', t('Links', 'Left')], ['right', t('Rechts', 'Right')], ['top', t('Oben', 'Top')], ['bottom', t('Unten', 'Bottom')]];
-  const set = (v: Clear) => { change(setClear(d, ids, anyClear(v) ? v : undefined)); setVis({ spaces: true, hideSpaces: vis.hideSpaces.filter((k) => k !== (v.use ?? 'own')) }); };
+  const set = (v: Clear) => { change(setClear(d, ids, anyClear(v) ? v : undefined, v.use)); setVis({ spaces: true, hideSpaces: vis.hideSpaces.filter((k) => k !== (v.use ?? 'own')) }); };
   return (
-    <Fold id="clear" title={t('Freiraum', 'Clear space')} note={now.some(Boolean) || given.length ? '●' : undefined}>
+    <Fold id="clear" title={t('Freiraum', 'Clear space')} note={lists.some((l) => l.length) || given.length ? '●' : undefined}>
       {given.map((s, i) => <Row key={i} label={spaceName(s.kind, t)}>{s.max.map((v, k) => fmt(lang, (v - s.min[k]!) * 1000, 0)).join(' × ')} mm</Row>)}
       <p className="muted">{given.length ? t('Oben die Angaben des Herstellers, hier eigene Abstände dazu:', 'Above is what the manufacturer supplies. Own distances in addition:') : t('Eigene Abstände um den Hüllkörper, in mm.', 'Own distances around the envelope, in mm.')}</p>
       {mixed && <p className="muted">{t('Die gewählten Objekte haben verschiedene Werte. Eine Eingabe gilt für alle.', 'The selected objects have different values. An entry applies to all.')}</p>}
+      <Pick<ClearUse | ''> label={t('Der Freiraum ist für', 'The space is for')} value={use} options={(['service', 'assembly', 'maintenance', ''] as const).map((k) => [k, `${k === '' ? t('nicht angegeben', 'not stated') : k === 'service' ? t('Bedienung', 'Service') : k === 'assembly' ? t('Montage', 'Mounting') : t('Wartung', 'Maintenance')}${lists.some((l) => l.some((x) => (x.use ?? '') === k)) ? ' ●' : ''}`])} onChange={setUse} />
       <div className="grid3">{names.map(([k, l]) => <Num key={k} label={l} unit="mm" max={5000} value={c[k]} onChange={(v) => set({ ...c, [k]: v! })} />)}</div>
-      {now.some(Boolean) && <Pick<ClearUse | ''> label={t('Der Freiraum ist für', 'The space is for')} value={c.use ?? ''} options={[['', t('nicht angegeben', 'not stated')], ['service', t('Bedienung', 'Service')], ['assembly', t('Montage', 'Mounting')], ['maintenance', t('Wartung', 'Maintenance')]]} onChange={(use) => set({ ...c, use: use || undefined })} />}
-      {now.some(Boolean) && <button onClick={() => set(NO_CLEAR)}>{t('Eigene Abstände entfernen', 'Remove own distances')}</button>}
+      {now.some(Boolean) && <button onClick={() => set({ ...NO_CLEAR, use: c.use })}>{t('Diese Abstände entfernen', 'Remove these distances')}</button>}
     </Fold>
   );
 }
