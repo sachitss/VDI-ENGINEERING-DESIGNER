@@ -106,7 +106,7 @@ export function planOf(s: Solution, storey: number, lang: Lang, o: { loops?: boo
       const p = u.place;
       if (p?.storey !== st.id || c.type === 'floor') continue;
       const id = `${c.id}.${u.id}`;
-      const { size } = heaterSize(p, d.overrides[id]?.product);
+      const { size } = heaterSize(p, d.overrides[id]?.product, c.type === 'dhw');
       if (c.type === 'dhw') { out.push({ layer: 'HEATER', t: 'circle', c: [p.x, p.y], r: Math.min(size[0], size[1]) / 2000, fill: true, id }); text('HEATER', [p.x, p.y], lang === 'de' ? 'TWW' : 'DHW', 0.16, false, id); }
       else {
         box('HEATER', ...turned(p.x, p.y, size[0] / 1000, size[1] / 1000, p.turns), id);

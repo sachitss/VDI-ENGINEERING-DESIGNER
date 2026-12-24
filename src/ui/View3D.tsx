@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { frameOf } from '../core/building';
+import { tankBody } from '../core/joints';
 import { rotate } from '../core/place';
 import { beams } from '../core/clash';
 import { gaps, opensTo } from '../core/openings';
@@ -122,6 +123,14 @@ export function placed(sol: Solution, id: string, detail: Vis['detail']): { leve
     const centre = new THREE.Vector3((min[0] + max[0]) / 2, (min[1] + max[1]) / 2, min[2]);
     const at = V([(body.min[0] + body.max[0]) / 2, (body.min[1] + body.max[1]) / 2, body.min[2]]);
     return { ...picked, matrix: new THREE.Matrix4().setPosition(at).multiply(new THREE.Matrix4().makeRotationY(-(sol.design.building?.outdoor?.turns ?? sol.geo.spots.get(id)?.turns ?? 0) * Math.PI / 2)).multiply(new THREE.Matrix4().makeScale(0.001, 0.001, 0.001)).multiply(UPRIGHT).multiply(new THREE.Matrix4().setPosition(centre.negate())) };
+  }
+  const tank = (c.kind === 'separator' || c.kind === 'consumer') && sol.geo.bodies.find((b) => b.comp === id);
+  if (tank && tank.shape.type === 'cyl' && tank.basis === 'catalogue') {
+    const drawn = tankBody((sol.design.overrides[id])!.product);
+    if (!drawn) return null;
+    const [cId, uId] = id.split('.');
+    const turns = sol.geo.spots.get(id)?.turns ?? sol.design.circuits.find((x) => x.id === cId)?.consumers.find((u) => u.id === uId)?.place?.turns ?? 0;
+    return { ...picked, matrix: new THREE.Matrix4().setPosition(V(tank.shape.a)).multiply(new THREE.Matrix4().makeRotationY(-turns * Math.PI / 2)).multiply(new THREE.Matrix4().makeScale(0.001, 0.001, 0.001)).multiply(UPRIGHT).multiply(new THREE.Matrix4().setPosition(-drawn.axis[0], -drawn.axis[1], -drawn.base)) };
   }
   const [a, b] = [sol.geo.ports.get(`${id}|${c.kind === 'mix3' ? 'a' : 'in'}`), sol.geo.ports.get(`${id}|out`)];
   if (!shape.axis || !a || !b || c.kind === 'consumer') return null;

@@ -1,5 +1,5 @@
 import type { Vec3 } from './geometry';
-import type { Override, P3, ProductShape, ShapePort } from './model';
+import type { Override, P3, ProductShape, ProductSnapshot, ShapePort } from './model';
 
 type Box = NonNullable<ProductShape['box']>;
 const dot = (a: P3, b: P3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -17,6 +17,33 @@ export function placeJoints(ports: ShapePort[], box: Box, base: Vec3, turns: num
     const q = spin([p.o[0] - (box.min[0] + box.max[0]) / 2, p.o[1] - (box.min[1] + box.max[1]) / 2, p.o[2] - box.min[2]]);
     return { at: base.map((v, k) => v + q[k]! / 1000) as Vec3, dir: spin(p.d).map((v) => Math.round(v * 1e6) / 1e6 + 0) as Vec3 };
   });
+}
+
+/** A tank as the manufacturer drew it, in mm: diameter, height, and where its upright axis stands in the product coordinates. */
+export interface TankBody { d: number; h: number; axis: [number, number]; base: number }
+
+/**
+ * Body of a tank from the drawing of its product. Connections on opposite sides mark the axis; without them it is the middle of
+ * the envelope. The smaller side of the envelope is the diameter, because connections and handles stick out on the other one.
+ */
+export function tankBody(product: ProductSnapshot | undefined): TankBody | null {
+  const s = product?.shape;
+  if (!s?.box) return null;
+  const { min, max } = s.box;
+  const [l, w, h] = [0, 1, 2].map((k) => max[k]! - min[k]!) as [number, number, number];
+  if (Math.min(l, w) < 100 || h < 100) return null;
+  const pair = sideJoints(s.ports);
+  return { d: Math.min(l, w), h, axis: pair ? [pair.x, pair.y] : [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2], base: min[2] };
+}
+
+/** Highest and lowest pair of connections that look left and right, as buffer tanks have them. */
+export function sideJoints(ports: ShapePort[]): { x: number; y: number; reach: number; high: number; low: number } | null {
+  const [left, right] = [ports.filter((p) => p.d[0] < -0.9), ports.filter((p) => p.d[0] > 0.9)];
+  const both = left.filter((p) => right.some((q) => Math.abs(q.o[2] - p.o[2]) < 5 && Math.abs(q.o[1] - p.o[1]) < 5));
+  if (both.length < 2) return null;
+  const z = both.map((p) => p.o[2]);
+  const end = right.find((q) => Math.abs(q.o[2] - both[0]!.o[2]) < 5)!;
+  return { x: (both[0]!.o[0] + end.o[0]) / 2, y: both[0]!.o[1], reach: (end.o[0] - both[0]!.o[0]) / 2, high: Math.max(...z), low: Math.min(...z) };
 }
 
 /** Air and flue gas pipes sit inside each other at the top: an inlet and an outlet on one upright axis. */

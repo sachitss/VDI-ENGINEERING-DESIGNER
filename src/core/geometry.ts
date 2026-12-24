@@ -4,7 +4,7 @@ import { faceToFace, flangeOd } from './pipes';
 import type { Sizes } from './sizing';
 import { frameOf, plantRoom } from './building';
 import { connect, hullOf, rotate, settle, type End, type Spot as Seat } from './place';
-import { branchAt, heatingJoints, placeJoints } from './joints';
+import { branchAt, heatingJoints, placeJoints, sideJoints, tankBody } from './joints';
 import { prism, type AnyShape } from './solid';
 import { buildHouse, isRouted, unitSize, SECOND, type HouseResult } from './house';
 
@@ -200,14 +200,17 @@ export function buildGeometry(design: Design, net: Network, sizes: Sizes): Geome
   ];
   const genBasis: Body['basis'] = design.overrides.gen?.product?.props.height ? 'catalogue' : 'placeholder';
   const sepIsBuffer = plant.decoupling === 'buffer';
-  const sepD = sepIsBuffer ? ((plant.bufferLitres / 1000) * 4 / (Math.PI * 2.2)) ** (1 / 3) : Math.max(sizes.separatorD, 0.12);
-  const sepH = sepIsBuffer ? sepD * 2.2 : Math.max(1.2, sepD * 5);
+  /** The tank of an assigned product. Its highest pair of side connections takes the supply, the lowest the return, as the water settles in it. */
+  const tank = sepIsBuffer ? tankBody(design.overrides.sep?.product) : null;
+  const realJoints = tank ? sideJoints(design.overrides.sep!.product!.shape!.ports) : null;
+  const sepD = tank ? mm(realJoints ? realJoints.reach * 2 : tank.d) : sepIsBuffer ? ((plant.bufferLitres / 1000) * 4 / (Math.PI * 2.2)) ** (1 / 3) : Math.max(sizes.separatorD, 0.12);
+  const sepH = tank ? mm(tank.h) : sepIsBuffer ? sepD * 2.2 : Math.max(1.2, sepD * 5);
   /** Connections of the product itself. Behind the generator there has to be room for its pipes. */
   const joints = heatingJoints(design.overrides.gen);
   const rowY = grid(split ? Math.max(0.25, sepD / 2 + 0.05) : Math.max(house ? 0.25 : 0.55, genSize[1] / 2 + (joints ? 0.3 : 0.1)));
   const sepBase = sepIsBuffer ? 0.1 : 0.25;
-  const zHigh = Math.min(sepBase + sepH * 0.88, (split ? 1.5 : genSize[2]) - 0.15);
-  const zLow = sepBase + sepH * 0.12;
+  const zHigh = realJoints ? sepBase + mm(realJoints.high - tank!.base) : Math.min(sepBase + sepH * 0.88, (split ? 1.5 : genSize[2]) - 0.15);
+  const zLow = realJoints ? sepBase + mm(realJoints.low - tank!.base) : sepBase + sepH * 0.12;
   const plantIds = (side: 's' | 'r') => (side === 's' ? plant.supply : plant.ret).map((x) => `plant.${side}.${x.id}`);
   const genX = 0.3;
   const inner = split ? 0 : genSize[0];
@@ -240,7 +243,7 @@ export function buildGeometry(design: Design, net: Network, sizes: Sizes): Geome
       ends.push({ port, way: [p, turnAt, q, [q[0], q[1], ceiling[0]]] });
     }
   } else bodies.push({ comp: 'gen', shape: { type: 'box', min: [genX, rowY - genSize[1] / 2, 0.05], max: [genX + genSize[0], rowY + genSize[1] / 2, 0.05 + genSize[2]] }, basis: genBasis });
-  bodies.push({ comp: 'sep', shape: { type: 'cyl', a: [sepX, rowY, sepBase], b: [sepX, rowY, sepBase + sepH], r: sepD / 2 }, basis: 'placeholder' });
+  bodies.push({ comp: 'sep', shape: { type: 'cyl', a: [sepX, rowY, sepBase], b: [sepX, rowY, sepBase + sepH], r: (tank ? mm(tank.d) : sepD) / 2 }, basis: tank ? 'catalogue' : 'placeholder' });
   if (!split) { ports.set('gen|out', [genX + genSize[0], rowY, zHigh]); ports.set('gen|in', [genX + genSize[0], rowY, zLow]); }
   ports.set('sep|pIn', [sepX - sepD / 2, rowY, zHigh]);
   ports.set('sep|pOut', [sepX - sepD / 2, rowY, zLow]);

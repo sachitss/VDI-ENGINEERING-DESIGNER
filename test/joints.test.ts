@@ -73,3 +73,27 @@ describe('pipes meet the connections of assigned products', () => {
     expect(count(next as typeof d)).toBe(count(d));
   });
 });
+
+describe('tanks', () => {
+  const side = [716, 556, 236].flatMap((z) => [port([320, -311, z], [1, 0, 0], ''), port([-320, -311, z], [-1, 0, 0], '')]);
+  const buffer = product('buffer', { length: 640, width: 391 }, { ports: side, box: { min: [-330, -725, -15], max: [330, 0, 912] } });
+  it('take size and side connections from the drawing', () => {
+    const base = heatingDistributor('en');
+    base.plant.decoupling = 'buffer';
+    const s = solve(assignProduct(base, 'sep', buffer));
+    const body = s.geo.bodies.find((b) => b.comp === 'sep')!;
+    expect(body.basis).toBe('catalogue');
+    if (body.shape.type !== 'cyl') throw new Error('not a cylinder');
+    expect(body.shape.b[2] - body.shape.a[2]).toBeCloseTo(0.927, 6);
+    expect(body.shape.r).toBeCloseTo(0.33, 6);
+    const [a, b, c] = ['pIn', 'pOut', 'sOut'].map((p) => s.geo.ports.get(`sep|${p}`)!);
+    expect(a![2] - body.shape.a[2]).toBeCloseTo(0.731, 6);
+    expect(b![2] - body.shape.a[2]).toBeCloseTo(0.251, 6);
+    expect(c![0] - a![0]).toBeCloseTo(0.64, 6);
+  });
+  it('stay a marked placeholder without a drawing', () => {
+    const base = heatingDistributor('en');
+    base.plant.decoupling = 'buffer';
+    expect(solve(assignProduct(base, 'sep', product('bare', {}, {}))).geo.bodies.find((b) => b.comp === 'sep')!.basis).toBe('placeholder');
+  });
+});

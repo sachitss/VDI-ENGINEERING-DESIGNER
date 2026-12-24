@@ -6,6 +6,7 @@ import type { Body, Shape, Vec3 } from './geometry';
 import type { CircuitInput, Design, Network, Placement, ProductSnapshot, RoomUse } from './model';
 import { CELL, routeStorey, type Cell, type Fixed, type Leg, type Plane } from './route';
 import type { Sizes } from './sizing';
+import { tankBody } from './joints';
 
 /**
  * Pipes and equipment outside the plant room. All results are in the coordinates of the plant room,
@@ -36,8 +37,10 @@ export const isPlaced = (d: Design, c: CircuitInput): boolean => !!d.building &&
 export const isRouted = (d: Design, c: CircuitInput): boolean => isPlaced(d, c) && !!plantRoom(d.building!) && (c.type !== 'floor' || !!c.manifold);
 
 /** Size of a placed consumer in mm: length, depth, height. A product replaces the entered size. */
-export function heaterSize(p: Placement, product?: ProductSnapshot): { size: [number, number, number]; basis: Body['basis'] } {
+export function heaterSize(p: Placement, product?: ProductSnapshot, tank = false): { size: [number, number, number]; basis: Body['basis'] } {
   const { length: l, width: w, height: h } = product?.props ?? {};
+  const body = tank && !(l && w && h) ? tankBody(product) : null;
+  if (body) return { size: [body.d, body.d, body.h], basis: 'catalogue' };
   return l && w && h ? { size: [l.value, w.value, h.value], basis: 'catalogue' } : { size: p.size, basis: 'placeholder' };
 }
 
@@ -192,12 +195,12 @@ export function buildHouse({ design, net, sizes, ports, bodies, routes, ends, ce
       const p = u.place!;
       const st = storeyNo(p.storey);
       if (st < 0) return;
-      const { size, basis } = heaterSize(p, design.overrides[id(u)]?.product);
+      const tank = c.type === 'dhw' || c.type === 'ahu';
+      const { size, basis } = heaterSize(p, design.overrides[id(u)]?.product, c.type === 'dhw');
       const [l, dp, h] = size.map((v) => v / 1000) as [number, number, number];
       const nrm = FACE[p.turns]!;
       const alg = ALONG[p.turns]!;
       const z0 = levels[st]!;
-      const tank = c.type === 'dhw' || c.type === 'ahu';
       const zb = z0 + (tank ? 0.05 : 0.15);
       const [cx, cy] = [p.x - ox, p.y - oy];
       if (tank) body(id(u), { type: 'cyl', a: [cx, cy, zb], b: [cx, cy, zb + h], r: Math.min(l, dp) / 2 }, basis);
