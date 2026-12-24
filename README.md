@@ -73,14 +73,14 @@ Geometry limits: blocks whose size comes from a manufacturer formula and some tr
 - Angle valves and other shapes without two opposite connections get no installed length from the database.
 - Heat demand of a room is area times an entered value, not a heat load calculation to EN 12831. The output of a radiator at the chosen temperature is not checked.
 - Roof: timber sizes and spacings are starting values and no structural calculation. One roof covers the whole house; dormers and L-shaped roofs are not modelled.
-- Solar: module sizes are starting values unless a product is assigned. The PV yield is an estimate from a monthly model (isotropic sky, Erbs diffuse share); without entered climate data it assumes a clearness index of 0.45 everywhere. Hills, trees and neighbouring houses are not included. The heat yield of collectors is not calculated. Solar collectors are not connected to the heating circuit yet, and no PV cable is routed.
+- Solar: module sizes are starting values unless a product is assigned. The PV yield is an estimate from a monthly model (isotropic sky, Erbs diffuse share); without entered climate data it assumes a clearness index of 0.45 everywhere. Hills, trees and neighbouring houses are not included. The heat yield of collectors is not calculated. Solar heat is not part of the heat balance, and no PV cable is routed.
 - Solar circuit: connection points at collector and tank are assumed, the station is a starting size. Expansion vessel, stagnation, balancing between fields and the yield in the heat balance are not calculated. Glycol values come from CoolProp (INCOMP::MPG), not from a product.
 - Electrical planning is a preliminary design: no short-circuit calculation, selectivity, earthing, lightning protection or shutdown times. Loads and starting quantities are own planning values. An electrician has to check it.
 - Doors, windows and garages use own starting sizes, no manufacturer data. Fire and burglary classes are requirements that the user enters, not proof. The parking space follows the German model garage regulation and the window area § 47 of the model building code; the rules of the state count.
 - The house outline is one rectangle, so a garage attached outside the outline cannot be drawn; plan it as a room or as a project of its own.
 - Nominal sizes: where the kit has no field names (older editions, many VDI 3805 parts), DN and PN come from checked field positions, from the product name, or, for products with several connections, from the drawn connections. Nothing is converted from inches or outside diameters; products without a stated size are counted next to the filter.
-- Rooms are rectangles; curved walls are not modelled. Drinking water, waste water and electrical installation are not planned; cables are a proposal.
-- Other disciplines (ventilation, sanitary, cooling, electrical, fire protection) are planned, see [docs/architecture.md](docs/architecture.md).
+- Rooms are rectangles; curved walls are not modelled. Drinking water and waste water are not planned.
+- Other disciplines (ventilation, sanitary, cooling, fire protection) are planned, see [docs/architecture.md](docs/architecture.md).
 
 Do not commit kit databases, VDI 3805 catalogues or guideline texts here; `.gitignore` excludes them.
 
