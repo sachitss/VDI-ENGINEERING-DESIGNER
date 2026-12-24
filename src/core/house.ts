@@ -231,7 +231,11 @@ export function buildHouse({ design, net, sizes, ports, bodies, routes, ends, ce
   }
 
   // ---- Legs per storey. A pipe to another storey goes through its own place in the shaft. ----
-  const planes: Plane[] = b.storeys.map((s) => ({
+  // Pipes run below the ceiling of the plant storey and in the floor of the others, so they meet the stair opening of that slab.
+  const holes = stairHoles(design);
+  const openings = (st: number) => holes.filter((h) => h.storey === (st === plant ? st + 1 : st)).map((h) => ({ i0: Math.floor((h.min[0] + ox) / CELL - 0.5), j0: Math.floor((h.min[1] + oy) / CELL - 0.5), i1: Math.ceil((h.max[0] + ox) / CELL + 0.5), j1: Math.ceil((h.max[1] + oy) / CELL + 0.5) }));
+  const planes: Plane[] = b.storeys.map((s, st) => ({
+    ...(openings(st).length && { open: openings(st) }),
     nx: Math.round(b.length / CELL), ny: Math.round(b.width / CELL), clear: design.rules.clearanceMm / 1000, fixed: [], legs: [],
     walls: wallsOf(b, s).map((w) => ({ dir: w.dir, at: Math.round(w.at / CELL), from: Math.round(w.from / CELL), to: Math.round(w.to / CELL) })),
   }));

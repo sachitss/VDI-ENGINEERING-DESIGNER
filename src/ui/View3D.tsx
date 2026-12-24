@@ -174,13 +174,13 @@ function buildScene(sol: Solution, vis: Vis, ink: string): THREE.Group {
       cones.push(cone);
       line[i] = [pts[i]![0] + u.x * l, pts[i]![1] + u.z * l, pts[i]![2] + u.y * l];
     }
-    g.add(...cones);
+    if (cones.length) g.add(...cones);
     const curve = pipeCurve(line, r * 2);
     const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, n, r, 18), paint(look(p), vis));
     tube.userData.id = id;
     g.add(tube);
     // In the line styles pipes keep the colour of supply and return.
-    if (drawn) g.add(...linesOf(tube.geometry, vis.shade, intOf(onPaper(systemOf(sol.design, p).colour))));
+    if (drawn) for (const e of linesOf(tube.geometry, vis.shade, intOf(onPaper(systemOf(sol.design, p).colour)))) g.add(e);
     if (vis.insulation && sol.design.rules.insulationMm) {
       const t = new THREE.Mesh(new THREE.TubeGeometry(curve, n, r + sol.design.rules.insulationMm / 1000, 18), mat(intOf(materialType(lib, 'insulation').colour), { transparent: true, opacity: 0.35, depthWrite: false }));
       t.userData.ghost = true;

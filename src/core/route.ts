@@ -13,13 +13,15 @@ export interface Plane {
   clear: number;
   fixed: Fixed[];
   legs: Leg[];
+  /** Stair openings, from … up to but not including, in cells. A pipe goes around them where there is a way. */
+  open?: { i0: number; j0: number; i1: number; j1: number }[];
 }
 export interface Step extends Cell { k: 0 | 1 }
 export interface Routed { id: string; path: Step[]; /** No free way was found; the route ignores the other pipes. */ forced: boolean }
 
 /** Cells around the building that pipes to an outdoor unit may use. */
 const MARGIN = 45;
-const [MOVE, BEND, LEVEL, ALONG_WALL, OUT] = [10, 28, 45, 14, 4];
+const [MOVE, BEND, LEVEL, ALONG_WALL, OUT, STAIR] = [10, 28, 45, 14, 4, 600];
 const DI = [1, -1, 0, 0];
 const DJ = [0, 0, 1, -1];
 
@@ -63,6 +65,8 @@ function attempt(p: Plane): Routed[] {
     const c = w.dir ? { i: w.at + s, j: n } : { i: n, j: w.at + s };
     if (c.i >= -MARGIN && c.j >= -MARGIN && c.i < p.nx + MARGIN && c.j < p.ny + MARGIN) wall[at(c)]! |= w.dir ? 2 : 1;
   }
+  const stair = new Uint8Array(size);
+  for (const o of p.open ?? []) for (let i = Math.max(0, o.i0); i < Math.min(p.nx, o.i1); i++) for (let j = Math.max(0, o.j0); j < Math.min(p.ny, o.j1); j++) stair[at({ i, j })] = 1;
   const inside = (i: number, j: number) => i >= 0 && j >= 0 && i < p.nx && j < p.ny;
   const hold = (c: Cell, k: number, r: number) => { const n = at(c, k); held[n] = Math.max(held[n]!, r); };
   for (const f of p.fixed) { hold(f, 0, f.r); if (f.both) hold(f, 1, f.r); }
@@ -108,7 +112,7 @@ function attempt(p: Plane): Routed[] {
         const m = at({ i: a, j: b }, k);
         if (!free(m)) continue;
         const along = wall[at({ i: a, j: b })]! & (d < 2 ? 1 : 2) ? ALONG_WALL : 0;
-        go(m, d, MOVE + along + (isIn ? 0 : OUT) + (dir < 4 && dir !== d ? BEND : 0) + (k ? 1 : 0), guess(a, b));
+        go(m, d, MOVE + along + (stair[at({ i: a, j: b })] ? STAIR : 0) + (isIn ? 0 : OUT) + (dir < 4 && dir !== d ? BEND : 0) + (k ? 1 : 0), guess(a, b));
       }
       const m = n + (k ? -size : size);
       if (free(m) && dir < 4) go(m, 4, LEVEL, guess(i, j));
