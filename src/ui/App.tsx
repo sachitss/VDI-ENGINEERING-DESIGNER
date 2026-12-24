@@ -26,6 +26,7 @@ import { csv, reportHtml, tables } from '../io/report';
 import { schematicSvg } from '../io/schematicSvg';
 import { db } from '../store/db';
 import { backups, folders } from '../store/backup';
+import { PurgeDialog } from './PurgeDialog';
 import { BackupDialog, INTERVALS } from './BackupDialog';
 import { groupOf, GROUPS, PARTS, PRODUCT_GROUPS } from '../products/registry';
 import { openKit } from '../products/open';
@@ -94,6 +95,7 @@ export function App() {
   const [stored, setStored] = useState<'yes' | 'no' | 'pending'>('pending');
   const [savedAt, setSavedAt] = useState<Date | null>(null);
   const [saving, setSaving] = useState(false);
+  const [cleaning, setCleaning] = useState(false);
   const [folderOk, setFolderOk] = useState(true);
   const [every, setEveryState] = useState(() => { try { const v = localStorage.getItem('ved-backup-min'); return v !== null && INTERVALS.includes(Number(v)) ? Number(v) : 10; } catch { return 10; } });
   const setEvery = (m: number) => { setEveryState(m); try { localStorage.setItem('ved-backup-min', String(m)); } catch { /* storage is blocked */ } };
@@ -213,6 +215,18 @@ export function App() {
     setTo((x) => [...x, project.design]);
     setProjectState({ ...project, design: d });
   }, [project]);
+  /** Replaces the project by its cleaned copy. A backup comes first, because removed revisions have no undo. */
+  const applyPurge = async (p: Project, n: number, saved: number) => {
+    const lost = p.revisions.length < project.revisions.length;
+    const kept = stored === 'yes' && await backUp('before').then(() => true).catch(() => false);
+    if (lost && !kept) { setToast({ text: t('Nichts entfernt: Ohne Sicherung werden keine Revisionen gelöscht. Zuerst das Projekt als Datei speichern und die Revisionen abwählen.', 'Nothing removed: revisions are not deleted without a backup. Save the project as a file first and untick the revisions.'), bad: true }); return; }
+    setUndo((u) => [...u.slice(-99), project.design]);
+    setRedo([]);
+    setProjectState(p);
+    pick([]);
+    setCleaning(false);
+    setToast({ text: `${t(`${n} Einträge entfernt, ${Math.max(0, Math.round(saved / 1000))} kB weniger.`, `${n} entries removed, ${Math.max(0, Math.round(saved / 1000))} kB less.`)} ${kept ? t('Der Stand davor liegt in den Sicherungen.', 'The state before is in the backups.') : t('Rückgängig mit Strg+Z.', 'Undo with Ctrl+Z.')}`, bad: false });
+  };
   const load = (p: Project) => { setProjectState(p); setUndo([]); setRedo([]); select(null); };
 
   const why: Record<KitErrorCode, [string, string]> = {
@@ -335,6 +349,7 @@ export function App() {
   const flag = (k: 'transparent' | 'colours' | 'ports' | 'insulation' | 'structure' | 'grid' | 'gridBack' | 'gridLeft' | 'envelopes' | 'spaces' | 'orbit' | 'spin' | 'byMaterial' | 'cover', icon: string, label: string): Command => ({ icon, label, on: vis[k], run: () => { setVis({ [k]: !vis[k] }); if (k !== 'spaces' || view !== 'floor') to3d(); } });
   const shade = (k: Vis['shade'], icon: string, label: string): Command => ({ icon, label, on: vis.shade === k, run: () => { setVis({ shade: k }); to3d(); } });
   const panel = (k: keyof typeof panels, icon: string, label: string): Command => ({ icon, label, on: panels[k], run: () => setPanels({ ...panels, [k]: !panels[k] }) });
+  const cleaner: Command = { icon: 'broom', label: t('Projekt bereinigen', 'Clean up project'), hint: t('Findet ungenutzte Daten, doppelte und verlorene Objekte und alte Stände. Entfernt nur, was angekreuzt ist.', 'Finds unused data, duplicate and lost objects and old states. Removes only what is ticked.'), run: () => setCleaning(true) };
   const exporter = (id: string, big?: boolean): Command => { const [label, , run] = exporters.find((x) => x[1] === id)!; return { icon: 'export', label, run, big }; };
   const product = selected ? project.design.overrides[selected]?.product : undefined;
   const inHouse = house && picked.length ? picked.reduce<Design | null>((d, id) => (d ? removeHouse(d, id) : null), project.design) : null;
@@ -536,7 +551,7 @@ export function App() {
     { id: 'start', label: t('Start', 'Home'), groups: [
       { label: t('Datei', 'File'), items: [c.new, c.open, c.save,
         { icon: 'backup', label: t('Jetzt sichern', 'Back up now'), off: stored !== 'yes' && t('Hier kann nichts gespeichert werden', 'Nothing can be stored here'), run: () => { backUp('manual').then(() => setToast({ text: t('Sicherung angelegt.', 'Backup made.'), bad: false })).catch(() => setToast({ text: t('Die Sicherung hat nicht geklappt. Der Speicher ist voll oder gesperrt.', 'The backup failed. The storage is full or blocked.'), bad: true })); } },
-        { icon: 'data', label: t('Sicherungen, Projekte', 'Backups, projects'), run: () => setSaving(true) }] }, { label: t('Bearbeiten', 'Edit'), items: [c.undo, c.redo, c.del] },
+        { icon: 'data', label: t('Sicherungen, Projekte', 'Backups, projects'), run: () => setSaving(true) }, cleaner] }, { label: t('Bearbeiten', 'Edit'), items: [c.undo, c.redo, c.del] },
       { label: t('Auswahl und Lage', 'Selection and position'), items: [selectAll, byWindow, deselect, { ...dragging, big: false }, quarter, byValue] }, levels,
       { label: t('Ansicht', 'View'), items: [c.schema, ...(house ? [c.floor] : []), c.fit, ...cameras] }, { label: t('Darstellung', 'Display'), items: shades },
     ] },
@@ -560,7 +575,7 @@ export function App() {
     ] },
     { id: 'io', label: t('Import / Export', 'Import / Export'), groups: [
       { label: t('Öffnen', 'Open'), items: [c.data, { ...c.open, label: t('Projekt öffnen', 'Open project') }] },
-      { label: t('Austausch', 'Exchange'), items: [exporter('ifc', true), exporter('dxf'), exporter('svg'), exporter('project')] },
+      { label: t('Austausch', 'Exchange'), items: [{ ...cleaner, big: true }, exporter('ifc', true), exporter('dxf'), exporter('svg'), exporter('project')] },
       { label: t('CAD, 3D-Modell', 'CAD, 3D model'), items: [exporter('dxf3d', true), exporter('stl'), exporter('obj')] },
       ...(house ? [{ label: t('CAD, Grundrisse', 'CAD, floor plans'), items: [exporter('plans', true), exporter('plansvg', true)] }] : []),
       { label: t('Auswertung', 'Reports'), items: [{ ...exporter('report', true), label: t('Bericht', 'Report') }, exporter('bom'), exporter('sections'), ...(sol.devices.length ? [exporter('controls')] : []),
@@ -648,10 +663,10 @@ export function App() {
       arm(null); setDrawState(null); setVis({ measure: false }); setHelp(null); setToolState(null); setFormState(null);
     }
     // A field without unsaved typing leaves undo to the design; the browser would only change the text of some field.
-    if (mod && (k === 'z' || k === 'y') && !shown && !help && !saving && !catalogue && insert === null && (e.target as HTMLElement).closest('input[data-clean=true],select')) { e.preventDefault(); run(k === 'y' || e.shiftKey ? c.redo : c.undo); return; }
+    if (mod && (k === 'z' || k === 'y') && !shown && !help && !saving && !cleaning && !catalogue && insert === null && (e.target as HTMLElement).closest('input[data-clean=true],select')) { e.preventDefault(); run(k === 'y' || e.shiftKey ? c.redo : c.undo); return; }
     if (e.altKey || (e.target as HTMLElement).closest('input:not([type=checkbox]):not([type=range]),select,textarea')) return;
     if (!mod && (k === 'g' || k === 'd')) { run(k === 'g' ? c.coarse : c.fine); return; }
-    if (shown || help || saving || catalogue || insert !== null) return;
+    if (shown || help || saving || cleaning || catalogue || insert !== null) return;
     if (!mod && (k === '+' || k === '-')) { e.preventDefault(); run(k === '+' ? c.zoomIn : c.zoomOut); return; }
     if (menu) setMenu(null);
     if (!mod && k === 'r' && placing?.mode === 'room') { setPlacing({ ...placing, turns: ((placing.turns + 1) % 4) as 0 | 1 | 2 | 3 }); return; }
@@ -676,6 +691,7 @@ export function App() {
   const keyRef = useRef(onKey);
   keyRef.current = onKey;
   useEffect(() => { const h = (e: KeyboardEvent) => keyRef.current(e); addEventListener('keydown', h); return () => removeEventListener('keydown', h); }, []);
+  const closeCleaning = useCallback(() => setCleaning(false), []);
   const closeSaving = useCallback(() => { setSaving(false); void folders.state().then((f) => setFolderOk(!f || f.ready)).catch(() => undefined); }, []);
   const closeInsert = useCallback(() => { setInsert(null); setTargets([]); }, []);
   const closeCatalogue = useCallback(() => setCatalogue(false), []);
@@ -709,6 +725,7 @@ export function App() {
         {catalogue && <CatalogueDialog dbs={dbs} parts={active} inUse={inUse} setGroups={setGroups} single={single} kept={kept} busy={reading} unpacking={unpacking} add={(f) => void openDatabases(f, true)} remove={(f) => { setChoice(ALL); void setDbs(dbs.filter((d) => d.file !== f)); }} back={() => { setSingle(null); setChoice(ALL); }}
           save={(list) => save(`${list.length < dbs.length ? `${project.name.replace(/[^\p{L}\p{N}_-]+/gu, '_')}_${t('Produktgruppen', 'product-groups')}` : t('Hauptdatenbank', 'Main-database')}_${new Date().toISOString().slice(0, 10)}${FILE_END}`, new Blob(pieces(list.map((d) => d.part))), 'application/octet-stream')} onClose={closeCatalogue} />}
         {menu && <ContextMenu x={menu.x} y={menu.y} title={menuTitle} items={menuItems} onClose={closeMenu} />}
+        {cleaning && <PurgeDialog apply={applyPurge} onClose={closeCleaning} />}
         {saving && <BackupDialog stored={stored === 'yes'} every={every} setEvery={setEvery} backUp={backUp} load={load} download={save} onClose={closeSaving} />}
         {shown && <ProductView product={shown} onClose={closeProduct} />}
         {help && <div className="modal" onMouseDown={(e) => { if (e.target === e.currentTarget) setHelp(null); }}><div className="dialog small" role="dialog" aria-modal aria-label={help === 'keys' ? t('Tastenkürzel', 'Shortcuts') : t('Über', 'About')}>

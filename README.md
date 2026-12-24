@@ -48,6 +48,8 @@ Radiators (part 6) are mostly described by formulas; they are inserted as a box 
 
 Geometry limits: blocks whose size comes from a manufacturer formula and some transition pieces are not drawn, and cut-outs are not applied. The product view lists what is missing. The detailed shapes are for display; clash detection and IFC still use the envelopes.
 
+- **Clean up project** (tabs Home and Import / Export): lists values, positions, dimensions, groups and colour entries that belong to nothing any more, and separately objects that are probably not wanted (duplicates, doors without a wall, appliances outside the rooms, circuits without consumers, empty storeys above the house, older revisions without approval). Nothing is removed until it is ticked. A backup is made first where the browser can store one; approved revisions and the latest one always stay. It also names open points for the data exchange, such as room names used twice.
+
 ## Windows setup
 
 `desktop/` wraps the built single file in its own window (Electron) and makes a setup file for one user, without administrator rights: `npm ci && npm run build`, then in `desktop/` `npm ci && npm run installer` (needs `makensis`). The setup file is not signed, so Windows shows a warning. The workflow "Windows setup" builds it on Windows, installs it, opens a project, restarts the program and removes it again; it runs only when started by hand.

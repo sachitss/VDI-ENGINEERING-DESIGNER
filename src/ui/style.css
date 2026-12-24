@@ -190,3 +190,6 @@ details { border-top: 1px solid var(--line); padding: 6px 0; } details summary {
 .fold[data-id='solarfields'] td:first-child, .fold[data-id='solarfields'] th:first-child, .fold[data-id='laying'] td:first-child, .fold[data-id='strings'] td:first-child { text-align: left; } .fold[data-id='solarfields'] th, .fold[data-id='solarfields'] td { padding-left: 4px; padding-right: 4px; }
 /* Windows shows wide scroll bars: narrow ones everywhere, none under tab strips. */
 * { scrollbar-width: thin; scrollbar-color: var(--line) transparent; } .tabs, .rtabs { scrollbar-width: none; }
+
+.purge { margin: 6px 0; } .purge ul { margin: 0 0 0 22px; padding: 0; list-style: none; max-height: 132px; overflow: auto; } .purge li .check { font-size: 12px; overflow-wrap: anywhere; }
+.purgebar { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 16px; border-top: 1px solid var(--line); }
