@@ -72,7 +72,9 @@ export function evaluate(design: Design, net: Network, flows: FlowResult, sizes:
     if (c.supply[0]?.kind !== 'shutoff' || c.ret[c.ret.length - 1]?.kind !== 'shutoff') add('warning', 'assembly', 'noShutoff', first, { name: c.name });
     if (c.consumers.length > 1) for (const u of c.consumers) {
       const r = hyd.consumers.get(`${c.id}.${u.id}`)!;
-      if (!u.balancing && r.excess > 1) add('warning', 'hydraulics', 'unbalanced', r.id, { name: u.name, dp: f(r.excess) });
+      // A chosen presetting takes the excess instead; settingLow and settingFlow judge it.
+      const preset = net.components.has(`${r.id}.cv`) && !!design.overrides[`${r.id}.cv`]?.product && !!design.overrides[`${r.id}.cv`]?.valve?.setting;
+      if (!u.balancing && !preset && r.excess > 1) add('warning', 'hydraulics', 'unbalanced', r.id, { name: u.name, dp: f(r.excess) });
     }
     const vr = valveAt >= 0 ? hyd.comps.get(`${c.id}.s.${c.supply[valveAt]!.id}`) : undefined;
     if (vr?.authority !== undefined && vr.authority < rules.minAuthority) add('warning', 'hydraulics', 'lowAuthority', vr.id, { a: f(vr.authority, 2), min: rules.minAuthority });

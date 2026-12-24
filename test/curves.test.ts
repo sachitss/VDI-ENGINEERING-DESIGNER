@@ -111,6 +111,15 @@ describe('valves', () => {
     const i = s.issues.find((x) => x.code === 'settingLow')!;
     expect(i.target).toBe(id); expect(issueText(s, i, 'de').title).toContain('Voreinstellung 1');
   });
+  it('accepts a chosen presetting in place of a balancing valve', () => {
+    const d: Design = { ...base, circuits: base.circuits.map((c) => ({ ...c, consumers: c.consumers.map((u) => ({ ...u, valve: true, balancing: false })) })) };
+    const open = solve(d).issues.filter((x) => x.code === 'unbalanced');
+    expect(open.length).toBeGreaterThan(0);
+    const id = `${open[0]!.target}.cv`;
+    const left = (o: Parameters<typeof setOverride>[2]) => solve(setOverride(d, id, o)).issues.filter((x) => x.code === 'unbalanced').map((x) => x.target);
+    expect(left({ product: product(flowTable) })).toContain(open[0]!.target);
+    expect(left({ product: product(flowTable), valve: { setting: '1' } })).toEqual(open.slice(1).map((x) => x.target));
+  });
 });
 
 describe('differential pressure relief valve', () => {
