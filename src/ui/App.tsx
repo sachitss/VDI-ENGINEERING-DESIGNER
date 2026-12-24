@@ -45,6 +45,7 @@ import { InsertDialog } from './InsertDialog';
 import { STAIR, STAIR_TYPES } from '../core/stairs';
 import { SHORT } from './Stairs';
 import { connect, removeLinks } from '../core/links';
+import { similar, traitsOf, whole } from '../core/similar';
 import { LeftPanel, type LeftTab } from './LeftPanel';
 import { ProductView } from './ProductView';
 import { Powered, LOGOS } from './Powered';
@@ -127,8 +128,9 @@ export function App() {
   const projectFile = useRef<HTMLInputElement>(null);
   const t = useCallback((de: string, en: string) => (lang === 'de' ? de : en), [lang]);
   const sol = useMemo(() => solve(project.design), [project.design]);
+  const traits = useMemo(() => traitsOf(sol), [sol]);
   // Undo can remove objects that are still selected.
-  const picked = useMemo(() => (picks.length > 1 ? picks.filter((id) => sol.net.components.has(id) || sol.net.pipes.has(id) || project.design.free?.some((x) => x.id === id) || id.startsWith('roof:') || onRoofId(project.design.building, id) || project.design.building?.items.some((x) => x.id === id) || sol.extras.some((x) => x.id === id)) : picks), [picks, sol, project.design]);
+  const picked = useMemo(() => (picks.length > 1 ? picks.filter((id) => sol.net.components.has(id) || sol.net.pipes.has(id) || project.design.free?.some((x) => x.id === id) || id.startsWith('roof:') || onRoofId(project.design.building, id) || project.design.building?.items.some((x) => x.id === id) || sol.extras.some((x) => x.id === id) || traits.has(id)) : picks), [picks, sol, project.design, traits]);
   const selected = picked.length === 1 ? picked[0]! : null;
   const movable = useMemo(() => withBundles(project.design, picked.filter((id) => isMovable(project.design, sol.geo, id))), [picked, project.design, sol]);
   /** Free products of the selection: they can also be copied, mirrored and removed together. */
@@ -460,10 +462,9 @@ export function App() {
   const look = (ids: string[]) => { pick(ids.filter((id) => sol.net.components.has(id) || sol.net.pipes.has(id) || design.free?.some((x) => x.id === id) || (id.startsWith('roof:') && !id.startsWith('roof:edge')) || onRoofId(house, id) || sol.extras.some((x) => x.id === id))); to3d(); setTimeout(() => setFocus((n) => n + 1), 80); };
   const clash = clashRules(design.rules);
   const test = (k: 'hard' | 'soft' | 'space' | 'openings' | 'roof', icon: string, label: string, hint: string): Command => ({ icon, label, hint, on: clash[k], run: () => change({ ...design, rules: { ...design.rules, clash: { ...design.rules.clash, [k]: !clash[k] } } }) });
-  const everything = () => [...(design.free ?? []).map((x) => x.id), ...[...sol.net.components.values()].filter((x) => sol.geo.bodies.some((b) => b.comp === x.id)).map((x) => x.id)];
+  const everything = () => whole(traits);
   const spaced: Command = { icon: 'gap', label: t('Fester Abstand', 'Fixed distance'), on: form === 'distance', off: none, hint: t('Auswahl in vorgegebenem Abstand zum ersten Objekt oder zur Wand anordnen', 'Place the selection at a given distance from the first object or a wall'), run: () => setForm(form === 'distance' ? null : 'distance') };
   const twin = (selected && design.free?.find((x) => x.id === selected)?.product) || undefined;
-  const kin = selected ? sol.net.components.get(selected)?.kind : undefined;
   // ---- Building: everything here works on the floor plan ----
   const noHouse = !house && t('Zuerst ein neues Haus anlegen', 'Start a new house first');
   const draws = (k: DrawTool, icon: string, label: string, hint: string, big?: boolean, off?: string | false): Command => ({ icon, label, hint, big, on: draw === k, off: noHouse || off, run: () => setDraw(draw === k ? null : k) });
@@ -511,10 +512,18 @@ export function App() {
       { icon: 'params', label: t('Ergebnis', 'Results'), run: () => { setBottomTab('clashes'); setPanels((p) => ({ ...p, bottom: true })); } }] },
   ] };
   // ---- Selecting and moving: on the start tab, on the tab Modify and in the right-click menu ----
-  const selectAll: Command = { icon: 'all', label: t('Alles auswählen', 'Select all'), key: t('Strg+A', 'Ctrl+A'), hint: t('Alle Bauteile der Anlage und alle freien Produkte', 'All plant components and all free products'), run: () => pick(everything()) };
+  const selectAll: Command = { icon: 'all', label: t('Alles auswählen', 'Select all'), key: t('Strg+A', 'Ctrl+A'), hint: t('Alle Bauteile, Produkte und Objekte des Gebäudes', 'All components, products and objects of the building'), run: () => pick(everything()) };
   const deselect: Command = { icon: 'clear', label: t('Aufheben', 'Deselect'), off: !picked.length && t('Nichts gewählt', 'Nothing selected'), run: () => pick([]) };
   const byWindow: Command = { icon: 'window', label: t('Fenster', 'Window'), on: tool === 'window', hint: t('Mehrere Objekte: Fenster nach rechts nimmt ganz Umschlossenes, nach links auch Berührtes', 'Several objects: a window to the right takes what is fully inside, to the left also what it touches'), run: () => setTool(tool === 'window' ? null : 'window') };
   const lines = new Set(picked.map((id) => sol.net.components.get(id)).filter((x) => x).map((x) => x!.circuit));
+  const alike = (by: 'type' | 'product' | 'size', icon: string, label: string, hint: string): Command => {
+    const l = picked.length ? similar(traits, picked, by) : [];
+    const known = picked.some((id) => traits.get(id)?.[by]);
+    return { icon, label: l.length > picked.length ? `${label} (${l.length})` : label, hint, off: !picked.length ? t('Zuerst ein Objekt wählen', 'Select an object first') : !known ? t('Die Auswahl hat dazu keine Angabe', 'The selection states none') : l.length === picked.length && t('Es gibt keine weiteren', 'There are no others'), run: () => pick(l) };
+  };
+  const likeType = alike('type', 'same', t('Ähnliche auswählen', 'Select similar'), t('Alle Objekte derselben Art, z. B. alle Pumpen oder alle Fenster, in allen Geschossen', 'All objects of the same type, e.g. all pumps or all windows, on all storeys'));
+  const likeProduct = alike('product', 'product', t('Gleiches Produkt', 'Same product'), t('Alle Objekte mit demselben Produkt', 'All objects with the same product'));
+  const likeSize = alike('size', 'grid', t('Gleiche Art und Größe', 'Same type and size'), t('Gleiche Art mit derselben Nennweite oder denselben Maßen', 'Same type with the same nominal size or dimensions'));
   const wholeCircuit: Command = { icon: 'group', label: t('Ganzer Kreis', 'Whole circuit'), off: !lines.size && t('Zuerst ein Bauteil des Kreises wählen', 'Select a component of the circuit first'), hint: t('Alle Bauteile im selben Heizkreis oder Erzeugerkreis', 'All components in the same heating or generator circuit'), run: () => pick([...picked, ...[...sol.net.components.values()].filter((x) => lines.has(x.circuit) && sol.geo.spots.has(x.id) && !x.kind.startsWith('header') && !picked.includes(x.id)).map((x) => x.id)]) };
   const dragging: Command = { icon: 'move', label: t('Ziehen verschiebt', 'Drag moves'), big: true, on: snap.drag, hint: t('Objekt in 3D ziehen und ablegen. Mit Umschalt nur hoch und runter. Aus: Ziehen dreht die Ansicht.', 'Drag an object in 3D and drop it. With Shift only up and down. Off: dragging turns the view.'), run: () => setSnap({ ...snap, drag: !snap.drag }) };
   const quarter: Command = { icon: 'turn', label: t('90° drehen', 'Turn 90°'), key: 'R', off: none, hint: t('Von oben gesehen, um die Mitte der Auswahl', 'Seen from above, around the centre of the selection'), run: () => onBoth(movable, (d) => turn(d, movable)) };
@@ -534,7 +543,7 @@ export function App() {
       { icon: 'pointer', label: t('Klicken', 'Click'), big: true, on: !tool && !placing && !vis.measure, hint: t('Anklicken wählt, Strg+Klick oder Strg+Rechtsklick nimmt dazu', 'Click selects, Ctrl+click or Ctrl+right-click adds'), run: () => { place(null); setToolState(null); setVis({ measure: false }); } },
       byWindow,
       { icon: 'all', label: t('Alle freien', 'All free'), off: !design.free?.length && t('Noch keine freien Produkte im Raum', 'No free products in the room yet'), run: () => pick(design.free!.map((x) => x.id)) },
-      { icon: 'same', label: t('Gleiche', 'Same product'), off: !twin && !kin && t('Zuerst ein Objekt wählen', 'Select one object first'), hint: t('Alle Objekte mit demselben Produkt oder derselben Bauteilart', 'All objects with the same product or component type'), run: () => { if (kin) { const type = (x: string | null | undefined) => design.circuits.find((c) => c.id === x)?.type; const own = type(sol.net.components.get(selected!)!.circuit); pick([selected!, ...[...sol.net.components.values()].filter((x) => x.kind === kin && x.id !== selected && (kin !== 'consumer' || type(x.circuit) === own)).map((x) => x.id)]); } if (twin) pick([selected!, ...design.free!.filter((x) => x.id !== selected && x.product.name === twin.name && x.product.articleNo === twin.articleNo && x.product.manufacturer === twin.manufacturer).map((x) => x.id)]); } },
+      likeType, likeProduct,
       selectAll, wholeCircuit,
       deselect] },
     { label: t('Ziehen und Ablegen', 'Drag and drop'), items: [dragging] },
@@ -662,7 +671,8 @@ export function App() {
       { icon: 'pright', label: t('Eigenschaften', 'Properties'), run: () => setPanels((p) => ({ ...p, right: true })) },
       { ...c.del, on: undefined }, null,
       ...(movable.length ? [{ icon: 'move', label: t('Verschieben und drehen', 'Move and rotate'), items: [byValue, { icon: 'points', label: t('Punkt auf Punkt', 'Point to point'), run: () => setTool('points') }, quarter, tipping, back] }] : [])] satisfies MenuItem[] : []),
-    { icon: 'all', label: t('Auswählen', 'Select'), items: [selectAll, byWindow, wholeCircuit, deselect] },
+    ...(picked.length ? [likeType] : []), selectAll,
+    { icon: 'window', label: t('Weitere Auswahl', 'More selection'), items: [...(picked.length ? [likeProduct, likeSize, wholeCircuit] : []), byWindow, deselect] },
     null,
     { icon: 'fine', label: t('Detailstufe', 'Level of detail'), items: [c.symbol, c.coarse, c.fine] },
     { icon: 'iso', label: t('Ansicht', 'View'), items: [cameras[cameras.length - 1]!, ...cameras.filter((x) => x !== c.zoom).slice(0, -1), c.schema, c.floor] },
