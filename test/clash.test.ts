@@ -5,6 +5,9 @@ import { NO_CLEAR, spaces } from '../src/core/space';
 import type { ClashRules, Design, FreeProduct, ProductSnapshot } from '../src/core/model';
 import { newProject } from '../src/core/template';
 import { issueText } from '../src/i18n';
+import { fixOf } from '../src/core/fixes';
+import { beyond, partBoxes } from '../src/core/parts';
+import type { Solid } from '../src/core/model';
 import { roomOf, sum } from '../src/products/bodies';
 
 const product = (rooms?: NonNullable<ProductSnapshot['shape']>['rooms']) => ({ name: 'P', series: '', manufacturer: 'M', articleNo: '', part: 23, props: {}, source: { file: '', edition: '', dataDate: '', database: '', productId: 1, variant: '', status: '', qa: '' }, ...(rooms && { shape: { geometry: '1', ports: [], rooms } }) }) as unknown as ProductSnapshot;
@@ -67,5 +70,44 @@ describe('clear space', () => {
     expect(s.issues.filter((i) => i.code === 'space').map((i) => issueText(s, i, 'de').title)).toEqual(['P ragt 200 mm in den Bedienraum von P']);
     expect(found(make([item('a', 3, 3.5, 0, 0, service)]))).toEqual([['space', -300]]);
     expect(found(make([item('a', 3, 3.5, 0, 0, service)], { space: false }))).toEqual([]);
+  });
+});
+
+describe('drawn parts of a product', () => {
+  const quad = (o: [number, number, number], p: number[]): Solid => ({ t: 'QUAD', o, x: [1, 0, 0], y: [0, 1, 0], p }) as Solid;
+  /** The envelope is 1.0 m long, the only drawn block fills its right end, or stands outside. */
+  const drawn = (id: string, x: number, block: Solid, omitted: Record<string, number> = {}): FreeProduct => {
+    const f = item(id, x, 3);
+    f.product.shape = { geometry: 'g', ports: [], box: f.box, fine: { solids: [block], omitted, formulas: 0, untrimmed: 0 } };
+    return { ...f, basis: 'catalogue' };
+  };
+  const right = quad([300, -200, 0], [200, 200, 500]);
+  const other = { ...item('b', 1.2, 3), basis: 'dimensions' as const };
+  it('knows an overlap of envelopes from a real clash', () => {
+    const s = solve(make([drawn('a', 2, right), other]));
+    expect(s.clashes.filter((c) => c.a === 'a' || c.b === 'a').map((c) => [c.kind, c.hull, Math.round(c.distance * 1000)])).toEqual([['clearance', true, 600]]);
+    expect(s.issues.find((i) => i.code === 'envelopes')?.severity).toBe('warning');
+    // Without a complete drawing the envelope counts.
+    expect(found(make([drawn('a', 2, right, { RURR: 1 }), other]))[0]![0]).toBe('hard');
+    expect(found(make([drawn('a', 2, quad([-500, -200, 0], [900, 200, 500])), other]))[0]![0]).toBe('hard');
+  });
+  it('finds what stands outside the stated envelope', () => {
+    const d = make([drawn('a', 3, quad([-1100, -200, 0], [1000, 200, 500])), { ...item('b', 1.6, 3), basis: 'dimensions' as const }]);
+    expect(found(d)[0]![0]).toBe('hard');
+    expect(solve(d).issues.filter((i) => i.code === 'envelopeShort').map((i) => i.args.mm)).toEqual([600]);
+    expect(beyond(partBoxes(d.free![0]!.product.shape)!, d.free![0]!.box)).toBe(600);
+  });
+  it('offers a remedy, and only the user starts it', () => {
+    const d = make([item('a', 2, 3), item('b', 2.5, 3)], {}, { room: { ...base.room, length: 5 } });
+    const s = solve(d);
+    const long = s.issues.find((i) => i.code === 'tooLong')!;
+    const wide = solve(fixOf(s, long)!.run()!);
+    expect(wide.issues.some((i) => i.code === 'tooLong')).toBe(false);
+    expect(d.room.length).toBe(5);
+    const w = solve({ ...d, room: wide.design.room });
+    const clash = w.issues.find((i) => i.code === 'clash')!;
+    const next = solve(fixOf(w, clash)!.run()!);
+    expect(next.issues.some((i) => i.code === 'clash')).toBe(false);
+    expect(fixOf(s, s.issues.find((i) => i.code === 'missingConsumerDp')!)).toBeNull();
   });
 });

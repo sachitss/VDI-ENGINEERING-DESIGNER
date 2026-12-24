@@ -8,7 +8,9 @@ import { tables, type Table } from '../io/report';
 import { affectedComponents } from '../products/changes';
 import { snapshotOf } from '../products/kit';
 import { nameOf } from '../i18n';
+import { fixOf } from '../core/fixes';
 import { useApp } from './context';
+import { FixButton } from './FixButton';
 import { LibraryTab } from './Library';
 import { ClashTab } from './Measure';
 import { Fold } from './ProductData';
@@ -32,7 +34,7 @@ function IssueList() {
   const { sol, lang, t, select } = useApp();
   const names = { error: t('Fehler', 'Errors'), warning: t('Warnungen', 'Warnings'), info: t('Hinweise', 'Notes') };
   return <>{(['error', 'warning', 'info'] as const).map((s) => { const list = sol.issues.filter((i) => i.severity === s); return list.length > 0 && <Fold key={s} id={`issues-${s}`} title={names[s]} note={`${list.length}`} open>
-    <ul className="issues">{list.map((i, k) => { const x = issueText(sol, i, lang); return <li key={k}><button onClick={() => select(i.target)}><i className={`dot ${s}`} aria-label={names[s]} /><b>{x.title}</b><span>{x.fix}</span></button></li>; })}</ul>
+    <ul className="issues">{list.map((i, k) => { const x = issueText(sol, i, lang); return <li key={k} className={fixOf(sol, i) ? 'fixable' : ''}><button onClick={() => select(i.target)}><i className={`dot ${s}`} aria-label={names[s]} /><b>{x.title}</b><span>{x.fix}</span></button><FixButton issue={i} /></li>; })}</ul>
   </Fold>; })}</>;
 }
 

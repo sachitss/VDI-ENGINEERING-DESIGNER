@@ -1,5 +1,6 @@
 import { heatingJoints } from './joints';
 import type { Clash } from './clash';
+import { beyond, partBoxes, undrawn } from './parts';
 import { isMixed, type FlowResult } from './flows';
 import { supportOf, type Geometry } from './geometry';
 import type { Hydraulics } from './hydraulics';
@@ -103,8 +104,13 @@ export function evaluate(design: Design, net: Network, flows: FlowResult, sizes:
   }
 
   for (const c of clashes) {
-    const code = c.space === 'edge' ? (c.kind === 'hard' ? 'solarOver' : 'solarEdge') : c.kind === 'hard' ? (c.a.startsWith('roof:') || c.b.startsWith('roof:') ? 'clashRoof' : 'clash') : c.kind === 'space' ? (c.b === 'room' ? 'spaceRoom' : 'space') : c.distance < 0 ? 'insulationCut' : 'clearance';
-    add(c.kind === 'hard' ? 'error' : 'warning', 'geometry', code, c.a, { a: c.a, b: c.b, mm: f(Math.abs(c.distance) * 1000, 0), ...(c.space && { space: c.space }) });
+    const code = c.space === 'edge' ? (c.kind === 'hard' ? 'solarOver' : 'solarEdge') : c.kind === 'hard' ? (c.a.startsWith('roof:') || c.b.startsWith('roof:') ? 'clashRoof' : 'clash') : c.hull ? 'envelopes' : c.kind === 'space' ? (c.b === 'room' ? 'spaceRoom' : 'space') : c.distance < 0 ? 'insulationCut' : 'clearance';
+    add(c.kind === 'hard' ? 'error' : 'warning', 'geometry', code, c.a, { a: c.a, b: c.b, mm: f(Math.abs(c.distance) * 1000, 0), ...(c.space && { space: c.space }), ...(c.hull && { open: [c.a, c.b].reduce((k, id) => k + undrawn((design.free?.find((x) => x.id === id) ?? design.overrides[id])?.product?.shape), 0) }) });
+  }
+  for (const [id, product, hull] of [['gen', design.overrides.gen?.product, design.overrides.gen?.product?.shape?.box] as const, ...(design.free ?? []).filter((x) => x.basis === 'catalogue').map((x) => [x.id, x.product, x.box] as const)]) {
+    const parts = hull && partBoxes(product?.shape);
+    const off = parts ? beyond(parts, hull) : 0;
+    if (off > 50) add('info', 'data', 'envelopeShort', id, { mm: f(off, 0) });
   }
   if (geo.top > room.height) add('error', 'geometry', 'tooHigh', 'hs', { need: f(geo.top, 2), have: room.height });
   if (geo.extent.x + 0.1 > room.length) add('error', 'geometry', 'tooLong', 'hs', { need: f(geo.extent.x + 0.1, 2), have: room.length });

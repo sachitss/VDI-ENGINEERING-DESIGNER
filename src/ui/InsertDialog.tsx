@@ -75,12 +75,14 @@ export function InsertDialog({ part, setPart, targets, onClose }: { part: number
   const found = useMemo(() => matches(base, q), [base, q]);
   const [dns, pns] = useMemo(() => [sizes(base, q, 'dn'), sizes(base, q, 'pn')], [base, q]);
   const pipe = kind && targets[0] ? sol.sizes.comps.get(targets[0]) : undefined;
-  /** Places outside this selection that have the article number. */
+  /** Places outside this selection that have what was searched for. */
   const elsewhere = useMemo(() => {
     const m = new Map<string, { part: number; maker: string; n: number }>();
-    if (q.article.trim().length > 2 && !found.length) for (const p of matches(db!.products, { ...NO_FILTER, article: q.article })) { const key = `${p.part} ${p.manufacturer}`; const x = m.get(key); if (x) x.n++; else m.set(key, { part: p.part, maker: p.manufacturer, n: 1 }); }
+    // The article number is searched in every part, the other words only at the other manufacturers of this part.
+    const words = !found.length && (q.text.trim().length > 1 || q.dn || q.pn) ? matches(whole, q) : [];
+    if (!found.length) for (const p of words.length ? words : q.article.trim().length > 2 ? matches(db!.products, { ...NO_FILTER, article: q.article }) : []) { const key = `${p.part} ${p.manufacturer}`; const x = m.get(key); if (x) x.n++; else m.set(key, { part: p.part, maker: p.manufacturer, n: 1 }); }
     return [...m.values()].slice(0, 12);
-  }, [db, q.article, found]);
+  }, [db, whole, q, found]);
   const ranges = useMemo(() => { const m = new Map<string, number>(); for (const p of found) m.set(p.series, (m.get(p.series) ?? 0) + 1); return [...m]; }, [found]);
   const list = series && ranges.some(([s]) => s === series) ? found.filter((p) => p.series === series) : found;
   const variant = picked && list.includes(picked) ? picked : list[0] ?? null;
@@ -143,7 +145,7 @@ export function InsertDialog({ part, setPart, targets, onClose }: { part: number
               <span className="chips">{!now && <i>{p.manufacturer}</i>}{p.articleNo && <i>{p.articleNo}</i>}{p.part === 6 && <i>{p.type}</i>}{p.part === 6 && p.props.height && p.props.width && <i>{t('H', 'H')} {p.props.height.value} × {t('T', 'D')} {p.props.width.value} mm</i>}<Sizes p={p} />{p.props.kvs && <i>kvs {fmt(lang, p.props.kvs.value, 2)}</i>}{!p.lengths.length && p.levels.coarse && <i className="lod">{t('Grob', 'Coarse')}</i>}{!p.lengths.length && p.levels.fine && <i className="lod">{t('Fein', 'Fine')}</i>}</span></button></li>)}
             {list.length > LIMIT && <li className="empty">{t(`Die ersten ${LIMIT} von ${list.length.toLocaleString(lang)}. Suche eingrenzen.`, `First ${LIMIT} of ${list.length.toLocaleString(lang)}. Narrow the search.`)}</li>}
             {!list.length && <li className="empty">{t('Keine Treffer', 'No results')}</li>}
-            {elsewhere.map((x) => <li key={`${x.part} ${x.maker}`}><button onClick={() => { setPart(x.part); setMaker(x.maker); setFile(''); setSeries(''); setFilterState({ ...NO_FILTER, article: filter.article }); }}><b>{t('Gefunden bei', 'Found at')} {x.maker}</b><span>{t('Blatt', 'Part')} {x.part}: {partName(x.part, lang)}, {x.n} {t('Varianten', 'variants')}</span></button></li>)}
+            {elsewhere.map((x) => <li key={`${x.part} ${x.maker}`}><button onClick={() => { setPart(x.part); setMaker(x.maker); setFile(''); setSeries(''); if (x.part !== part) setFilterState({ ...NO_FILTER, article: filter.article }); }}><b>{t('Gefunden bei', 'Found at')} {x.maker}</b><span>{t('Blatt', 'Part')} {x.part}: {partName(x.part, lang)}, {x.n} {t('Varianten', 'variants')}</span></button></li>)}
           </ul>
           <div className="iview">
             {product && drawn ? <><ProductCanvas product={product} /><DetailSwitch shape={product.shape} /></> : <p className="empty">{space?.basis === 'dimensions' ? t('Die genaue Form gibt der Hersteller nur als Formel an. Eingefügt wird ein Hüllkörper mit den richtigen Maßen.', 'The manufacturer gives the exact shape only as formulas. A box with the correct dimensions is inserted.')

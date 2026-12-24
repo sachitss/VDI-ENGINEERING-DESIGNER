@@ -2,18 +2,19 @@ import type { Body, Geometry, Shape, Vec3 } from './geometry';
 import { groupsOf } from './arrange';
 import { gaps } from './openings';
 import { frameOf } from './building';
-import { clashRules, type ClashGroup, type ClashPair, type Design, type Network } from './model';
+import { clashRules, type ClashGroup, type ClashPair, type Design, type Network, type ProductSnapshot } from './model';
 export { segmentDistance } from './solid';
 import type { Extra } from './extra';
+import { beyond, partBoxes, placeParts, type Extent } from './parts';
 import { roofOf } from './roof';
 import { convexDistance, dot, hullOf, lerp, segmentDistance, sub, type AnyShape } from './solid';
 import { spaces, type Space } from './space';
 import type { Sizes } from './sizing';
 
 /** space: `a` stands in the clear space of `b`, or the clear space of `a` is cut by the room (`b` = 'room'). */
-export interface Clash { a: string; b: string; kind: 'hard' | 'clearance' | 'space'; /** Negative = overlap, m. */ distance: number; at: Vec3; /** Which clear space, or the edge of a roof slope. */ space?: Space['kind'] | 'edge' }
+export interface Clash { a: string; b: string; kind: 'hard' | 'clearance' | 'space'; /** Negative = overlap, m. */ distance: number; at: Vec3; /** Which clear space, or the edge of a roof slope. */ space?: Space['kind'] | 'edge'; /** Only the catalogue envelopes overlap; `distance` is measured between the drawn blocks. */ hull?: true }
 
-interface Solid { owner: string; group: ClashGroup; near: Set<string>; shape: AnyShape; insulated: number; structure?: boolean }
+interface Solid { owner: string; group: ClashGroup; near: Set<string>; shape: AnyShape; insulated: number; structure?: boolean; /** Drawn blocks of a product and whether they leave its envelope. */ parts?: { list: Shape[]; out: boolean } }
 
 /** Distance of a point to a box. */
 function pointBox(p: Vec3, min: Vec3, max: Vec3): number {
@@ -56,6 +57,21 @@ function distance(a: AnyShape, b: AnyShape): { d: number; at: Vec3 } {
   return { d: r.d - c.r, at: r.at };
 }
 
+/** Smallest distance between two sets of shapes. */
+function nearest(a: AnyShape[], b: AnyShape[]): { d: number; at: Vec3 } {
+  let best = { d: Infinity, at: [0, 0, 0] as Vec3 };
+  for (const p of a) for (const q of b) { const r = distance(p, q); if (r.d < best.d) best = r; }
+  return best;
+}
+
+const foot = (b: Extract<Shape, { type: 'box' }>): Vec3 => [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, b.min[2]];
+
+/** Drawn blocks of a standing product in the room, if the catalogue has a complete drawing. */
+function drawnParts(product: ProductSnapshot | undefined, hull: Extent | undefined, base: Vec3, turns: number): Pick<Solid, 'parts'> {
+  const parts = hull && partBoxes(product?.shape);
+  return parts ? { parts: { list: placeParts(parts, hull, base, turns), out: beyond(parts, hull) > 5 } } : {};
+}
+
 /** Geometric check of the plant room. Directly connected parts are excluded because they touch by design. */
 export function findClashes(design: Design, net: Network, geo: Geometry, sizes: Sizes, extras: Extra[] = []): Clash[] {
   const rules = clashRules(design.rules);
@@ -79,9 +95,12 @@ export function findClashes(design: Design, net: Network, geo: Geometry, sizes: 
   }
   for (const b of geo.bodies) {
     if (b.detail) continue;
-    solids.push({ owner: b.comp, group: 'comp', near: touching.get(b.comp) ?? new Set([b.comp]), insulated: 0, shape: b.shape });
+    solids.push({ owner: b.comp, group: 'comp', near: touching.get(b.comp) ?? new Set([b.comp]), insulated: 0, shape: b.shape, ...(b.comp === 'gen' && b.shape.type === 'box' && drawnParts(design.overrides.gen?.product, design.overrides.gen?.product?.shape?.box, foot(b.shape), design.building?.outdoor?.turns ?? geo.spots.get('gen')?.turns ?? 0)) });
   }
-  for (const b of geo.free) solids.push({ owner: b.comp, group: 'free', near: new Set(), insulated: 0, shape: b.shape });
+  for (const b of geo.free) {
+    const x = design.free?.find((q) => q.id === b.comp);
+    solids.push({ owner: b.comp, group: 'free', near: new Set(), insulated: 0, shape: b.shape, ...(x?.basis === 'catalogue' && drawnParts(x.product, x.box, [x.x, x.y, x.z], x.turns)) });
+  }
   // Appliances of a building are bodies as well; their size is entered.
   if (design.building) {
     const f = frameOf(design.building);
@@ -118,7 +137,7 @@ export function findClashes(design: Design, net: Network, geo: Geometry, sizes: 
   const best = new Map<string, Clash>();
   // Most pairs are far apart: comparing their boxes first keeps large buildings fast.
   const reach = Math.max(design.rules.clearanceMm, rules.distanceMm ?? 0, ...Object.values(rules.pairs).map((p) => p?.mm ?? 0)) / 1000 + 2 * ins + 0.001;
-  const hull = solids.map(({ shape }) => { const [lo, hi] = hullOf(shape); const k = new Float64Array(6); for (let i = 0; i < 3; i++) { k[i] = lo[i]!; k[i + 3] = hi[i]! + reach; } return k; });
+  const hull = solids.map(({ shape, parts }) => { const all = [shape, ...(parts?.out ? parts.list : [])].map(hullOf); const k = new Float64Array(6); for (let i = 0; i < 3; i++) { k[i] = Math.min(...all.map((q) => q[0][i]!)); k[i + 3] = Math.max(...all.map((q) => q[1][i]!)) + reach; } return k; });
   const far = (a: Float64Array, b: Float64Array) => { for (let i = 0; i < 3; i++) if (a[i]! > b[i + 3]! || b[i]! > a[i + 3]!) return true; return false; };
   for (let i = 0; i < solids.length; i++) {
     for (let j = i + 1; j < solids.length; j++) {
@@ -130,15 +149,24 @@ export function findClashes(design: Design, net: Network, geo: Geometry, sizes: 
       const pair = rules.pairs[pairOf(a.group, b.group)];
       if (pair?.off) continue;
       const clear = (pair?.mm ?? rules.distanceMm ?? design.rules.clearanceMm) / 1000;
-      const { d, at } = distance(a.shape, b.shape);
+      let { d, at } = distance(a.shape, b.shape);
+      const overlap = () => (rules.insulation === 'both' ? d - a.insulated - b.insulated : d) < -tolerance - 1e-6;
+      let only = false;
+      if ((a.parts || b.parts) && (overlap() || a.parts?.out || b.parts?.out)) {
+        // An envelope is a box around the product. The drawn blocks decide whether something really touches.
+        const boxes = { d, at, hit: overlap() };
+        ({ d, at } = nearest(a.parts?.list ?? [a.shape], b.parts?.list ?? [b.shape]));
+        only = boxes.hit && !overlap();
+        if (!only && boxes.d < d) ({ d, at } = boxes);
+      }
       const free = d - a.insulated - b.insulated;
-      const hard = rules.hard && (rules.insulation === 'both' ? free : d) < -tolerance - 1e-6;
-      if (!hard && !(rules.soft && free < clear - 1e-6)) continue;
+      const hard = rules.hard && overlap();
+      if (only ? !rules.hard : !hard && !(rules.soft && free < clear - 1e-6)) continue;
       const kind = hard ? 'hard' : 'clearance';
       const key = [a.owner, b.owner].sort().join('||');
       const prev = best.get(key);
       // An overlap of one part counts more than a small distance of another.
-      if (!prev || (kind === prev.kind ? free < prev.distance : hard)) best.set(key, { a: a.owner, b: b.owner, kind, distance: free, at });
+      if (!prev || (kind === prev.kind ? free < prev.distance : hard)) best.set(key, { a: a.owner, b: b.owner, kind, distance: free, at, ...(only && { hull: true as const }) });
     }
   }
   // A pipe or a component inside a door or window opening is a hard clash.

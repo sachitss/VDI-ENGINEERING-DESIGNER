@@ -12,6 +12,7 @@ import { uid } from '../core/template';
 import { CONSUMER, fmt, issueText, KIND, nameOf } from '../i18n';
 import { partName } from '../products/registry';
 import { density } from '../core/fluid';
+import { FixButton } from './FixButton';
 import { useApp } from './context';
 import { LOOP_ID } from '../core/solarLoop';
 import { LoopProps } from './SolarLoop';
@@ -91,7 +92,7 @@ function pipeFacts(m: Material, size: PipeSize, length: number, temperature: num
 function Issues({ ids }: { ids: string[] }) {
   const { sol, lang } = useApp();
   const list = sol.issues.filter((i) => i.code !== 'freeProducts' && (ids.includes(i.target) || ids.includes(String(i.args.b ?? ''))));
-  return <>{list.map((i, k) => { const x = issueText(sol, i, lang); return <div key={k} className={`note ${i.severity}`}><b>{x.title}</b>{x.fix}</div>; })}</>;
+  return <>{list.map((i, k) => { const x = issueText(sol, i, lang); return <div key={k} className={`note ${i.severity}`}><b>{x.title}</b>{x.fix}<FixButton issue={i} /></div>; })}</>;
 }
 
 function PipeProps({ id }: { id: string }) {

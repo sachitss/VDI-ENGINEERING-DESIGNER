@@ -475,6 +475,7 @@ The clash test runs by itself after every change. The tab **Clashes** in the bot
 | Space | A body stands in the clear space of another object |
 | Doors and windows | A part stands in the opening (hard) or in front of it (space) |
 | Roof | A part touches the structure, the covering or a solar field |
+| Only the envelopes overlap | The catalogue boxes overlap, but the drawn parts of the products do not touch. A warning, with the real distance |
 
 ## Work through the list
 1. Click a row. Both objects are selected and shown in 3D.
@@ -494,7 +495,7 @@ The settings change only the test. They never move a pipe or a product.
 
 > Do: Repeat the test after each change of product. Real products are often larger than the placeholders.
 > Don't: Don't switch a test off to get an empty list. Solve the cause, or write down why you accept it.
-> Careful: The test compares envelopes, not exact shapes, and it knows only what is in the model. It does not replace the coordination in your BIM program.
+> Careful: Boilers, heat pumps, tanks and other standing products are tested with a box around every drawn part, everything else with its envelope. The test knows only what is in the model. It does not replace the coordination in your BIM program.
 
 # View, display and colours {#view}
 Tab: **View**.
@@ -563,7 +564,13 @@ The bottom panel is calculated again after every change. A click on a row select
 - **Warning:** something is outside the usual range, or a value is missing. Solve it, or accept it with a reason.
 - **Note:** an assumption you should know.
 
-The program never repairs a finding by itself. No findings does not mean that the design is approved.
+## Repair with one click
+Some findings have a button on the right.
+| Button | What it does |
+| Lengthen, raise or deepen the room | Sets the missing size of the plant room, rounded up to 10 cm |
+| Move to a free place | Moves the free product to the closest place without a clash. Connected pipes follow |
+
+**Ctrl+Z** takes the change back. Without your click the program changes nothing. No findings does not mean that the design is approved.
 
 ## Bill of materials
 ![The bill of materials](bom)
