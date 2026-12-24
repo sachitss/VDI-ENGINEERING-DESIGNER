@@ -489,7 +489,7 @@ Each line is one kvs value: pressure loss over flow, both axes in decades. The p
 ![Kvs diagram with the design point](curvekvs)
 
 ## Relief valve
-The adjustable differential pressure relief valve opens when thermostatic valves close and the pressure rises. Click a circuit under **Add a valve**, then set the opening pressure. With a product from the catalogue, the slider covers its range and the scale of the manufacturer appears if the catalogue has one.
+The adjustable differential pressure relief valve opens when thermostatic valves close and the pressure rises. The program lays the pipe from the valve to the return by itself; it is in the schematic, the floor plan, 3D, the clash test and the bill of materials. Click a circuit under **Add a valve**, then set the opening pressure. With a product from the catalogue, the slider covers its range and the scale of the manufacturer appears if the catalogue has one.
 
 - Set the opening pressure above the pump head of the design. Otherwise water always bypasses the radiators and the return gets warm.
 - With a pressure-controlled pump the valve often never opens. The checks tell you.
@@ -1002,7 +1002,7 @@ Read the key figures, the points to remember and the possible error sources, and
 - The heat yield of solar collectors is not calculated. PV cables are not routed.
 - Electrical cables are not part of the clash test.
 - Part-load operation assumes that all consumers of a circuit throttle alike and that the header keeps its design temperature. The electric power of pumps is not calculated.
-- The pipe from the relief valve to the return is calculated, but not drawn.
+- The pipe from the relief valve to the return starts at an assumed point of the valve body, because few catalogues state the position of its outlet.
 
 - DWG files are read by a library; very new or damaged files may fail. Save them as DXF then.
 - The 3D PDF needs Adobe Acrobat or Acrobat Reader to turn the model.

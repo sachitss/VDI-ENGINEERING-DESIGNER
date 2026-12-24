@@ -311,7 +311,7 @@ function Relief({ id }: { id: string }) {
         marks={closed.bypass && closed.head !== null ? [{ x: closed.bypass, y: closed.head, label: t('alle Ventile zu', 'all valves closed'), cls: 'c2' }] : []} /> : <div className="note warning">{t('kvs-Wert fehlt: Produkt zuordnen oder eintragen, dann erscheint die Kennlinie.', 'The kvs value is missing: assign a product or enter it, then the characteristic appears.')}</div>}
       <List head={[t('Durchfluss Heizkreis %', 'Circuit flow %'), t('Pumpe kPa', 'Pump kPa'), t('Bypass m³/h', 'Bypass m³/h'), t('Pumpe m³/h', 'Pump m³/h'), t('Ventil', 'Valve')]}
         rows={at.map((x, i) => [f(shares[i]! * 100, 0), f(x.head), f(x.bypass, 2), f(x.volume, 2), x.head === null ? '–' : x.head <= r.open ? t('zu', 'closed') : x.head >= r.open + r.band ? t('ganz offen', 'fully open') : t('regelt', 'controls')])} />
-      <div className="note">{t('Das Ventil steht im Modell als Bauteil am Vorlauf. Die Verbindung zum Rücklauf wird gerechnet, aber noch nicht als Rohr gezeichnet.', 'In the model the valve is a component on the supply. Its connection to the return is calculated, but not yet drawn as a pipe.')}</div>
+      <div className="note">{t('Das Ventil sitzt am Vorlauf. Das Rohr zum Rücklauf legt das Programm selbst: in Schema, Grundriss, 3D, Kollisionsprüfung und Stückliste.', 'The valve sits on the supply. The program lays the pipe to the return by itself: in the schematic, floor plan, 3D, clash test and bill of materials.')}</div>
     </section>
   </div>;
 }

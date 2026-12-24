@@ -1,4 +1,4 @@
-import { editLink, jointsOf, linksOf, PLAIN_DN, removeLinks } from '../core/links';
+import { editLink, jointsOf, linksOf, PLAIN_DN, reliefOfBypass, removeLinks } from '../core/links';
 import type { Link } from '../core/model';
 import { PIPE_SIZES } from '../core/pipes';
 import { SYSTEMS, system } from '../core/systems';
@@ -37,5 +37,22 @@ export function LinkProps({ id }: { id: string }) {
     {r && <><Row label={t('Länge', 'Length')}>{fmt(lang, r.length, 2)} m</Row><Row label={t('Bögen', 'Elbows')}>{r.elbows}</Row></>}
     <p className="muted">{t('Die Leitung folgt, wenn ein Bauteil bewegt wird. Sie steht in 3D, Grundriss, Kollisionsprüfung, Stückliste und CAD-Dateien. Volumenstrom und Druckverlust sind nicht berechnet.', 'The pipe follows when a component is moved. It is in 3D, floor plan, clash test, bill of materials and CAD files. Flow and pressure loss are not calculated.')}</p>
     <button className="danger" onClick={() => { change(removeLinks(d, [id])); select(null); }}>{t('Verbindung löschen', 'Delete connection')}</button>
+  </section></div>;
+}
+
+/** Properties of the pipe between a relief valve and the other side of its circuit. */
+export function BypassProps({ id }: { id: string }) {
+  const { sol, lang, t, select } = useApp();
+  const r = linksOf(sol.design, sol.net, sol.geo, sol.sizes).find((x) => x.link.id === id);
+  if (!r) return null;
+  const valve = reliefOfBypass(id)!;
+  const s = system(sol.design.library, r.link.sys);
+  return <div className="scroll"><section><h2>{nameOf(sol, id, lang)}</h2>
+    <Row label={t('Von', 'From')}><button className="link" onClick={() => select(valve)}>{nameOf(sol, valve, lang)}</button></Row>
+    <Row label={t('Nach', 'To')}><button className="link" onClick={() => select(r.link.b.id)}>{nameOf(sol, r.link.b.id, lang)}</button></Row>
+    <Row label="System">{s.code} {s.name[lang === 'de' ? 0 : 1]}</Row>
+    <Row label={t('Nennweite', 'Nominal size')}>DN {r.dn}</Row>
+    <Row label={t('Länge', 'Length')}>{fmt(lang, r.length, 2)} m</Row><Row label={t('Bögen', 'Elbows')}>{r.elbows}</Row>
+    <p className="muted">{t('Das Programm legt diese Leitung selbst. Sie folgt dem Ventil und verschwindet mit ihm. Die Nennweite ist die des Ventils, der Anschlusspunkt am Ventil ist angenommen. Im Auslegungspunkt ist das Ventil geschlossen.', 'The program lays this pipe by itself. It follows the valve and disappears with it. The nominal size is that of the valve; the connection point on the valve is assumed. At the design point the valve is closed.')}</p>
   </section></div>;
 }

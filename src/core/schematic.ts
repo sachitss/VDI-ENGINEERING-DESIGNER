@@ -55,6 +55,12 @@ const STEP = 46;
 const COL = 235;
 const RET = 62;
 
+/** Relief valve in a branch: the outlet points to the other side of the circuit and is joined to it between two symbols. */
+const bypassed = (): Prim[] => [
+  ...symbol('relief').filter((q) => q.t !== 'poly' || q.pts[1]![1] !== -22).map((q): Prim => (q.t === 'poly' ? { ...q, pts: q.pts.map(([x, y]): P2 => [x, -y]) } : q.t === 'text' ? { ...q, at: [16, 13] } : q)),
+  { t: 'poly', pts: [[0, 18], [0, RET / 2], [STEP / 2, RET / 2], [STEP / 2, RET]] }, { t: 'circle', c: [STEP / 2, RET], r: 2.6, fill: true },
+];
+
 /** Automatic schematic layout: plant on the left, headers at the bottom, one column per circuit. */
 export function layoutSchematic(s: Solution): Schematic {
   const { design, net } = s;
@@ -63,7 +69,7 @@ export function layoutSchematic(s: Solution): Schematic {
   const ports = new Map<string, P2>();
   const place = (comp: string, x: number, y: number, rot: number, type?: ConsumerType) => {
     const kind = net.components.get(comp)!.kind;
-    symbols.push({ comp, kind, x, y, rot, prims: symbol(kind, type) });
+    symbols.push({ comp, kind, x, y, rot, prims: kind === 'relief' && Math.abs(rot) === 90 ? bypassed() : symbol(kind, type) });
     for (const p of ['in', 'a', 'b', 'out', 'run', 'branch', 'byp']) if (!ports.has(`${comp}|${p}`)) ports.set(`${comp}|${p}`, [x, y]);
   };
 

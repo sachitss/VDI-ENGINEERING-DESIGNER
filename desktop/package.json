@@ -1,7 +1,7 @@
 {
   "name": "vdi-3805-bim-engineering-designer",
   "productName": "VDI 3805 BIM Engineering Designer",
-  "version": "0.21.0",
+  "version": "0.21.1",
   "description": "Building services planning with VDI 3805 product data",
   "author": "BIMDAS",
   "private": true,

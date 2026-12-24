@@ -4,7 +4,8 @@ import { changeKind, insertItem, setOverride } from '../src/core/edit';
 import { solve } from '../src/core/engine';
 import type { CircuitInput, DataGroup, Design, HeatingCurve, ProductSnapshot } from '../src/core/model';
 import { newProject } from '../src/core/template';
-import { issueText } from '../src/i18n';
+import { layoutSchematic } from '../src/core/schematic';
+import { issueText, nameOf } from '../src/i18n';
 import { kindsOf } from '../src/products/map';
 
 const base = newProject('T', 'de').design;
@@ -146,6 +147,25 @@ describe('differential pressure relief valve', () => {
     expect(pressuresOf(product({ record: '700', fields: [f('Regelbereich des Differenzdruck (von … bis)', '10³ Pa')], rows: [['30…60']] })).range).toEqual([30, 60]);
     const p = pressuresOf(product({ record: '710.02', fields: [f('Sollwert Δp', '10² Pa'), f('Einstellung B (alphanumerisch)')], rows: [['100', 'A'], ['500', 'B']] }));
     expect(p.range).toEqual([10, 50]); expect(p.settings[1]).toEqual({ kpa: 50, label: 'B' });
+  });
+  it('gets a pipe to the return, in every view and list, that follows the valve', () => {
+    for (const side of ['s', 'r'] as const) {
+      const d = insertItem(base, { circuit: radiators.id, side, index: 1 }, 'relief');
+      const s = solve(d);
+      const v = [...s.net.components.values()].find((c) => c.kind === 'relief')!.id;
+      const pipe = s.extras.filter((x) => x.id === `${v}|byp`);
+      const line = pipe[0]!.line!.pts;
+      const on = s.net.pipes.get(pipe[0]!.near![1]!)!;
+      expect(on).toMatchObject({ circuit: radiators.id, side: side === 's' ? 'r' : 's' });
+      // Every piece runs along one axis, and the way touches nothing.
+      for (let i = 1; i < line.length; i++) expect(line[i]!.filter((x, k) => Math.abs(x - line[i - 1]![k]!) > 1e-6)).toHaveLength(1);
+      expect(s.clashes.filter((c) => c.kind === 'hard' && (c.a === `${v}|byp` || c.b === `${v}|byp`))).toEqual([]);
+      expect(pipe[0]!.list!.qty).toBeGreaterThan(0.1);
+      expect(nameOf(s, `${v}|byp`, 'en')).toBe('Pipe from the relief valve');
+      expect(layoutSchematic(s).symbols.find((x) => x.comp === v)!.prims.some((q) => q.t === 'poly' && q.pts.length === 4)).toBe(true);
+      expect(solve(d).design.links).toBeUndefined();
+    }
+    expect(solve(base).extras.some((x) => x.id.endsWith('|byp'))).toBe(false);
   });
   it('is found in the catalogue by its name, and settings go when the type changes', () => {
     expect(kindsOf(2, 'Differenzdruck-Überströmventil DÜ', '', '')).toEqual(['relief']); expect(kindsOf(2, 'Differenzdruckregler ASV', '', '')).toEqual([]);

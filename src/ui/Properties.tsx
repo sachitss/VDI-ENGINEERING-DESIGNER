@@ -17,7 +17,8 @@ import { FixButton } from './FixButton';
 import { useApp } from './context';
 import { LOOP_ID } from '../core/solarLoop';
 import { LoopProps } from './SolarLoop';
-import { LinkProps } from './Links';
+import { BypassProps, LinkProps } from './Links';
+import { reliefOfBypass } from '../core/links';
 import { HeaterFold, HouseFields, houseProps } from './House';
 import { ClearFold, DimList } from './Measure';
 import { Fold, ProductData } from './ProductData';
@@ -41,6 +42,7 @@ function Content() {
   if (selected?.startsWith('circuit:')) return <CircuitProps id={selected.slice(8)} />;
   if (selected && sol.net.pipes.has(selected)) return <PipeProps id={selected} />;
   if (selected && sol.design.links?.some((l) => l.id === selected)) return <LinkProps id={selected} />;
+  if (selected && reliefOfBypass(selected)) return <BypassProps id={selected} />;
   if (selected === LOOP_ID && sol.design.building?.solarLoop) return <LoopProps />;
   const inHouse = selected && houseProps(sol.design, selected);
   if (inHouse) return inHouse();

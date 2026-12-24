@@ -2,7 +2,7 @@ import { frameOf } from './building';
 import { cloneDesign } from './edit';
 import type { Extra } from './extra';
 import { clean, quarters, type Geometry, type Vec3 } from './geometry';
-import type { Design, Link, LinkEnd, Network } from './model';
+import type { Component, Design, Link, LinkEnd, Network } from './model';
 import { PIPE_STANDARD, sizeByDn } from './pipes';
 import type { Sizes } from './sizing';
 import { hullOf } from './solid';
@@ -157,10 +157,52 @@ export function way(a: Joint, b: Joint, boxes: Box[], own: [Box | null, Box | nu
 
 const cache = new WeakMap<Geometry, { links: Design['links']; out: Routed[] }>();
 export function linksOf(d: Design, net: Network, geo: Geometry, sizes: Sizes): Routed[] {
-  if (!d.links?.length) return [];
+  const reliefs = [...net.components.values()].filter((c) => c.kind === 'relief' && c.circuit);
+  if (!d.links?.length && !reliefs.length) return [];
   let hit = cache.get(geo);
-  if (hit?.links !== d.links) cache.set(geo, (hit = { links: d.links, out: layLinks(d, d.links, net, geo, sizes) }));
-  return hit!.out;
+  if (!hit || hit.links !== d.links) {
+    const own = d.links ?? [];
+    // Each bypass goes round the pipes that are already there.
+    const all = reliefs.reduce<Link[]>((list, c) => { const x = own.some((l) => l.a.id === c.id || l.b.id === c.id) ? null : bypassOf(d, list, net, geo, sizes, c); return x ? [...list, x] : list; }, own);
+    cache.set(geo, (hit = { links: d.links, out: layLinks(d, all, net, geo, sizes) }));
+  }
+  return hit.out;
+}
+
+const BYPASS = '|byp';
+/** The relief valve of a bypass pipe, or null for any other id. */
+export const reliefOfBypass = (id: string): string | null => (id.endsWith(BYPASS) ? id.slice(0, -BYPASS.length) : null);
+
+/** Pipe from a differential pressure relief valve to the other side of its circuit. It follows from the valve and is not stored. */
+function bypassOf(d: Design, laid: Link[], net: Network, geo: Geometry, sizes: Sizes, valve: Component): Link | null {
+  const box = sidesOf(d, geo, valve.id);
+  if (!box) return null;
+  const pipes = [...net.pipes.values()].filter((p) => p.circuit === valve.circuit && p.side !== valve.side && p.role !== 'bypass' && p.role !== 'consumer' && geo.routes.has(p.id)).map((p) => p.id);
+  const c = box[0].map((v, k) => (v + box[1][k]!) / 2) as Vec3;
+  const spots = branchSpots(geo, pipes, c, 3);
+  const { boxes, room } = hurdles(d, geo, sizes);
+  for (const x of layLinks(d, laid, net, geo, sizes)) boxes.set(x.link.id, x.pts.slice(1).map((p, k) => around(x.pts[k]!, p, x.od / 2000)));
+  const r = sizeByDn(d.rules.material, dnOf(d, net, sizes, valve.id) ?? PLAIN_DN).od / 2000;
+  let best: { cost: number; a: Joint; b: Joint & { on: string } } | null = null;
+  // Only connections that face each other are tried, and only things near by can be in the way.
+  const facing = (j: Joint, p: Vec3) => j.dir.reduce((m, v, k) => m + v * (p[k]! - j.at[k]!), 0) > 0;
+  for (const a of FACES.map((_, face) => onFace(box, face, 0.5))) for (const b of spots) {
+    if (!facing(a, b.at) || (b.dir[2] === 0 && !facing(b, c))) continue;
+    const [lo, hi] = around(a.at, b.at, 1.5);
+    const others = [...boxes].filter(([id]) => id !== valve.id && id !== b.on).flatMap(([, l]) => l).filter(([p, q]) => p.every((v, k) => v < hi[k]! && q[k]! > lo[k]!));
+    const { cost } = way(a, b, others, [envelope(geo, valve.id), null], r, room);
+    if (!best || cost < best.cost) best = { cost, a, b };
+  }
+  return best && { id: valve.id + BYPASS, name: '', a: { id: valve.id, port: best.a.port }, b: { id: best.b.on, port: best.b.port }, dn: null, sys: systemId(d, { circuit: valve.circuit, side: 'r' }) };
+}
+
+/** Points of the pipes with room for a branch, away from their ends and from fittings, in every direction; the nearest to `c` first. */
+function branchSpots(geo: Geometry, pipes: string[], c: Vec3, count: number): (Joint & { on: string })[] {
+  const free = (at: Vec3, own: string) => Math.min(...geo.bodies.filter((x) => x.comp !== own).map((x) => { const [lo, hi] = hullOf(x.shape); return Math.hypot(...at.map((v, k) => Math.max(lo[k]! - v, 0, v - hi[k]!))); }));
+  const spots = pipes.flatMap((own) => { const l = lineOf(geo, own); return l ? [...Array(9)].map((_, k) => (k + 1) / 10).flatMap((f) => { const j = onLine(l, f); return j ? [{ own, l, f, at: j.at, room: free(j.at, own) }] : []; }) : []; });
+  const wide = spots.filter((x) => x.room > 0.08);
+  return (wide.length ? wide : spots.sort((p, q) => q.room - p.room).slice(0, 1)).sort((p, q) => far(p.at, c) - far(q.at, c)).slice(0, count)
+    .flatMap(({ own, l, f }) => SIDES.flatMap((_, side) => { const j = onLine(l, f, side); return j?.port.endsWith(`:${side}`) ? [{ ...j, on: own }] : []; }));
 }
 /** Everything a pipe has to pass, by component or pipe, and the space it may use. */
 export function hurdles(d: Design, geo: Geometry, sizes: Sizes): { boxes: Map<string, Box[]>; put: (id: string, b: Box) => void; room: Box } {
@@ -198,18 +240,21 @@ function layLinks(d: Design, links: Link[], net: Network, geo: Geometry, sizes: 
   return out;
 }
 
+/** The ends of a pipe in the plant with what is joined to them: a branch starts right beside it. */
+const beside = (net: Network, ids: string[]): string[] => [...new Set([...ids, ...[...net.pipes.values()].flatMap((p) => (ids.some((id) => id === p.id || id === p.from.c || id === p.to.c) ? [p.id, p.from.c, p.to.c] : []))])];
+
 export function linkExtras(d: Design, net: Network, geo: Geometry, sizes: Sizes): Extra[] {
   const b = d.building;
   const f = b && frameOf(b);
   const storey = (z: number) => { let n = 0; f?.levels.forEach((v, i) => { if (z >= v - (i ? b!.storeys[i]!.buildUp : 0) - 0.02) n = i; }); return n; };
   return linksOf(d, net, geo, sizes).flatMap(({ link, pts, dn, od, length, elbows, guessed, assumed }): Extra[] => {
-    const base = { id: link.id, trade: 'link' as const, name: [link.name, link.name] as [string, string], storey: storey(Math.min(...pts.map((p) => p[2]))), shapes: [], clash: 'pipe' as const };
+    const base = { id: link.id, trade: 'link' as const, name: (reliefOfBypass(link.id) ? ['Rohr vom Überströmventil', 'Pipe from the relief valve'] : [link.name, link.name]) as [string, string], storey: storey(Math.min(...pts.map((p) => p[2]))), shapes: [], clash: 'pipe' as const };
     const ground = f ? pts.map((p): [number, number] => [p[0] + f.ox, p[1] + f.oy]) : [];
     return [{
-      ...base, key: link.id, line: { pts, r: od / 2000, insulated: d.rules.insulationMm / 1000, sys: link.sys }, near: [link.a.id, link.b.id], ifc: ['IFCPIPESEGMENT', '.RIGIDSEGMENT.'],
+      ...base, key: link.id, line: { pts, r: od / 2000, insulated: d.rules.insulationMm / 1000, sys: link.sys }, near: reliefOfBypass(link.id) ? beside(net, [link.a.id, link.b.id]) : [link.a.id, link.b.id], ifc: ['IFCPIPESEGMENT', '.RIGIDSEGMENT.'],
       ...(f && { marks: [{ t: 'poly', pts: ground, sys: link.sys, width: od / 1000 }] }),
       list: { name: ['Rohr, Verbindung', 'Pipe, connection'], dn, spec: PIPE_STANDARD[d.rules.material], qty: length, unit: 'm' },
-      props: [['From', link.a.id], ['To', link.b.id], ['System', link.sys], ['DN', dn], ['SizeBasis', link.dn !== null ? 'entered' : guessed ? 'assumed' : 'connection of the product'], ['ConnectionPoints', assumed ? 'assumed' : 'product or plant data'], ['Length_m', Math.round(length * 1000) / 1000], ['Hydraulics', 'not calculated']],
+      props: [['From', link.a.id], ['To', link.b.id], ['System', link.sys], ['DN', dn], ['SizeBasis', link.dn !== null ? 'entered' : guessed ? 'assumed' : 'connection of the product'], ['ConnectionPoints', assumed ? 'assumed' : 'product or plant data'], ['Length_m', Math.round(length * 1000) / 1000], ['Hydraulics', reliefOfBypass(link.id) ? 'closed at the design point' : 'not calculated']],
     }, ...(elbows ? [{ ...base, key: `${link.id}|elbows`, clash: 'none' as const, ifc: ['', ''] as const, list: { name: ['Bogen 90°, Verbindung', 'Elbow 90°, connection'] as [string, string], dn, spec: '', qty: elbows, unit: 'pcs' as const } }] : [])];
   });
 }
@@ -266,14 +311,7 @@ export function connect(d: Design, net: Network, geo: Geometry, sizes: Sizes, id
       const options = (id: string, box: Box | null, other: string, want: Flow): (Joint & { on?: string })[] => {
         const c = middle(other, other === a ? ba : bb);
         const pipes = branches(id, want === 'in');
-        if (pipes.length) {
-          // Points of the pipes with room for a branch, away from their ends and from fittings; the nearest first.
-          const free = (at: Vec3, own: string) => Math.min(...geo.bodies.filter((x) => x.comp !== own).map((x) => { const [lo, hi] = hullOf(x.shape); return Math.hypot(...at.map((v, k) => Math.max(lo[k]! - v, 0, v - hi[k]!))); }));
-          const spots = pipes.flatMap((own) => { const l = lineOf(geo, own); return l ? [...Array(9)].map((_, k) => (k + 1) / 10).flatMap((f) => { const j = onLine(l, f); return j ? [{ own, l, f, at: j.at, room: free(j.at, own) }] : []; }) : []; });
-          const wide = spots.filter((x) => x.room > 0.08);
-          return (wide.length ? wide : spots.sort((p, q) => q.room - p.room).slice(0, 1)).sort((p, q) => far(p.at, c) - far(q.at, c)).slice(0, 4)
-            .flatMap(({ own, l, f }) => SIDES.flatMap((_, side) => { const j = onLine(l, f, side); return j?.port.endsWith(`:${side}`) ? [{ ...j, on: own }] : []; }));
-        }
+        if (pipes.length) return branchSpots(geo, pipes, c, 4);
         const all = jointsOf(d, net, geo, id).filter((j) => !used(id, j.port) && (j.flow === '' || j.flow === want));
         if (all.length || !box) return all;
         const m = middle(id, box);
