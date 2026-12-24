@@ -5,6 +5,7 @@ import { heaterSize, LOOP, unitSize } from '../core/house';
 import type { ItemKind } from '../core/model';
 import { lighter, onPaper, system, systemOf, type Shown } from '../core/systems';
 import { roofOf } from '../core/roof';
+import { stringsOf } from '../core/strings';
 import { DEVICE, windOf, fmt, nameOf, type Lang } from '../i18n';
 
 /** Floor plan of one storey as simple shapes: the screen, SVG and DXF draw the same list. Metres, y downwards. */
@@ -162,7 +163,13 @@ function roofPlan(s: Solution, lang: Lang, { frame = true, dims = true }: { fram
     }
     for (const x of r.solar) {
       for (const m of x.outlines) poly('SOLAR', m, x.field.id, true);
-      if (dims) out.push({ layer: 'SOLAR', t: 'text', at: [x.field.x, x.field.y], text: `${x.field.name}: ${x.count}×`, size: 0.3, bold: true, id: x.field.id });
+      if (dims) out.push({ layer: 'SOLAR', t: 'text', at: r.roof.electric && x.field.kind === 'pv' ? [x.field.x, Math.min(...x.outlines.flat().map((p) => p[1])) + f.oy - 0.2] : [x.field.x, x.field.y], text: `${x.field.name}: ${x.count}×`, size: 0.3, bold: true, id: x.field.id });
+    }
+    // String numbers on the modules once electrical data are entered.
+    const strings = dims && r.roof.electric ? stringsOf(s.design) : null;
+    for (const g of strings?.strings ?? []) for (const m of g.modules) {
+      const o = r.solar.find((x) => x.field.id === m.field)!.outlines[m.index]!.map(at);
+      out.push({ layer: 'SOLAR', t: 'text', at: [o.reduce((a, p) => a + p[0], 0) / 4, o.reduce((a, p) => a + p[1], 0) / 4], text: `S${g.no}`, size: 0.26, id: m.field });
     }
     for (const x of r.fittings) {
       const q = x.shape;
@@ -204,6 +211,7 @@ export function shapeSvg(x: Shape2): string {
   // The pipe in the floor stays pale, so that rooms remain readable.
   const own = x.sys && onPaper(x.layer === 'LOOP' ? lighter(x.sys.colour, 0.45) : x.sys.colour);
   const [stroke, fill] = [own ?? s0, own ? (x.layer === 'LOOP' ? 'none' : own) : f0];
+  if (x.t === 'text' && x.layer === 'SOLAR' && !x.bold) return `<text x="${x.at[0].toFixed(3)}" y="${x.at[1].toFixed(3)}" font-size="${x.size.toFixed(3)}" text-anchor="middle" dominant-baseline="central" fill="#fff">${esc(x.text)}</text>`;
   if (x.t === 'text') return `<text paint-order="stroke" stroke="#fff" stroke-width="${(x.size * 0.22).toFixed(3)}" stroke-linejoin="round" x="${x.at[0].toFixed(3)}" y="${x.at[1].toFixed(3)}" font-size="${x.size.toFixed(3)}" text-anchor="middle" dominant-baseline="central"${x.bold ? ' font-weight="600"' : ''} fill="${x.layer === 'ROOM' ? '#263238' : x.layer === 'SOLAR' ? '#1d3557' : stroke}">${esc(x.text)}</text>`;
   const style = `stroke="${stroke}" stroke-width="${x.t === 'poly' && x.width ? Math.max(w, x.width).toFixed(3) : w}"`;
   if (x.t === 'circle') return `<circle cx="${x.c[0].toFixed(3)}" cy="${x.c[1].toFixed(3)}" r="${x.r.toFixed(3)}" fill="${x.fill ? fill : 'none'}" ${style}/>`;

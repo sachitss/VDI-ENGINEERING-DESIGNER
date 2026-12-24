@@ -4,6 +4,7 @@ import type { Vec3 } from './geometry';
 import type { Building, Design, HouseRoom, ProductSnapshot, Roof, RoofFitting, RoofType, SolarField } from './model';
 import type { MaterialId } from './objects';
 import { area2, clip, cut, prism, rect, turnedBox, type AnyShape, type Convex, type P2 } from './solid';
+import { bestByLatitude, rowGapFor, sunAt, noonOf, winterDay, type Site } from './sun';
 import { uid } from './template';
 
 /**
@@ -25,7 +26,7 @@ export function newRoof(type: RoofType, old?: Roof): Roof {
     type, ridge: 'x', pitch: 35, pitch2: 35, part: 0.4, ceiling: 0.2, knee: 0.3, eaves: 0.5, verge: 0.3, rafter: { w: 0.08, h: 0.2, spacing: 0.75 }, purlins: 1, purlin: { w: 0.14, h: 0.22 }, posts: true,
     cover: 0.1, lining: 0.03, parapet: 0.3, margin: 0.3, north: 0, fittings: [], solar: [],
   };
-  const keep = old && { ridge: old.ridge, flip: old.flip, open: old.open, ceiling: old.ceiling, rafter: old.rafter, purlin: old.purlin, cover: old.cover, lining: old.lining, margin: old.margin, north: old.north, fittings: old.fittings, solar: old.solar };
+  const keep = old && { ridge: old.ridge, flip: old.flip, open: old.open, ceiling: old.ceiling, rafter: old.rafter, purlin: old.purlin, cover: old.cover, lining: old.lining, margin: old.margin, north: old.north, fittings: old.fittings, solar: old.solar, electric: old.electric };
   return JSON.parse(JSON.stringify({ ...base, ...keep, ...START[type], ...(type === 'flat' && { open: undefined }) })) as Roof;
 }
 /** Module and collector sizes to start with: a size that is widely sold, not a product. */
@@ -59,6 +60,8 @@ export interface Slope {
 export interface Solar {
   field: SolarField; slope: number;
   modules: Convex[];
+  /** Place of each module in the grid of the field. */
+  cells: number[];
   /** Bodies for the clash test: each row down to the covering. */
   bodies: Convex[];
   outlines: P2[][];
@@ -353,7 +356,8 @@ function build(b: Building, r: Roof): Roofed {
     const step = racked ? ml * cos + f.rowGap : (ml + gap) * cos;
     const total = (rows - 1) * step + ml * cos;
     const [E, D, N]: [Vec3, Vec3, Vec3] = [[e[0], e[1], 0], [down[0] * cos, down[1] * cos, -sin], [down[0] * sin, down[1] * sin, cos]];
-    const modules: Convex[] = []; const bodies: Convex[] = []; const outlines: P2[][] = [];
+    const modules: Convex[] = []; const bodies: Convex[] = []; const outlines: P2[][] = []; const cells: number[] = [];
+    const empty = new Set(f.skip);
     for (let k = 0; k < rows; k++) {
       // Rows count from the upper edge down.
       const v = -total / 2 + k * step + (ml * cos) / 2;
@@ -363,11 +367,15 @@ function build(b: Building, r: Roof): Roofed {
       const ground = z(i, skin);
       const base = racked ? Math.max(...row.map((q) => ground(q[0], q[1]))) + off + (ml / 2) * sin : ground(c[0], c[1]) + off / p.cos;
       const C: Vec3 = [c[0], c[1], base];
-      for (let n = 0; n < cols; n++) { const q = -width / 2 + n * (mw + gap); modules.push(turnedBox(C, E, D, N, [q, -ml / 2, 0], [q + mw, ml / 2, thick])); }
       const lid = (px: number, py: number) => base + thick / cos - ((px - c[0]) * down[0] + (py - c[1]) * down[1]) * (sin / cos);
-      const s = prism(row, ground, lid);
-      if (s) bodies.push(s);
-      outlines.push(...Array.from({ length: cols }, (_, n) => { const q = -width / 2 + n * (mw + gap); return [corner(q, -(ml * cos) / 2), corner(q + mw, -(ml * cos) / 2), corner(q + mw, (ml * cos) / 2), corner(q, (ml * cos) / 2)] as P2[]; }));
+      const at = (n: number) => -width / 2 + n * (mw + gap);
+      const strip = (q0: number, q1: number): P2[] => [corner(q0, -(ml * cos) / 2), corner(q1, -(ml * cos) / 2), corner(q1, (ml * cos) / 2), corner(q0, (ml * cos) / 2)];
+      for (let n = 0, from = -1; n <= cols; n++) {
+        const here = n < cols && !empty.has(k * cols + n);
+        if (here) { const q = at(n); modules.push(turnedBox(C, E, D, N, [q, -ml / 2, 0], [q + mw, ml / 2, thick])); outlines.push(strip(q, q + mw)); cells.push(k * cols + n); if (from < 0) from = n; }
+        // Modules next to each other are one body for the clash test.
+        else if (from >= 0) { const s = prism(strip(at(from), at(n - 1) + mw), ground, lid); if (s) bodies.push(s); from = -1; }
+      }
     }
     // Distance of the corners to the edge, measured on the slope.
     const w = parapet ? Math.min(0.25, b.outerWall) : 0;
@@ -382,7 +390,7 @@ function build(b: Building, r: Roof): Roofed {
       poly.forEach((m, k) => { const n = poly[(k + 1) % poly.length]!; const dist = (turn * ((n[0] - m[0]) * (g[1] - m[1]) - (n[1] - m[1]) * (g[0] - m[0]))) / Math.hypot(n[0] - m[0], n[1] - m[1]); if (dist < edge) { edge = dist; edgeAt = [v[0], v[1], z(i, skin)(v[0], v[1])]; } });
     }
     const azimuth = (((r.north + deg(Math.atan2(down[0], -down[1]))) % 360) + 360) % 360;
-    return { field: f, slope: i, modules, bodies, outlines, edge, edgeAt, count: rows * cols, area: rows * cols * f.size[0] * f.size[1] / 1e6, tilt: racked ? f.tilt : slopes[i]!.pitch, azimuth };
+    return { field: f, slope: i, modules, cells, bodies, outlines, edge, edgeAt, count: cells.length, area: (cells.length * f.size[0] * f.size[1]) / 1e6, tilt: racked ? f.tilt : slopes[i]!.pitch, azimuth };
   });
 
   let top = eaves;
@@ -407,8 +415,25 @@ export function roofSolids(d: Design): RoofSolid[] {
 
 /** Peak power of a PV field in kWp, or aperture area of a collector field in m². Null while the value of a module is not known. */
 export const ratingOf = (s: Solar): number | null => (s.field.rated === null ? null : s.field.kind === 'pv' ? (s.count * s.field.rated) / 1000 : s.count * s.field.rated);
-/** Free distance between tilted rows at which they do not shade each other at noon on 21 December, for a latitude in degrees. */
-export const noShade = (f: SolarField, latitude = 51): number => { const h = ((f.upright ? f.size[0] : f.size[1]) / 1000) * Math.sin(rad(f.tilt)); return h / Math.tan(rad(90 - latitude - 23.44)); };
+/** Latitude that counts while no location is entered. */
+export const LATITUDE = 51;
+/** Compass direction to which racks face. */
+export const facing = (r: Roof, face: SolarField['face']) => (((r.north + [180, 270, 0, 90][face]!) % 360) + 360) % 360;
+/** Free distance between tilted rows so that they do not shade each other on the shortest day of the hemisphere, from `hours` before to `hours` after solar noon. Null where the sun is too low for that. */
+export function noShade(f: SolarField, r: Roof, site?: Site, hours = 0): number | null {
+  const s = site ?? { lat: LATITUDE, lon: 0, utc: 0 };
+  const h = ((f.upright ? f.size[0] : f.size[1]) / 1000) * Math.sin(rad(f.tilt));
+  const n = winterDay(s.lat);
+  let gap = 0;
+  for (let t = -hours; t <= hours + 1e-9; t += 0.25) {
+    const sun = sunAt(s, n, noonOf(s, n) + t);
+    if (sun.height <= 1) return null;
+    gap = Math.max(gap, rowGapFor(h, sun, facing(r, f.face)) ?? 0);
+  }
+  return gap;
+}
+/** Side of the plan whose direction is closest to the equator. */
+export const sunnySide = (r: Roof, site?: Site): SolarField['face'] => { const to = bestByLatitude(site?.lat ?? LATITUDE).azimuth; const off = (k: number) => Math.abs(((facing(r, k as SolarField['face']) - to + 540) % 360) - 180); return ([0, 1, 2, 3] as const).reduce((a, k) => (off(k) < off(a) - 1e-6 ? k : a), 0 as SolarField['face']); };
 
 /** Floor area of a room by the clear height under the slopes, on a 5 cm raster between the walls. Null without slopes over the room. */
 export function heightsOf(d: Design, r: HouseRoom): { high: number; middle: number; low: number; floor: number; max: number } | null {
@@ -463,13 +488,13 @@ export function addSolar(d: Design, kind: SolarField['kind'], name: string, x: n
   if (!d.building?.roof || !onRoof(d, x, y)) return null;
   const id = uid('so');
   const flat = d.building.roof.type === 'flat';
-  const field: SolarField = { id, kind, name, x: cm(x), y: cm(y), ...o, ...structuredClone(MODULE[kind]), tilt: flat ? (kind === 'pv' ? 15 : 45) : 0, rowGap: 0, face: 0, yield: null };
-  if (flat) field.rowGap = cm(noShade(field) + 0.005);
+  const field: SolarField = { id, kind, name, x: cm(x), y: cm(y), ...o, ...structuredClone(MODULE[kind]), tilt: flat ? (kind === 'pv' ? 15 : 45) : 0, rowGap: 0, face: flat ? sunnySide(d.building.roof, d.building.site) : 0, yield: null };
+  if (flat) field.rowGap = cm((noShade(field, d.building.roof, d.building.site) ?? 1) + 0.005);
   const design = edit(d, (r) => { r.solar.push(field); });
   return design && { design, id };
 }
 export const editFitting = (d: Design, id: string, patch: Partial<RoofFitting>) => edit(d, (r) => { const f = r.fittings.find((x) => x.id === id); if (!f) return false; Object.assign(f, patch); return true; });
-export const editSolar = (d: Design, id: string, patch: Partial<SolarField>) => edit(d, (r) => { const f = r.solar.find((x) => x.id === id); if (!f) return false; Object.assign(f, patch); return true; });
+export const editSolar = (d: Design, id: string, patch: Partial<SolarField>) => edit(d, (r) => { const f = r.solar.find((x) => x.id === id); if (!f) return false; Object.assign(f, patch); if ((patch.rows ?? patch.cols) !== undefined && !patch.skip) delete f.skip; if (!f.skip?.length) delete f.skip; return true; });
 export const onRoofId = (b: Building | undefined, id: string): boolean => !!b?.roof && (b.roof.fittings.some((f) => f.id === id) || b.roof.solar.some((f) => f.id === id));
 export function moveOnRoof(d: Design, id: string, x: number, y: number): Design | null {
   if (!d.building?.roof || !onRoof(d, x, y)) return null;

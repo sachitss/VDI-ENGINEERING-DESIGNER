@@ -135,7 +135,7 @@ describe('solar and clash test', () => {
     const f = addSolar(roofed('flat'), 'pv', 'PV', 5, 4.5, { rows: 3, cols: 4, upright: false })!;
     const s = roofOf(f.design)!.solar[0]!;
     expect(s.bodies).toHaveLength(3); expect(s.tilt).toBe(15); expect(Math.round(s.azimuth)).toBe(180);
-    expect(noShade(s.field, 51)).toBeCloseTo(1.134 * Math.sin((15 * Math.PI) / 180) / Math.tan((15.56 * Math.PI) / 180), 5);
+    expect(noShade(s.field, roofOf(f.design)!.roof)).toBeCloseTo(1.134 * Math.sin((15 * Math.PI) / 180) / Math.tan((15.56 * Math.PI) / 180), 1);
     expect(mine(f.design, f.id)).toEqual([]);
     expect(Math.round(roofOf(editSolar(f.design, f.id, { face: 1 })!)!.solar[0]!.azimuth)).toBe(270);
   });

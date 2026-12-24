@@ -4,7 +4,9 @@ import { supportOf, type Geometry } from './geometry';
 import type { Hydraulics } from './hydraulics';
 import type { Design, Network } from './model';
 import type { Sizes } from './sizing';
-import { inAttic, roofOf } from './roof';
+import { inAttic, noShade, roofOf } from './roof';
+import { stringsOf } from './strings';
+import { shareOf } from './sun';
 import { DOOR_HEAD, WINDOW } from './openings';
 import { area, badRooms, frameOf, plantRoom } from './building';
 import { isPlaced } from './house';
@@ -187,6 +189,18 @@ function house(d: Design, geo: Geometry, add: (severity: Severity, area: Issue['
     }
     const hot = roof.solar.filter((x) => x.field.kind === 'thermal');
     if (hot.length) add('info', 'hydraulics', 'solarLoose', hot[0]!.field.id);
+    const site = b.site;
+    if (roof.solar.length && !site) add('info', 'data', 'siteMissing', roof.solar[0]!.field.id);
+    for (const x of roof.solar) {
+      if (site) { const share = shareOf(site, x.tilt, x.azimuth); if (share < 0.75) add('info', 'geometry', 'solarAway', x.field.id, { name: x.field.name, share: Math.round(share * 100), azimuth: Math.round(x.azimuth), best: site.lat < 0 ? 0 : 180 }); }
+      if (x.field.rows > 1 && x.field.tilt > 0 && roof.slopes[x.slope]!.pitch <= 10) { const need = noShade(x.field, roof.roof, site); if (need === null || need > x.field.rowGap + 0.01) add('warning', 'geometry', 'rowShade', x.field.id, { name: x.field.name, have: x.field.rowGap, need: need === null ? 0 : need, south: site && site.lat < 0 ? 1 : 0 }); }
+    }
+    const pv = roof.roof.electric && stringsOf(d);
+    if (pv) {
+      if (pv.limits.missing.length) add('info', 'data', 'stringData', 'solar', { n: pv.limits.missing.length });
+      for (const s of pv.strings) if (s.state === 'high' || s.state === 'low') add(s.state === 'high' ? 'error' : 'warning', 'geometry', s.state === 'high' ? 'stringHigh' : 'stringLow', 'solar', { no: s.no, n: s.modules.length, max: pv.limits.max ?? 0, min: pv.limits.min ?? 0 });
+      if (pv.e.mpps !== null && pv.limits.parallel !== null && pv.strings.length > pv.e.mpps * pv.limits.parallel) add('warning', 'geometry', 'stringMany', 'solar', { n: pv.strings.length, max: pv.e.mpps * pv.limits.parallel });
+    }
     for (const x of roof.solar) if (x.field.rated === null) add('info', 'data', 'solarRated', x.field.id);
   }
   if (b.outdoor && geo.house) add('info', 'geometry', 'outdoorFrost', 'gen');

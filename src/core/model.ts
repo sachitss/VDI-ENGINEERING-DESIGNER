@@ -1,4 +1,5 @@
 import type { Library } from './systems';
+import type { Site } from './sun';
 
 /** Shared project model. Every engine reads this; none of them depends on the UI. */
 
@@ -330,6 +331,8 @@ export interface Building {
   controls?: { off: string[] };
   /** Absent in projects saved before version 0.12 and while the house has no roof. */
   roof?: Roof;
+  /** Where the house stands. Absent until it is entered. */
+  site?: Site;
 }
 
 export type RoofType = 'flat' | 'mono' | 'gable' | 'hip' | 'halfhip' | 'tent' | 'mansard';
@@ -366,6 +369,8 @@ export interface Roof {
   /** Compass direction of the upper edge of the plan. 0 = north. */
   north: number;
   fittings: RoofFitting[]; solar: SolarField[];
+  /** Absent until electrical data are entered. */
+  electric?: PvElectric;
 }
 /** Roof window, chimney or vent pipe. x, y = middle in the plan, m. */
 export interface RoofFitting {
@@ -396,6 +401,19 @@ export interface SolarField {
   yield: number | null;
   /** Collector of a manufacturer, VDI 3805 part 19. */
   product?: ProductSnapshot;
+  /** Places of the grid without a module, counted row by row from the upper left. */
+  skip?: number[];
+}
+/** Electrical data of module and inverter, all from data sheets. Null = not entered. */
+export interface PvElectric {
+  /** Module at 25 °C: open circuit and MPP voltage in V, short circuit and MPP current in A, change of both voltages with temperature in %/K (negative). */
+  voc: number | null; vmp: number | null; isc: number | null; imp: number | null; tcVoc: number | null; tcVmp: number | null;
+  /** Lowest and highest cell temperature the design is made for, °C. */
+  tMin: number; tMax: number;
+  /** Inverter: highest voltage, MPP range in V, highest current per MPP input in A, number of MPP inputs, rated AC power in kW. */
+  vMax: number | null; mppMin: number | null; mppMax: number | null; iMax: number | null; mpps: number | null; ac: number | null;
+  /** Modules per string set by the engineer. Null = proposed from the voltages. */
+  perString: number | null;
 }
 
 export interface Design {

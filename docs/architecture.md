@@ -66,6 +66,7 @@ Components have named ports (`in`, `out`, `a`, `b`, `mid`); a pipe joins exactly
 | Valve authority | valve loss against the loss of the variable-flow section |
 | Own positions | `Design.places`: centre and quarter turns of a component that the engineer moved. The layout runs first, `src/core/place.ts` then sets these components down and lays their pipes. The network and the flows do not change |
 | Doors and windows | `src/core/openings.ts`: opening and free area on both sides, for a building and for a plain room |
+| Sun and layout | `src/core/sun.ts` (position of the sun, irradiation of planes, best plane), `src/core/layout.ts` (laying on a slope, shade by ray tests), `src/core/strings.ts` (PV strings). Pure functions, the laying returns a new design |
 | Roof | `src/core/roof.ts`: the space below a few inclined planes. Members are upright prisms between two planes, cut by the neighbouring slopes. `src/core/solid.ts` holds convex bodies, their distance and penetration |
 | Clashes | distance of insulated cylinders and boxes, hard clash or clearance |
 

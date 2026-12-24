@@ -3,6 +3,7 @@ import { billOfMaterials } from '../core/bom';
 import { radiatorOutputs } from '../core/radiator';
 import type { Solution } from '../core/engine';
 import type { Project } from '../core/model';
+import { harvestOf } from '../core/layout';
 import { ratingOf, roofOf } from '../core/roof';
 import { fmt, issueText, ROOF_TYPE, type Lang } from '../i18n';
 import type { Table } from './report';
@@ -15,7 +16,11 @@ function roofFacts(s: Solution, lang: Lang): [string, string][] {
   const f = (x: number, d = 1) => fmt(lang, x, d);
   const field = (kind: 'pv' | 'thermal') => { const own = r.solar.filter((x) => x.field.kind === kind); const known = own.map(ratingOf); return { n: own.reduce((a, x) => a + x.count, 0), area: own.reduce((a, x) => a + x.area, 0), sum: known.every((x) => x !== null) ? known.reduce<number>((a, x) => a + x!, 0) : null }; };
   const [pv, st] = [field('pv'), field('thermal')];
+  const site = s.design.building!.site;
+  const yields = site ? r.solar.filter((x) => x.field.kind === 'pv').map((x) => harvestOf(s.design, x, site).yield) : [];
   return [
+    ...(site ? [[t('Standort', 'Location'), `${site.name ? `${site.name}, ` : ''}${f(Math.abs(site.lat), 2)}° ${site.lat < 0 ? 'S' : 'N'}, ${f(Math.abs(site.lon), 2)}° ${site.lon < 0 ? 'W' : t('O', 'E')}`] as [string, string]] : []),
+    ...(yields.length && yields.every((v) => v !== null) ? [[t('PV-Ertrag, Schätzung', 'PV yield, estimate'), `${f(yields.reduce<number>((a, v) => a + v!, 0), 0)} kWh/a${site!.ghi ? '' : t(', ohne Klimadaten', ', without climate data')}`] as [string, string]] : []),
     [t('Dach', 'Roof'), `${ROOF_TYPE[r.roof.type][lang === 'de' ? 0 : 1]}, ${f(r.slopes[0]!.pitch, 0)}°, ${f(r.slopes.reduce((a, x) => a + x.area, 0), 0)} m²`],
     ...(pv.n ? [[t('Photovoltaik', 'Photovoltaics'), `${pv.n} ${t('Module', 'modules')}, ${pv.sum === null ? '' : `${f(pv.sum, 2)} kWp, `}${f(pv.area)} m²`] as [string, string]] : []),
     ...(st.n ? [[t('Solarthermie', 'Solar thermal'), `${st.n} ${t('Kollektoren', 'collectors')}, ${f(st.area)} m² ${t('brutto', 'gross')}${st.sum === null ? '' : `, ${f(st.sum)} m² ${t('Apertur', 'aperture')}`}`] as [string, string]] : []),

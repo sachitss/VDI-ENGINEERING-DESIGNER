@@ -2,4 +2,4 @@
 export const APP_NAME = 'VDI 3805 BIM Engineering Designer';
 /** For places that take text only; the application and the report show the logos. */
 export const POWERED_BY = 'BIMDAS | Ing.-Büro Sachit Shrestha';
-export const VERSION = '0.12.0';
+export const VERSION = '0.13.0';

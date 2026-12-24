@@ -1,9 +1,11 @@
-import type { ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { editFitting, editRoof, editSolar, collectorSize, MODULE, noShade, onRoofId, PITCH, ratingOf, removeOnRoof, ROOF_TYPES, roofOf, setRoof } from '../core/roof';
 import { fullName } from '../core/model';
 import type { Design, Roof, RoofFitting, RoofType, SolarField } from '../core/model';
 import { fmt, ROOF_PART, ROOF_TYPE, windOf } from '../i18n';
 import { snapshotOf } from '../products/kit';
+import { harvestOf, shadeOf } from '../core/layout';
+import { SolarPlan } from './SolarPlan';
 import { useApp } from './context';
 import { Badge, Check, Num, Pick, Row, Text } from './fields';
 import { Fold, ProductData } from './ProductData';
@@ -21,6 +23,7 @@ export function SolarFields() {
 /** Properties of the roof, of what is built into it and of the solar fields. */
 export function roofProps(d: Design, id: string): (() => ReactNode) | null {
   if (!d.building?.roof) return null;
+  if (id === 'solar') return () => <SolarPlan />;
   if (id === 'roof' || id.startsWith('roof:')) return () => <RoofProps id={id} />;
   if (!onRoofId(d.building, id)) return null;
   return d.building.roof.solar.some((x) => x.id === id) ? () => <SolarProps id={id} /> : () => <FittingProps id={id} />;
@@ -122,6 +125,11 @@ function SolarProps({ id }: { id: string }) {
   const size = (k: 0 | 1 | 2, v: number) => { const s: SolarField['size'] = [...f.size]; s[k] = v; set({ size: s }); };
   const flat = roofOf(d)!.slopes[x.slope]!.pitch <= 10;
   const rating = ratingOf(x);
+  const site = d.building!.site;
+  const south = !!site && site.lat < 0;
+  const free = noShade(f, roofOf(d)!.roof, site);
+  const light = useMemo(() => (site ? harvestOf(d, x, site) : null), [d, x, site]);
+  const loss = shadeOf(d, id);
   const range = pv ? [] : products?.products.filter((p) => p.part === 19) ?? [];
   const makers = [...new Set(range.map((p) => p.manufacturer))].sort();
   const maker = f.product?.manufacturer ?? '';
@@ -141,6 +149,10 @@ function SolarProps({ id }: { id: string }) {
     <Row label={pv ? t('Nennleistung', 'Rated power') : t('Aperturfläche', 'Aperture area')}>{rating === null ? <Badge q="missing" /> : <>{fmt(lang, rating, 2)} {pv ? 'kWp' : 'm²'} <Badge q="calculated" /></>}</Row>
     <Row label={t('Neigung, Richtung', 'Tilt, direction')}>{fmt(lang, x.tilt, 0)}°, {windOf(x.azimuth, lang)} ({fmt(lang, x.azimuth, 0)}°)</Row>
     <Row label={t('Kleinster Randabstand', 'Smallest edge distance')}>{fmt(lang, x.edge * 1000, 0)} mm</Row>
+    {light && <><Row label={t('Licht gegen die beste Fläche', 'Light compared with the best plane')}>{fmt(lang, light.share * 100, 0)} % · {fmt(lang, light.sun, 0)} kWh/m² <Badge q={site!.ghi ? 'calculated' : 'estimate'} /></Row>
+      <Row label={t('Schatten durch Dacheinbauten und Reihen', 'Shade from roof fittings and rows')}>{fmt(lang, light.shade * 100, 1)} %</Row>
+      {light.yield !== null && f.yield === null && <Row label={t('Jahresertrag aus dem Standort', 'Yearly yield from the location')}>{fmt(lang, light.yield, 0)} kWh <Badge q="estimate" /></Row>}</>}
+    <button className="link" onClick={() => select('solar')}>{t('Standort, Verlegung und Stränge', 'Location, layout and strings')}</button>
     {f.yield !== null && rating !== null && <Row label={t('Jahresertrag', 'Yearly yield')}>{fmt(lang, rating * f.yield, 0)} kWh <Badge q="estimate" /></Row>}
   </section>
   <Fold id="solarfield" title={t('Feld', 'Field')} open>
@@ -152,12 +164,13 @@ function SolarProps({ id }: { id: string }) {
       <Num label={t('Fuge', 'Gap')} unit="mm" value={f.gap} max={1000} onChange={(v) => set({ gap: v! })} />
       <Num label={t('Abstand zur Deckung', 'Distance to the covering')} unit="mm" value={f.standoff} max={1000} onChange={(v) => set({ standoff: v! })} />
     </div>
+    {f.rows * f.cols <= 600 && <Places field={f} loss={loss} set={(skip) => set({ skip })} />}
     <Check label={t('Lange Seite zum First', 'Long side up the slope')} checked={f.upright} onChange={(upright) => set({ upright })} />
     {flat && <>
       <div className="grid2"><Num label={t('Aufständerung', 'Tilt of the racks')} unit="°" value={f.tilt} max={80} onChange={(v) => set({ tilt: v! })} />{f.tilt > 0 && <Num label={t('Frei zwischen Reihen', 'Free between rows')} unit="m" value={f.rowGap} max={20} onChange={(v) => set({ rowGap: v! })} />}</div>
       {f.tilt > 0 && <><Pick label={t('Schaut im Plan nach', 'Faces in the plan')} value={String(f.face)} options={[['0', t('unten', 'bottom')], ['1', t('links', 'left')], ['2', t('oben', 'top')], ['3', t('rechts', 'right')]]} onChange={(v) => set({ face: Number(v) as SolarField['face'] })} />
-        <Row label={t('Ohne Schatten am 21.12. mittags', 'No shade at noon on 21 December')}><button className="link" onClick={() => set({ rowGap: Math.ceil(noShade(f) * 100) / 100 })}>{fmt(lang, noShade(f), 2)} m</button></Row>
-        <p className="muted">{t('Gerechnet für 51° nördliche Breite und Ausrichtung nach Süden. Anklicken übernimmt den Wert.', 'Calculated for 51° north and rows facing south. Click to use the value.')}</p></>}
+        <Row label={south ? t('Ohne Schatten am 21.6. mittags', 'No shade at noon on 21 June') : t('Ohne Schatten am 21.12. mittags', 'No shade at noon on 21 December')}><button className="link" disabled={free === null} onClick={() => free !== null && set({ rowGap: Math.ceil(free * 100) / 100 })}>{free === null ? t('nicht möglich', 'not possible') : `${fmt(lang, free, 2)} m`}</button></Row>
+        <p className="muted">{site ? t(`Gerechnet für ${fmt(lang, Math.abs(site.lat), 1)}° ${south ? 'Süd' : 'Nord'} und die Richtung der Reihen. Anklicken übernimmt den Wert.`, `Calculated for ${fmt(lang, Math.abs(site.lat), 1)}° ${south ? 'south' : 'north'} and the direction of the rows. Click to use the value.`) : t('Gerechnet für 51° Nord, weil noch kein Standort eingetragen ist. Anklicken übernimmt den Wert.', 'Calculated for 51° north because no location is entered yet. Click to use the value.')}</p></>}
     </>}
   </Fold>
   <Fold id="solarmodule" title={pv ? t('Modul', 'Module') : t('Kollektor', 'Collector')} open>
@@ -177,4 +190,18 @@ function SolarProps({ id }: { id: string }) {
   </Fold>
   {f.product && <ProductData product={f.product} />}
   <section><button className="danger" onClick={() => { change(removeOnRoof(d, id)); select(null); }}>{t('Feld entfernen', 'Remove the field')}</button></section></div>;
+}
+
+/** The grid of a field from above: a click takes a single module out or puts it back. */
+function Places({ field: f, loss, set }: { field: SolarField; loss: number[]; set: (skip: number[]) => void }) {
+  const { t, lang } = useApp();
+  const out = new Set(f.skip);
+  let n = -1;
+  return <div className="field"><label>{t('Plätze: Klick nimmt ein Modul heraus oder setzt es zurück', 'Places: a click takes a module out or puts it back')}</label>
+    <div className="places" style={{ gridTemplateColumns: `repeat(${f.cols}, minmax(0, 1fr))` }}>{Array.from({ length: f.rows * f.cols }, (_, k) => {
+      const here = !out.has(k);
+      const l = here ? loss[++n] : undefined;
+      const text = `${t('Reihe', 'Row')} ${Math.floor(k / f.cols) + 1}, ${t('Spalte', 'column')} ${(k % f.cols) + 1}${l ? `, ${t('Schatten', 'shade')} ${fmt(lang, l * 100, 0)} %` : ''}`;
+      return <button key={k} className={here ? 'on' : ''} aria-pressed={here} aria-label={text} title={text} disabled={here && out.size >= f.rows * f.cols - 1} onClick={() => set(here ? [...out, k].sort((a, b) => a - b) : [...out].filter((v) => v !== k))}>{l && l >= 0.05 ? Math.round(l * 100) : ''}</button>;
+    })}</div></div>;
 }
