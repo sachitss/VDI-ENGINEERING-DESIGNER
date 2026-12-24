@@ -3,7 +3,8 @@ import { cloneDesign } from './edit';
 import type { Trade } from './extra';
 import type { Signal } from './controls';
 import type { Building, Design, Electric, Fixture, FixtureKind, HouseRoom, Opening, RoomUse, Storey } from './model';
-import { rangeOf } from './openings';
+import { gaps, rangeOf } from './openings';
+import { stairsOf } from './stairs';
 import type { Pair } from './systems';
 import { uid } from './template';
 
@@ -214,6 +215,17 @@ function wallPlaces(d: Design, s: Storey, r: HouseRoom, from: number, to: number
   for (let u = r.w - 0.4; u >= 0.4; u -= 0.1) if (clear(r.x + e, r.y + u, 1)) out.push([r3(r.x + e), r3(r.y + u)]);
   return out;
 }
+/** Boxes that stay free, in building coordinates and plant height: headroom of the stairs and the space in front of doors and windows. */
+function keepFree(d: Design): { min: number[]; max: number[] }[] {
+  const { ox, oy, levels } = frameOf(d.building!);
+  const home = (z: { min: readonly number[]; max: readonly number[] }) => ({ min: [z.min[0]! + ox, z.min[1]! + oy, z.min[2]!], max: [z.max[0]! + ox, z.max[1]! + oy, z.max[2]!] });
+  return [...gaps(d).flatMap((g) => g.zones.map(home)), ...stairsOf(d).flatMap((x) => x.treads.map((t) => {
+    const [xs, ys] = [t.poly.map((p) => p[0]), t.poly.map((p) => p[1])];
+    const z = levels[x.from]! + t.z;
+    // Below the tread are its timber and the stringers.
+    return home({ min: [Math.min(...xs), Math.min(...ys), z - 0.4], max: [Math.max(...xs), Math.max(...ys), z + x.stair.headroom] });
+  }))];
+}
 export type EquipPart = 'power' | 'data' | 'safe';
 /** Gives rooms the usual equipment. A group a room already has stays as it is, so nothing is doubled or moved. */
 export function equip(design: Design, rooms: readonly string[], parts: readonly EquipPart[], name: (k: FixtureKind) => string): { design: Design; added: number } {
@@ -221,13 +233,23 @@ export function equip(design: Design, rooms: readonly string[], parts: readonly 
   const b = d.building!;
   const list = (b.fixtures ??= []);
   const before = list.length;
+  const zones = keepFree(d);
+  const hits = (x: Fixture) => { const q = bodyOf(d, x); return !!q && zones.some((z) => [0, 1, 2].every((k) => q.min[k]! < z.max[k]! - 0.005 && q.max[k]! > z.min[k]! + 0.005)); };
   for (const s of b.storeys) for (const r of s.rooms) {
     if (!rooms.includes(r.id)) continue;
     const has = (...k: FixtureKind[]) => list.some((q) => q.storey === s.id && k.includes(q.kind) && roomAt(s, q.x, q.y)?.id === r.id);
-    const add = (kind: FixtureKind, x: number, y: number, z?: number) => { const seat = seatOf(b, s, kind, x, y); if (seat) list.push({ id: uid('fx'), kind, name: name(kind), storey: s.id, ...seat, ...(z !== undefined && { z }) }); };
+    const made = (kind: FixtureKind, x: number, y: number, z?: number): Fixture | null => { const seat = seatOf(b, s, kind, x, y); return seat && { id: uid('fx'), kind, name: name(kind), storey: s.id, ...seat, ...(z !== undefined && { z }) }; };
+    /** The first place without a conflict; the wished one if there is none, so that the clash test names it. */
+    const add = (kind: FixtureKind, places: readonly (readonly [number, number])[], z?: number) => { const all = places.flatMap(([x, y]) => made(kind, x, y, z) ?? []); const x = all.find((q) => !hits(q)) ?? all[0]; if (x) list.push(x); };
+    /** The wished place at the ceiling and those around it, near ones first. Lights stay apart from each other. */
+    const around = (x: number, y: number): [number, number][] => {
+      const out: [number, number][] = [];
+      for (let u = r.x + 0.3; u <= r.x + r.l - 0.3; u += 0.1) for (let v = r.y + 0.3; v <= r.y + r.w - 0.3; v += 0.1) if (!list.some((q) => q.storey === s.id && FIXTURES[q.kind].mount === 'ceiling' && Math.hypot(q.x - u, q.y - v) < 0.6)) out.push([r3(u), r3(v)]);
+      return [[x, y], ...out.sort((p, q) => Math.hypot(p[0] - x, p[1] - y) - Math.hypot(q[0] - x, q[1] - y))];
+    };
     const want = EQUIP[r.use];
     const spread = (kind: FixtureKind, n: number, z: number) => {
-      for (let i = 0; i < n; i++) { const at = wallPlaces(d, s, r, z - 0.1, z + 0.1); if (at.length) { const p = at[Math.min(at.length - 1, Math.floor(((i + 0.5) * at.length) / n))]!; add(kind, p[0], p[1], z === FIXTURES[kind].z ? undefined : z); } }
+      for (let i = 0; i < n; i++) { const h = z === FIXTURES[kind].z ? undefined : z; const at = wallPlaces(d, s, r, z - 0.1, z + 0.1).filter(([x, y]) => { const q = made(kind, x, y, h); return q && !hits(q); }); if (at.length) { const p = at[Math.min(at.length - 1, Math.floor(((i + 0.5) * at.length) / n))]!; add(kind, [p], h); } }
     };
     if (parts.includes('power')) {
       const doors = s.openings.filter((o) => o.kind === 'door' && onEdge(r, o));
@@ -235,16 +257,16 @@ export function equip(design: Design, rooms: readonly string[], parts: readonly 
         // Beside the frame, on the side with more wall.
         const [u, a, len] = o.dir ? [o.y, r.y, r.w] : [o.x, r.x, r.l];
         const k = u - a > len / 2 ? -1 : 1;
-        const v = u + k * (o.width / 2 + 0.15);
+        const beside = [k, -k].flatMap((n) => [0.15, 0.25, 0.4, 0.6, 0.8, 1].map((e) => u + n * (o.width / 2 + e))).filter((v) => v > a + 0.05 && v < a + len - 0.05);
         const inside = o.dir ? (o.x < r.x + r.l / 2 ? r.x + 0.12 : r.x + r.l - 0.12) : o.y < r.y + r.w / 2 ? r.y + 0.12 : r.y + r.w - 0.12;
-        add(doors.length > 1 ? 'changeover' : 'switch', ...(o.dir ? [inside, v] : [v, inside]) as [number, number]);
+        add(doors.length > 1 ? 'changeover' : 'switch', beside.map((v): [number, number] => (o.dir ? [inside, v] : [v, inside])));
       });
-      if (!has('light', 'wallLight')) { const n = Math.max(1, Math.ceil((r.l * r.w) / 16)); for (let i = 0; i < n; i++) { const p = (i + 0.5) / n; add('light', r.l >= r.w ? r.x + r.l * p : r.x + r.l / 2, r.l >= r.w ? r.y + r.w / 2 : r.y + r.w * p); } }
+      if (!has('light', 'wallLight')) { const n = Math.max(1, Math.ceil((r.l * r.w) / 16)); for (let i = 0; i < n; i++) { const p = (i + 0.5) / n; add('light', around(r.l >= r.w ? r.x + r.l * p : r.x + r.l / 2, r.l >= r.w ? r.y + r.w / 2 : r.y + r.w * p)); } }
       if (!has('socket', 'socket2')) spread(r.use === 'bath' ? 'socket' : 'socket2', Math.max(want.least, Math.round((2 * (r.l + r.w)) / want.every)), want.z ?? 0.3);
       if (r.use === 'kitchen' && !has('cooker')) spread('cooker', 1, 0.3);
     }
     if (parts.includes('data') && want.data && !has('outlet')) spread('outlet', want.data, 0.3);
-    if (parts.includes('safe') && want.smoke && !has('smoke')) add('smoke', r.x + r.l / 2 + (r.l >= r.w ? Math.min(0.8, r.l / 4) : 0), r.y + r.w / 2 + (r.l >= r.w ? 0 : Math.min(0.8, r.w / 4)));
+    if (parts.includes('safe') && want.smoke && !has('smoke')) add('smoke', around(r.x + r.l / 2 + (r.l >= r.w ? Math.min(0.8, r.l / 4) : 0), r.y + r.w / 2 + (r.l >= r.w ? 0 : Math.min(0.8, r.w / 4))));
   }
   if (!list.length) delete b.fixtures;
   return { design: d, added: list.length - before };

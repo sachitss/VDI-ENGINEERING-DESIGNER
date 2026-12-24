@@ -13,6 +13,10 @@ import type { Design, Drawing as CadDrawing, Kind, ProductSnapshot, Project } fr
 import { withoutUnused } from '../core/drawing';
 import { DrawingsDialog } from './DrawingsDialog';
 import { PrintDialog, type Printable } from './PrintDialog';
+import { DeckDialog } from './DeckDialog';
+import { FilmDialog } from './FilmDialog';
+import type { Film } from './film';
+import { bySize, sheetsHtml } from '../io/sheet';
 import { SheetsDialog } from './SheetsDialog';
 import { layoutSchematic } from '../core/schematic';
 import { newProject } from '../core/template';
@@ -120,7 +124,13 @@ export function App() {
   const [curveView, setCurveView] = useState<CurveView | null>(null);
   /** Drawing sheets and 3D PDF; the print window with what it starts with. */
   const [sheets, setSheets] = useState(false);
-  const [printing, setPrinting] = useState<{ first?: string; extra?: Printable } | null>(null);
+  const [printing, setPrinting] = useState<{ first?: string; extra?: Printable[] } | null>(null);
+  const [filming, setFilming] = useState<'picture' | 'film' | null>(null);
+  const [showing, setShowing] = useState(false);
+  /** Last film of this session, for the presentation. */
+  const [film, setFilm] = useState<Film | null>(null);
+  const closeFilm = useCallback(() => setFilming(null), []);
+  const closeDeck = useCallback(() => setShowing(false), []);
   const closeSheets = useCallback(() => setSheets(false), []);
   const closePrint = useCallback(() => setPrinting(null), []);
   const closeCurves = useCallback(() => setCurveView(null), []);
@@ -365,7 +375,7 @@ export function App() {
   const report = () => reportHtml(sol, project, lang, schematicSvg(sol, layoutSchematic(sol), lang), LOGOS);
   /** What the print window offers. Drawing sheets come from their own window. */
   const printables = (): Printable[] => [
-    ...(printing?.extra ? [printing.extra] : []),
+    ...(printing?.extra ?? []),
     { id: 'report', name: t('Bericht', 'Report'), html: report, size: [297, 210], text: true },
     { id: 'schematic', name: t('Anlagenschema', 'System schematic'), size: [420, 297], html: () => `<!doctype html><html lang="${lang}"><meta charset="utf-8"><title>${t('Anlagenschema', 'System schematic')}</title><style>@page{size:420mm 297mm;margin:0}html,body{margin:0}body>div{width:420mm;height:296.9mm;box-sizing:border-box;padding:10mm;overflow:hidden}svg{display:block;width:100%;height:100%}</style><div>${schematicSvg(sol, layoutSchematic(sol), lang)}</div></html>` },
   ];
@@ -565,6 +575,9 @@ export function App() {
   ] };
   const importDrawing: Command = { icon: 'underlay', label: t('Zeichnung importieren', 'Import drawing'), big: true, hint: t('DWG, DXF oder IFC als Layout unter den Grundriss legen. Einheit, Lage, Geschoss und Layer lassen sich danach einstellen.', 'Puts DWG, DXF or IFC as a layout under the floor plan. Unit, position, storey and layers can be set afterwards.'), run: () => setLayout((x) => ({ id: x?.id ?? null, ask: (x?.ask ?? 0) + 1 })) };
   const makeSheets: Command = { icon: 'pdf3d', label: t('3D-PDF, Blätter', '3D PDF, sheets'), big: true, hint: t('Zeichnungsblätter nach DIN mit Schriftfeld und eigenem Logo: das 3D-Modell zum Drehen und die Grundrisse im Maßstab, in einer PDF-Datei.', 'Drawing sheets after DIN with title block and your own logo: the 3D model to turn and the floor plans to scale, in one PDF file.'), run: () => setSheets(true) };
+  const render: Command = { icon: 'photo', label: t('Rendering', 'Rendering'), big: true, hint: t('Bilder des Hauses und der Räume mit Licht und Schatten, bis 4K', 'Pictures of the house and its rooms with light and shadow, up to 4K'), run: () => setFilming('picture') };
+  const walker: Command = { icon: 'film', label: t('Rundgang, Film', 'Walk-through film'), big: true, hint: t('Kamerafahrt um das Haus, durch alle Räume und durch die Technik. Als Film speichern oder selbst gehen.', 'Camera way round the house, through all rooms and through the services. Save it as a film or walk yourself.'), run: () => setFilming('film') };
+  const slides: Command = { icon: 'slides', label: 'PowerPoint', big: true, hint: t('Präsentation für den Auftraggeber: Renderings, Grundrisse, Kennzahlen, Prüfergebnisse, wichtige Punkte und Fehlerquellen', 'Presentation for the client: renderings, floor plans, key figures, check results, points to remember and error sources'), run: () => setShowing(true) };
   const printer: Command = { icon: 'print', label: t('Drucken', 'Print'), key: t('Strg+P', 'Ctrl+P'), big: true, hint: t('Druckt Bericht und Schema und legt Standarddrucker und PDF-Drucker fest.', 'Prints report and schematic and sets the default printer and the PDF printer.'), run: () => setPrinting({}) };
   const manageDrawings: Command = { icon: 'params', label: t('Zeichnungen einstellen', 'Adjust drawings'), off: !design.underlays?.length && t('Zuerst eine Zeichnung importieren', 'Import a drawing first'), hint: t('Maßstab, Nullpunkt, Drehung, Geschoss, Layer und Darstellung der importierten Zeichnungen', 'Scale, zero point, rotation, storey, layers and appearance of the imported drawings'), run: () => openDrawings() };
   const building: RibbonTab = { id: 'building', label: t('Gebäude', 'Building'), groups: [
@@ -698,6 +711,7 @@ export function App() {
       { label: t('Zeichnung als Layout', 'Drawing as layout'), items: [importDrawing, manageDrawings, { ...importDrawing, icon: 'revit', big: false, label: t('Aus Revit', 'From Revit'), hint: t('RVT-Datei wählen: zeigt ihre Version und den Weg über IFC oder DWG', 'Choose an RVT file: shows its version and the way through IFC or DWG') }] },
       { label: t('Austausch', 'Exchange'), items: [{ ...cleaner, big: true }, exporter('ifc', true), exporter('dxf'), exporter('svg'), exporter('project')] },
       { label: t('PDF und Druck', 'PDF and print'), items: [makeSheets, printer] },
+      { label: t('Präsentation', 'Presentation'), items: [render, walker, slides] },
       { label: t('CAD, 3D-Modell', 'CAD, 3D model'), items: [exporter('dxf3d', true), exporter('stl'), exporter('obj')] },
       ...(house ? [{ label: t('CAD, Grundrisse', 'CAD, floor plans'), items: [exporter('plans', true), exporter('plansvg', true)] }] : []),
       { label: t('Auswertung', 'Reports'), items: [{ ...exporter('report', true), label: t('Bericht', 'Report') }, exporter('bom'), exporter('sections'), ...(sol.devices.length ? [exporter('controls')] : []), ...(house?.storeys.some((s) => s.openings.length) ? [exporter('openings')] : []), ...(house?.fixtures?.length ? [exporter('circuits'), exporter('points')] : []),
@@ -868,7 +882,9 @@ export function App() {
         {areaEntry && <AreasDialog apply={(d, uses) => { change(d); setVis({ spaces: true, spacesPicked: false, hideSpaces: vis.spaces ? vis.hideSpaces.filter((x) => !(uses as SpaceKind[]).includes(x)) : [] }); closeAreas(); toSpaces(); }} onClose={closeAreas} />}
         {layout && <DrawingsDialog first={layout.id} setFirst={(id) => setLayout((x) => x && { ...x, id })} ask={layout.ask} dropped={dropped} onClose={closeDrawings} />}
         {curveView && <CurvesDialog view={curveView} setView={setCurveView} download={(name, text) => download(name, text, 'text/csv')} onClose={closeCurves} />}
-        {sheets && <SheetsDialog onClose={closeSheets} save={(name, data) => download(name, data as Uint8Array<ArrayBuffer>, 'application/pdf')} onPrint={(html, { w, h }) => setPrinting({ first: 'sheets', extra: { id: 'sheets', name: t('Zeichnungsblätter', 'Drawing sheets'), html: () => html, size: [w, h] } })} />}
+        {filming && <FilmDialog key={filming} start={filming} onClose={closeFilm} keepFilm={setFilm} save={(name, data, type) => (data instanceof Blob ? save(`${project.name.replace(/[^\p{L}\p{N}_-]+/gu, '_')}${name}`, data, type) : download(name, data, type))} />}
+        {showing && <DeckDialog film={film} onClose={closeDeck} onFilm={() => { setShowing(false); setFilming('film'); }} save={(name, data) => download(name, data, 'application/vnd.openxmlformats-officedocument.presentationml.presentation')} />}
+        {sheets && <SheetsDialog onClose={closeSheets} save={(name, data) => download(name, data as Uint8Array<ArrayBuffer>, 'application/pdf')} onPrint={(list) => setPrinting({ first: 'sheets0', extra: bySize(list).map((x, i) => ({ id: `sheets${i}`, name: `${t('Zeichnungsblätter', 'Drawing sheets')} ${x.size} (${x.list.length})`, html: () => sheetsHtml(x.list, project.name, lang), size: [x.list[0]!.w, x.list[0]!.h] })) })} />}
         {printing && <PrintDialog key={printing.first ?? ''} list={printables()} first={printing.first} onClose={closePrint} save={(name, data) => download(name.replace(/ /g, '_'), data as Uint8Array<ArrayBuffer>, 'application/pdf')} />}
         {cleaning && <PurgeDialog apply={applyPurge} onClose={closeCleaning} />}
         {saving && <BackupDialog stored={stored === 'yes'} every={every} setEvery={setEvery} backUp={backUp} load={load} download={save} onClose={closeSaving} />}
@@ -876,7 +892,7 @@ export function App() {
         {help === 'manual' && <HelpDialog key={chapter} first={chapter} tabs={ribbon} onClose={() => setHelp(null)} />}
         {(help === 'keys' || help === 'about') && <Dialog id="help" title={help === 'keys' ? t('Tastenkürzel', 'Shortcuts') : APP_NAME} cls="small" onClose={() => setHelp(null)}>
           <div className="scroll"><section>{help === 'keys' ? <dl>{shortcuts.map((x) => [<dt key={`${x.label}k`}>{x.key}</dt>, <dd key={x.label}>{x.label}</dd>])}<dt>{t('Strg+Klick, Strg+Rechtsklick', 'Ctrl+click, Ctrl+right-click')}</dt><dd>{t('Zur Auswahl dazunehmen oder herausnehmen', 'Add to or take out of the selection')}</dd><dt>{t('Pfeiltasten, Bild auf/ab', 'Arrow keys, Page up/down')}</dt><dd>{t('Auswahl um die Rasterweite verschieben, mit Umschalt um 1 cm', 'Move the selection by the grid step, with Shift by 1 cm')}</dd><dt>{t('Ziehen in 3D', 'Drag in 3D')}</dt><dd>{t('Objekt verschieben, mit Umschalt nur hoch und runter', 'Move an object, with Shift only up and down')}</dd><dt>{t('Strg+F1', 'Ctrl+F1')}</dt><dd>{t('Menüband ein- oder ausklappen', 'Show or hide the ribbon')}</dd></dl>
-            : <><p>{t(`Version ${VERSION}. Produktdaten kommen aus der Access-Datenbank des VDI DMS Kit. Ergebnisse sind nicht zertifiziert und vor der Ausführung fachlich zu prüfen.`, `Version ${VERSION}. Product data come from the Access database of the VDI DMS Kit. Results are not certified and need professional review before construction.`)}</p><p className="quiet">{t('Enthält unter anderem', 'Contains among others')} three.js, React, pdf-lib, acad-ts (MIT) {t('und', 'and')} web-ifc (<a href="https://github.com/ThatOpen/engine_web-ifc" target="_blank" rel="noreferrer">MPL 2.0</a>).</p><Powered /></>}</section></div>
+            : <><p>{t(`Version ${VERSION}. Produktdaten kommen aus der Access-Datenbank des VDI DMS Kit. Ergebnisse sind nicht zertifiziert und vor der Ausführung fachlich zu prüfen.`, `Version ${VERSION}. Product data come from the Access database of the VDI DMS Kit. Results are not certified and need professional review before construction.`)}</p><p className="quiet">{t('Enthält unter anderem', 'Contains among others')} three.js, React, pdf-lib, PptxGenJS, mp4-muxer, webm-muxer, acad-ts (MIT) {t('und', 'and')} web-ifc (<a href="https://github.com/ThatOpen/engine_web-ifc" target="_blank" rel="noreferrer">MPL 2.0</a>).</p><Powered /></>}</section></div>
         </Dialog>}
         {toast && <div className={`toast${toast.bad ? ' bad' : ''}`} role="status"><pre>{toast.text}</pre><button onClick={() => setToast(null)}>OK</button></div>}
         <input ref={file} type="file" hidden multiple accept=".accdb,.mdb,.vedcat" onChange={(e) => { const f = [...e.target.files ?? []]; e.target.value = ''; void openDatabases(f); }} />

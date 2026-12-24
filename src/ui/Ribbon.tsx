@@ -4,6 +4,7 @@ import { tipFor } from './tips';
 
 /** Drawn on a 24 × 24 grid; `a` parts get the accent colour. */
 const ICON: Record<string, [line: string, a?: string]> = {
+  photo: ['M3 7h4l2-3h6l2 3h4v13H3z', 'M12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8'], film: ['M3 5h12v14H3z', 'M15 10l6-4v12l-6-4'], slides: ['M3 4h18v12H3zM12 16v4M8 21l4-1 4 1', 'M7 12V9M11 12V7M15 12v-2'],
   underlay: ['M3 4h18v16H3zM11 4v7M3 11h8M15 11h6M15 11v9', 'M8 13v5M5.500 15.500L8 18l2.500-2.500'], revit: ['M4 4h16v16H4z', 'M9 17V7h4a2.700 2.700 0 0 1 0 5.500H9M12.500 12.500L16 17'], print: ['M7 9V3h10v6M5 17H3V9h18v8h-2M7 14h10v7H7z', 'M9 17h6M9 19h4'], pdf3d: ['M5 3h9l5 5v13H5zM14 3v5h5', 'M12 10l4 2.200v4.600L12 19l-4-2.200v-4.600zM8 12.200l4 2.300 4-2.300M12 14.500V19'],
   new: ['M6 3h8l4 4v14H6zM14 3v4h4', 'M12 11v6M9 14h6'], open: ['M3 19V5h6l2 3h9v3M3 19l3-8h15l-3 8z'], save: ['M4 4h13l3 3v13H4zM8 4v5h8V4M7 20v-7h10v7'],
   undo: ['M9 6L4 11l5 5M4 11h10a5 5 0 010 9h-3'], redo: ['M15 6l5 5-5 5M20 11H10a5 5 0 000 9h3'], del: ['M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5M14 11v5'],

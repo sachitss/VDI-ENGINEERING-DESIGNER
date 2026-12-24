@@ -3,7 +3,9 @@ import { StandardFontEmbedder } from 'pdf-lib';
 import { APP_NAME, POWERED_BY } from '../brand';
 import type { TitleBlock } from '../core/model';
 import type { Lang } from '../i18n';
+import type { Flat } from './flat';
 import { inkOf, type P2, type Plan } from './plan';
+import type { Table } from './report';
 
 /**
  * Drawing sheets with frame, title block and the user's own look.
@@ -228,10 +230,12 @@ function legend(a: About): Item[] {
   if (list.length > fits) { const i = fits - 1; out.push({ t: 'text', at: [p.x + 3 + Math.floor(i / rows) * wide, p.y + 9 + (i % rows) * 4], text: t(`und ${list.length - fits + 1} weitere`, `and ${list.length - fits + 1} more`), size: 1.8, colour: QUIET }); }
   return out;
 }
-function wrapped(text: string, size: number, room: number): string[] {
+function wrapped(text: string, size: number, room: number, bold = false): string[] {
   const out: string[] = [];
   let now = '';
-  for (const w of plain(text).split(/\s+/)) { const next = now ? `${now} ${w}` : w; if (now && widthOf(next, size) > room) { out.push(now); now = w; } else now = next; }
+  // Article numbers and other long words are broken where they reach the edge.
+  const parts = plain(text).split(/\s+/).flatMap((w) => { const p: string[] = []; let q = w; while (q.length > 1 && widthOf(q, size, bold) > room) { let n = q.length - 1; while (n > 1 && widthOf(q.slice(0, n), size, bold) > room) n--; p.push(q.slice(0, n)); q = q.slice(n); } return [...p, q]; });
+  for (const w of parts) { const next = now ? `${now} ${w}` : w; if (now && widthOf(next, size, bold) > room) { out.push(now); now = w; } else now = next; }
   return now ? [...out, now] : out;
 }
 
@@ -250,8 +254,10 @@ export function scaleFor(p: Plan, set: SheetSet): number {
 }
 
 export interface Backdrop { colour: string; alpha: number; lines: P2[][] }
+/** Line of a section in the plan, m. */
+export interface CutLine { name: string; dir: 0 | 1; at: number; from: number; to: number; /** Side to which it looks, along the other axis. */ see: 1 | -1 }
 /** Floor plan in true scale, in the middle of its place. Lines keep a width that still prints. */
-export function planSheet(a: About, p: Plan, name: string, scale: number | null, no: number, of: number, below: Backdrop[] = []): Sheet {
+export function planSheet(a: About, p: Plan, name: string, scale: number | null, no: number, of: number, below: Backdrop[] = [], lines: CutLine[] = []): Sheet {
   const [w, h] = paper(a.set);
   const s = scale ?? scaleFor(p, a.set);
   const k = 1000 / s;
@@ -274,6 +280,17 @@ export function planSheet(a: About, p: Plan, name: string, scale: number | null,
       continue;
     }
     items.push({ t: 'path', pts: x.pts.map(at), close: x.close, ...(ink.width > 0 && ink.stroke !== 'none' && { stroke: ink.stroke, w: lw }), ...(x.close && x.fill !== false && ink.fill !== 'none' && { fill: ink.fill }), ...(x.dash && { dash: [0.12 * k, 0.07 * k] as [number, number] }) });
+  }
+  for (const c of lines) {
+    const P = (along: number, over = 0): P2 => { const q = at(c.dir ? [c.at, along] : [along, c.at]); return c.dir ? [q[0] + over, q[1]] : [q[0], q[1] + over]; };
+    items.push({ t: 'path', pts: [P(c.from), P(c.to)], stroke: INKED, w: 0.25, dash: [6, 1.5] });
+    for (const [end, dir] of [[c.from, 1], [c.to, -1]] as const) {
+      const p = P(end);
+      const q = P(end + (dir * 5) / k);
+      const tip = P(end, c.see * 4);
+      items.push({ t: 'path', pts: [p, q], stroke: INKED, w: 0.7 }, { t: 'path', close: true, fill: INKED, pts: c.dir ? [[p[0], p[1] - 1.2], [p[0], p[1] + 1.2], tip] : [[p[0] - 1.2, p[1]], [p[0] + 1.2, p[1]], tip] });
+      items.push({ t: 'text', at: c.dir ? [p[0] - c.see * 2.6, p[1] + 1.3] : [p[0], p[1] - c.see * 2.6 + 1.3], text: c.name, size: 3.5, bold: true, align: 'c', halo: true });
+    }
   }
   return { name, w, h, items: [...items, ...frame(a.set), ...legend(a), ...block(a, name, `1:${s}`, no, of), ...margin(a)] };
 }
@@ -310,6 +327,96 @@ export function modelSheet(a: About, name: string, poster: string | null, no: nu
   return { name, w, h, model, items: [...(poster ? [{ t: 'image' as const, src: poster, at: [model.x, model.y] as P2, w: model.w, h: model.h }] : []), ...frame(a.set), ...legend(a), ...block(a, name, t, no, of), ...margin(a)] };
 }
 
+/** Room for the levels beside an elevation, mm on paper. */
+const BESIDE = 34;
+export function flatScale(f: Flat, set: SheetSet): number {
+  const { w, h } = places(set).drawing;
+  return SCALES.find((s) => (f.max[0] - f.min[0]) / s <= w - 14 - BESIDE && (f.max[1] - f.min[1]) / s <= h - 16) ?? SCALES.at(-1)!;
+}
+const BUILT = ['WALL', 'SLAB', 'ROOF', 'ROOF_FRAME', 'STAIR', 'GARAGE'];
+/** Elevation or section in true scale. `picture` shows exactly the extent of `f`. */
+export function flatSheet(a: About, f: Flat, name: string, picture: string | null, scale: number | null, no: number, of: number): Sheet {
+  const [w, h] = paper(a.set);
+  const s = scale ?? flatScale(f, a.set);
+  const d = places(a.set).drawing;
+  const [fw, fh] = [(f.max[0] - f.min[0]) / s, (f.max[1] - f.min[1]) / s];
+  const [ox, oy] = [d.x + (d.w - BESIDE - fw) / 2, d.y + d.h / 2 + fh / 2];
+  const at = (q: P2): P2 => [ox + (q[0] - f.min[0]) / s, oy - (q[1] - f.min[1]) / s];
+  const items: Item[] = [];
+  if (picture) items.push({ t: 'image', src: picture, at: [ox, oy - fh], w: fw, h: fh });
+  const hex = (c: readonly number[]) => `#${c.map((v) => Math.round(Math.min(1, Math.max(0, v)) * 255).toString(16).padStart(2, '0')).join('')}`;
+  for (const c of f.cuts) {
+    const built = BUILT.includes(c.layer);
+    items.push({ t: 'path', close: true, pts: c.pts.map(at), fill: c.layer === 'INSULATION' ? '#eceff1' : built ? (c.layer === 'SLAB' ? '#8d9aa0' : '#4f5d64') : hex(c.rgb), stroke: INKED, w: built ? 0.35 : 0.13 });
+  }
+  if (f.ground !== null) {
+    const [x0, x1] = [Math.max(d.x + 3, ox - 12), Math.min(d.x + d.w - 3, ox + fw + 12)];
+    const y = at([0, f.ground])[1];
+    // What lies in the ground stays recognisable in an elevation, but steps back.
+    if (f.at === null && f.min[1] < f.ground) items.push({ t: 'path', close: true, fill: '#ffffff', alpha: 0.78, pts: [[ox, y], [ox + fw, y], [ox + fw, oy + 0.2], [ox, oy + 0.2]] });
+    items.push(line([[x0, y], [f.at === null ? x1 : ox, y]], 0.7));
+    if (f.at !== null) items.push(line([[ox + fw, y], [x1, y]], 0.7));
+    for (let x = x0; x < x1 - 2; x += 4) if (f.at === null || x < ox - 2 || x > ox + fw) items.push(line([[x + 2, y], [x, y + 2]], 0.18, QUIET));
+  }
+  // Levels: a triangle on a line, the height above the finished ground floor beside it.
+  const X = ox + fw + 14;
+  let last = Infinity;
+  for (const l of [...f.levels].sort((p, q) => p.z - q.z)) {
+    const y = at([0, l.z])[1];
+    if (last - y < 5) continue;
+    last = y;
+    const value = `${l.value === 0 ? '±' : l.value > 0 ? '+' : '-'}${Math.abs(l.value).toFixed(2)}`;
+    items.push(line([[ox + fw + 1.5, y], [X + 17, y]], 0.18), { t: 'path', close: true, pts: [[X, y], [X - 1.5, y - 2.6], [X + 1.5, y - 2.6]], stroke: INKED, w: 0.25, fill: '#ffffff' });
+    items.push({ t: 'text', at: [X + 2.4, y - 0.8], text: a.lang === 'de' ? value.replace('.', ',') : value, size: 2.2 });
+    if (l.name) items.push({ t: 'text', at: [X + 2.4, y + 2.4], ...fit(l.name, 1.6, 17), colour: QUIET });
+  }
+  return { name, w, h, items: [...items, ...frame(a.set), ...legend(a), ...block(a, name, `1:${s}`, no, of), ...margin(a)] };
+}
+
+/** A list as a table over as many sheets as it needs. Columns are as wide as their longest text, long texts are broken. */
+export function tableSheets(a0: About, t: Table, no: number, of: (pages: number) => number): Sheet[] {
+  const a: About = { ...a0, set: { ...a0.set, legend: false } };
+  const [w, h] = paper(a.set);
+  const d = places(a.set).drawing;
+  const [size, pad, deep] = [2, 1.4, 3.1];
+  const room = d.w - 12;
+  const need = t.head.map((x, i) => Math.max(widthOf(x, size, true), ...t.rows.map((r) => widthOf(r[i] ?? '', size))) + 2 * pad);
+  // Too wide: only the wide columns give way.
+  let limit = Math.max(...need);
+  while (need.reduce((q, v) => q + Math.min(v, limit), 0) > room && limit > 10) limit -= 1;
+  const wide = need.map((v) => Math.min(v, limit));
+  const rest = room - wide.reduce((q, v) => q + v, 0);
+  if (rest > 0) { const i = wide.indexOf(Math.max(...wide)); wide[i]! += Math.min(rest, 60); }
+  const total = wide.reduce((q, v) => q + v, 0);
+  const cells = (r: string[], bold = false) => r.map((x, i) => wrapped(x, size, wide[i]! - 2 * pad, bold));
+  const tall = (c: string[][]) => Math.max(1, ...c.map((x) => x.length)) * deep + 1.6;
+  const head = cells(t.head, true);
+  const [X, Y] = [d.x + 6, d.y + 14];
+  const bottom = d.y + d.h - 5;
+  const pages: string[][][][] = [[]];
+  let y = Y + tall(head);
+  for (const r of t.rows.map((x) => cells(x))) { if (y + tall(r) > bottom && pages.at(-1)!.length) { pages.push([]); y = Y + tall(head); } pages.at(-1)!.push(r); y += tall(r); }
+  return pages.map((rows, n) => {
+    const items: Item[] = [{ t: 'text', at: [X, d.y + 9.5], text: plain(t.title), size: 3.8, bold: true, colour: a.brand.colour }];
+    const row = (c: string[][], top: number, bold: boolean) => {
+      let x = X;
+      c.forEach((lines, i) => {
+        const right = !bold && t.numeric.includes(i);
+        lines.forEach((text, k) => items.push({ t: 'text', at: [right ? x + wide[i]! - pad : x + pad, top + 0.6 + deep * (k + 0.8)], text, size, bold, ...(right && { align: 'r' as const }) }));
+        x += wide[i]!;
+      });
+    };
+    let at = Y;
+    items.push(rect(X, at, total, tall(head), { fill: '#e8edef' }));
+    row(head, at, true);
+    at += tall(head);
+    items.push(line([[X, at], [X + total, at]], 0.35));
+    for (const r of rows) { row(r, at, false); at += tall(r); items.push(line([[X, at], [X + total, at]], 0.13, '#b5c0c5')); }
+    const name = pages.length > 1 ? `${t.title} ${n + 1}/${pages.length}` : t.title;
+    return { name, w, h, items: [...items, ...frame(a.set), ...block(a, name, a.lang === 'de' ? 'ohne' : 'none', no + n, of(pages.length)), ...margin(a)] };
+  });
+}
+
 const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 /** The sheet for the preview and the printer. */
 export function sheetSvg(s: Sheet): string {
@@ -325,3 +432,9 @@ export function sheetSvg(s: Sheet): string {
 }
 /** A page per sheet in its true size, without margins of the browser. */
 export const sheetsHtml = (list: Sheet[], title: string, lang: Lang): string => `<!doctype html><html lang="${lang}"><meta charset="utf-8"><title>${esc(title)}</title><style>${list.map((s, i) => `@page s${i}{size:${s.w}mm ${s.h}mm;margin:0}`).join('')}html,body{margin:0}svg{display:block}div{break-after:page;overflow:hidden}div:last-child{break-after:auto}</style>${list.map((s, i) => `<div style="page:s${i};width:${s.w}mm;height:${s.h - 0.1}mm">${sheetSvg(s)}</div>`).join('')}</html>`;
+/** Sheets of one paper size together: a printer takes one size per job. */
+export function bySize(list: Sheet[]): { size: string; list: Sheet[] }[] {
+  const out = new Map<string, Sheet[]>();
+  for (const s of list) { const k = (Object.keys(SIZES) as SheetSize[]).find((x) => SIZES[x][0] * SIZES[x][1] === s.w * s.h)!; out.set(k, [...(out.get(k) ?? []), s]); }
+  return [...out].map(([size, x]) => ({ size, list: x }));
+}

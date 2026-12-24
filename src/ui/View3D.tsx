@@ -4,7 +4,8 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { frameOf } from '../core/building';
 import { rotate } from '../core/place';
 import { beams } from '../core/clash';
-import { gaps } from '../core/openings';
+import { gaps, opensTo } from '../core/openings';
+import { stairHoles } from '../core/stairs';
 import { colourOf } from '../core/extra';
 import { LOOP, shellOf } from '../core/house';
 import { roofOf, roofSolids } from '../core/roof';
@@ -153,7 +154,8 @@ function hull(g: THREE.Group, b: Box, colour: THREE.ColorRepresentation, opacity
   g.add(m, e);
 }
 
-function buildScene(sol: Solution, vis: Vis, ink: string, drawings?: Drawing[]): THREE.Group {
+/** Everything the 3D view shows. `film` is for pictures and films: solid walls and floors, no signs, and these doors stand open. */
+export function buildScene(sol: Solution, vis: Vis, ink: string, drawings?: Drawing[], film?: Set<string>): THREE.Group {
   const g = new THREE.Group();
   const drawn = lineStyle(vis.shade);
   const lib = sol.design.library;
@@ -234,7 +236,7 @@ function buildScene(sol: Solution, vis: Vis, ink: string, drawings?: Drawing[]):
   const house = sol.design.building;
   if (house) {
     const f = frameOf(house);
-    if (vis.only !== 'plant') for (const [id, l] of sol.geo.house?.loops ?? []) {
+    if (vis.only !== 'plant' && !film) for (const [id, l] of sol.geo.house?.loops ?? []) {
       const tube = new THREE.Mesh(new THREE.TubeGeometry(pipeCurve(l.line, LOOP.od / 1000), Math.max(2, (l.line.length - 1) * 4), LOOP.od / 2000, 6), paint(vis.byMaterial ? materialType(lib, 'pex') : { colour: lighter(system(lib, 'FBV').colour, 0.25) }, vis));
       tube.userData.id = id;
       g.add(tube);
@@ -250,7 +252,7 @@ function buildScene(sol: Solution, vis: Vis, ink: string, drawings?: Drawing[]):
       const [x, y, z] = [i.x - f.ox, i.y - f.oy, f.levels[house.storeys.findIndex((s) => s.id === i.storey)]!];
       solid([x - a, y - c, z], [x + a, y + c, z + i.size[2] / 1000], intOf(lookOf(objectType('appliance')).colour), i.id);
     }
-    for (const v of sol.devices) if (v.at) solid([v.at[0] - 0.04, v.at[1] - 0.04, v.at[2] - 0.04], [v.at[0] + 0.04, v.at[1] + 0.04, v.at[2] + 0.04], intOf(lookOf(objectType(v.kind === 'controller' || v.kind === 'zoneController' ? 'controller' : v.kind === 'actuator' || v.kind === 'motor' ? 'actuator' : 'field')).colour), v.id);
+    for (const v of sol.devices) if (v.at) solid([v.at[0] - 0.04, v.at[1] - 0.04, v.at[2] - 0.04], [v.at[0] + 0.04, v.at[1] + 0.04, v.at[2] + 0.04], film ? 0xf0f1ef : intOf(lookOf(objectType(v.kind === 'controller' || v.kind === 'zoneController' ? 'controller' : v.kind === 'actuator' || v.kind === 'motor' ? 'actuator' : 'field')).colour), v.id);
     const roof = roofOf(sol.design);
     if (roof && (vis.only === 'house' || vis.only === house.storeys.length || (roof.roof.open && vis.only === roof.storey))) for (const x of roofSolids(sol.design)) {
       const cover = x.group === 'cover';
@@ -261,7 +263,33 @@ function buildScene(sol: Solution, vis: Vis, ink: string, drawings?: Drawing[]):
       g.add(m);
       for (const e of linesOf(m.geometry, vis.shade, drawn ? ink : 0x24333a)) { e.position.copy(m.position); e.quaternion.copy(m.quaternion); g.add(e); }
     }
-    if (vis.structure) {
+    if (film) {
+      const solid = (colour: number, rough: number) => new THREE.MeshStandardMaterial({ color: colour, roughness: rough, metalness: 0 });
+      const look = { outer: solid(0xeeeae0, 0.95), inner: solid(0xf7f5f0, 0.95), slab: solid(0xeeeae0, 0.95), glass: new THREE.MeshStandardMaterial({ color: 0xbfd9e2, roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.22, depthWrite: false }) };
+      const [wood, tile] = [solid(0xb58c62, 0.7), solid(0xc9ccca, 0.55)];
+      const add = (m: THREE.Mesh, kind: string) => { m.userData = { ghost: true, kind }; g.add(m); };
+      for (const w of shellOf(sol.design)) {
+        // The floor covering lies on the build-up, which the plain model leaves open for the pipes.
+        const st = house.storeys[w.storey];
+        const up = w.kind === 'slab' && !w.roof && w.storey ? st?.buildUp ?? 0 : 0;
+        const shape: AnyShape = up && w.shape.type === 'box' ? { ...w.shape, max: [w.shape.max[0], w.shape.max[1], w.shape.max[2] + up - 0.012] } : w.shape;
+        add(mesh(shape, look[w.kind]), w.kind);
+      }
+      house.storeys.forEach((st, i) => st.rooms.forEach((q) => {
+        const wet = ['bath', 'kitchen', 'laundry', 'plant', 'storage', 'garage', 'hall'].includes(q.use);
+        const z = f.levels[i]!;
+        const holes = stairHoles(sol.design).filter((h) => h.storey === i);
+        const [x0, y0, x1, y1] = [q.x - f.ox, q.y - f.oy, q.x + q.l - f.ox, q.y + q.w - f.oy];
+        // Covering in strips beside the stairwell.
+        let parts = [[x0, y0, x1, y1]];
+        for (const h of holes) parts = parts.flatMap(([a, b, c, d]) => {
+          const [p, q0, r, s0] = [Math.max(a!, h.min[0]), Math.max(b!, h.min[1]), Math.min(c!, h.max[0]), Math.min(d!, h.max[1])];
+          return r - p < 1e-6 || s0 - q0 < 1e-6 ? [[a!, b!, c!, d!]] : [[a!, b!, c!, q0], [a!, s0, c!, d!], [a!, q0, p, s0], [r, q0, c!, s0]].filter((k) => k[2]! - k[0]! > 1e-6 && k[3]! - k[1]! > 1e-6);
+        });
+        for (const [a, b, c, d] of parts) add(mesh({ type: 'box', min: [a!, b!, z - 0.012], max: [c!, d!, z] }, wet ? tile : wood), 'floor');
+      }));
+    }
+    if (vis.structure && !film) {
       const look = { outer: mat(shade('masonry'), { wireframe: false, transparent: true, opacity: 0.16, depthWrite: false }), inner: mat(shade('masonry'), { wireframe: false, transparent: true, opacity: 0.22, depthWrite: false }), slab: mat(shade('concrete'), { wireframe: false, transparent: true, opacity: vis.only === 'house' ? 0.3 : 0.75, depthWrite: vis.only !== 'house' }), glass: mat(shade('glass'), { wireframe: false, transparent: true, opacity: 0.4, depthWrite: false }) };
       const edges: THREE.Vector3[] = [];
       for (const w of shellOf(sol.design)) {
@@ -279,9 +307,23 @@ function buildScene(sol: Solution, vis: Vis, ink: string, drawings?: Drawing[]):
   for (const x of sol.extras) {
     const here = !house || vis.only === 'house' || x.storey === (vis.only === 'plant' ? frameOf(house).plant : vis.only);
     if (!here || ((x.trade === 'stair' || x.trade === 'opening') && !vis.structure)) continue;
-    const colour = intOf(vis.byMaterial && x.material ? materialType(lib, x.material).colour : colourOf(lib, x));
+    // In a film switches and sockets are white, and cables lie in the wall.
+    const wired = !!film && ['power', 'auto', 'safe', 'data'].includes(x.trade);
+    if (wired && x.line) continue;
+    const colour = wired ? 0xf0f1ef : intOf(vis.byMaterial && x.material ? materialType(lib, x.material).colour : colourOf(lib, x));
     const put = (m: THREE.Mesh) => { m.userData.id = x.id; g.add(m); for (const e of linesOf(m.geometry, vis.shade, drawn ? ink : 0x24333a)) { e.position.copy(m.position); e.quaternion.copy(m.quaternion); g.add(e); } };
-    for (const q of x.shapes) put(mesh(q, bodyMaterial(colour, vis)));
+    const leaves = film && x.trade === 'opening' && film.has(x.id) ? 3 : Infinity;
+    x.shapes.forEach((q, i) => {
+      const m = mesh(q, bodyMaterial(colour, vis));
+      put(m);
+      if (i < leaves || q.type !== 'box') return;
+      if (x.tag === 'slide' || x.tag === 'pocket' || x.tag === 'terrace') { m.visible = false; return; }
+      // An open leaf stands at a right angle to the wall, on the side of its hinge.
+      const [l, w] = [q.max[0] - q.min[0], q.max[1] - q.min[1]];
+      const o = house?.storeys[x.storey]?.openings.find((k) => k.id === x.id);
+      const side = house && o ? opensTo(house, o) : 1;
+      if (l > w) { m.rotation.y = Math.PI / 2; m.position.x = q.min[0] + 0.02; m.position.z += (side * l) / 2; } else { m.rotation.y = Math.PI / 2; m.position.z = q.min[1] + 0.02; m.position.x += (side * w) / 2; }
+    });
     if (x.glass && !x.glass.shown) for (const q of x.glass.shapes) put(mesh(q, mat(shade('glass'), { wireframe: false, transparent: true, opacity: 0.4, depthWrite: false })));
     if (x.line && x.line.pts.length > 1) { const m = new THREE.Mesh(new THREE.TubeGeometry(pipeCurve(x.line.pts, x.line.r * 2), Math.max(2, (x.line.pts.length - 1) * 6), x.line.r, 8), bodyMaterial(colour, vis)); m.userData.id = x.id; g.add(m); }
   }
@@ -310,7 +352,7 @@ function buildScene(sol: Solution, vis: Vis, ink: string, drawings?: Drawing[]):
   lattice(vis.gridBack, room.length, room.height, (a, b) => [a, 0.002, b]);
   lattice(vis.gridLeft, room.width, room.height, (a, b) => [0.002, a, b]);
   if (vis.envelopes) for (const b of boxes(sol.design, sol.geo).values()) hull(g, b, 0x3b6f9c, 0.08);
-  if (vis.structure) {
+  if (vis.structure && !(film && house)) {
     const wall = mat(shade('masonry'), { wireframe: false, transparent: true, opacity: 0.28, depthWrite: false });
     const box = (min: Vec3, max: Vec3, id?: string, m: THREE.Material = wall, face?: string) => { const x = mesh({ type: 'box', min, max }, m); if (id) x.userData.id = id; else x.userData = { ghost: true, face }; g.add(x); };
     if (!house) {
@@ -325,7 +367,7 @@ function buildScene(sol: Solution, vis: Vis, ink: string, drawings?: Drawing[]):
     if (!house) for (const o of gaps(sol.design)) { const side = o.hole.min[1] >= room.width || o.hole.min[0] >= room.length; box(o.hole.min, o.hole.max, o.id, mat(shade(o.kind === 'door' ? 'frame' : 'glass'), { transparent: true, opacity: side ? 0.3 : 0.6 })); }
     for (const b of beams(sol.design)) if (b.shape.type === 'box') box(b.shape.min, b.shape.max, b.comp, mat(shade('frame'), { transparent: true, opacity: 0.75 }));
   }
-  for (const c of sol.clashes) {
+  if (!film) for (const c of sol.clashes) {
     const s = new THREE.Mesh(new THREE.SphereGeometry(0.07, 20, 14), new THREE.MeshBasicMaterial({ color: c.kind === 'hard' ? 0xff2d2d : c.kind === 'space' ? 0xc24bd6 : 0xffa200, transparent: true, opacity: 0.8, depthTest: false }));
     s.position.copy(V(c.at)); s.renderOrder = 10; s.userData.id = c.a;
     g.add(s);

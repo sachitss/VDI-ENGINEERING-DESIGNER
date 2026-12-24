@@ -1,6 +1,6 @@
 {
   "name": "vdi-engineering-designer",
-  "version": "0.20.0",
+  "version": "0.21.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -15,11 +15,14 @@
     "buffer": "^6.0.3",
     "fflate": "^0.8.2",
     "mdb-reader": "^4.0.0",
+    "mp4-muxer": "^5.2.2",
     "pdf-lib": "^1.17.1",
+    "pptxgenjs": "^4.0.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "three": "^0.188.0",
-    "web-ifc": "^0.0.81"
+    "web-ifc": "^0.0.81",
+    "webm-muxer": "^5.1.4"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

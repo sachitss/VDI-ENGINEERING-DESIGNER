@@ -4,6 +4,7 @@ import { frameOf, moveTo, removeHouse, roomAt } from '../src/core/building';
 import { AMPACITY, capacityOf, electricPlan, FUNCTIONS, KAPPA, missingFor, pointsOf, poeOf, storageOf } from '../src/core/electric';
 import { solve } from '../src/core/engine';
 import { addFixture, bodyOf, editElectric, editFixtures, equip, FIXTURE_KINDS, FIXTURES } from '../src/core/fixtures';
+import { addStair } from '../src/core/stairs';
 import type { Design, FixtureKind } from '../src/core/model';
 import { findings } from '../src/core/purge';
 import { issueText } from '../src/i18n';
@@ -32,6 +33,13 @@ describe('electrical planning', () => {
     for (const k of FIXTURE_KINDS) expect(ifc, k).toContain(`=${FIXTURES[k].ifc[0]}(`);
     expect(planDxf(s, 'de', [0])).toContain('POWER');
     for (const i of s.issues) for (const l of ['de', 'en'] as const) expect(issueText(s, i, l).title).not.toMatch(/undefined|NaN/);
+  });
+  it('keeps lights and detectors out of the headroom of a stair', () => {
+    const hall = base.building!.storeys[1]!.rooms.find((r) => r.use === 'hall')!;
+    const st = addStair(base, base.building!.storeys[1]!.id, 'halfWinder', 'Stair', hall.x + hall.l / 2, hall.y + hall.w / 2)!;
+    const s = solve(equip(st.design, rooms, ['power', 'safe'], name).design);
+    const fx = new Set(s.design.building!.fixtures!.map((x) => x.id));
+    expect(s.clashes.filter((c) => (c.a === st.id && fx.has(c.b)) || (c.b === st.id && fx.has(c.a)))).toEqual([]);
   });
   it('equips rooms once, on walls and clear of doors', () => {
     const { design: d, added } = equip(base, rooms, ['power', 'data', 'safe'], name);
