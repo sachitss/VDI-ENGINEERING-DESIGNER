@@ -1,5 +1,8 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { frameOf } from '../core/building';
+import { frameOf, ROOF_ID, roofLevel } from '../core/building';
+import { unitsOf } from '../core/cascade';
+import { ratingOf, roofOf } from '../core/roof';
+import { ROOF_LEAST, roofPlant, type RoofLeft, type RoofParts } from '../core/roofPlant';
 import type { Solution } from '../core/engine';
 import { OFFICE, OFFICE_LIMITS, officeBuilding, type OfficeOptions, type OfficeResult } from '../core/office';
 import type { P3, RunShape, ServiceRules, ServiceRun, Storey } from '../core/model';
@@ -46,16 +49,59 @@ const WHY: Record<Left, [string, string]> = {
   noShaft: ['kein Schacht am Flur: Trassen enden im Flur', 'no shaft beside the corridor: runs end in the corridor'], dry: ['ohne Sprinkler, weil Wasser dort schadet', 'no sprinklers because water does harm there'], away: ['liegt nicht am Flur', 'is not beside the corridor'], noWall: ['keine freie Wand für die Leitung', 'no free wall for the pipe'],
 };
 /** What the automatic layout could not do, in words. */
-export const leftText = (left: { why: string; room: string }[], lang: 'de' | 'en') => [...new Set(left.map((x) => x.why))].map((w) => `${[...new Set(left.filter((x) => x.why === w).map((x) => x.room))].slice(0, 4).join(', ')}: ${WHY[w as Left]?.[lang === 'de' ? 0 : 1] ?? w}`).join('\n');
+export const leftText = (left: { why: string; room: string }[], lang: 'de' | 'en') => [...new Set(left.map((x) => x.why))].map((w) => `${[...new Set(left.filter((x) => x.why === w).map((x) => x.room))].slice(0, 4).join(', ')}: ${WHY[w as Left]?.[lang === 'de' ? 0 : 1] ?? ROOF_WHY[w as RoofLeft]?.[lang === 'de' ? 0 : 1] ?? w}`.replace(/^: /, '')).join('\n');
 
 /** Properties of runs, hangers and passages, and the manager of all of them. Null for anything else. */
 export function serviceProps(sol: Solution, id: string): (() => ReactNode) | null {
   if (!sol.design.building) return null;
   if (id === 'services') return () => <Manager />;
+  if (id === 'roofplant') return () => <RoofPlantProps />;
   if (sol.design.building.services?.runs.some((x) => x.id === id)) return () => <RunProps ids={[id]} />;
   if (sol.services.hangers.some((x) => x.id === id)) return () => <HangerProps id={id} />;
   if (sol.services.seals.some((x) => x.id === id)) return () => <SealProps id={id} />;
   return null;
+}
+
+const ROOF_WHY: Record<RoofLeft, [string, string]> = {
+  roofSmall: [`Automatisch erst ab ${ROOF_LEAST[0]} × ${ROOF_LEAST[1]} m Flachdach; auf kleineren Dächern einzeln platzieren`, `automatic only from a flat roof of ${ROOF_LEAST[0]} × ${ROOF_LEAST[1]} m; place the parts one by one on smaller roofs`],
+  roofNoUnits: ['keine Außeneinheit im Projekt', 'no outdoor unit in the project'], roofNoDucts: ['Zuluft und Abluft im obersten Geschoss und Steigkanäle fehlen', 'supply and extract air on the top storey and risers are missing'],
+  roofNoTank: ['Kollektoren brauchen einen Warmwasserspeicher', 'collectors need a hot water tank'], roofFull: ['nicht alles passt auf das Dach', 'not everything fits on the roof'],
+};
+/** Heat pumps, air handling unit, collectors and PV on a flat roof. */
+function RoofPlantProps() {
+  const { sol, lang, t, change } = useApp();
+  const k = lang === 'de' ? 0 : 1;
+  const d = sol.design;
+  const b = d.building!;
+  const roof = roofOf(d);
+  const [want, setWant] = useState<RoofParts>({ units: true, air: true, pv: true, thermal: true });
+  const [note, setNote] = useState('');
+  const air = (b.fixtures ?? []).filter((x) => x.kind === 'airUnit' && x.storey === ROOF_ID);
+  const of = (kind: 'pv' | 'thermal') => roof?.solar.filter((x) => x.field.kind === kind) ?? [];
+  const has: Record<keyof RoofParts, boolean> = { units: !!b.outdoor?.roof, air: air.length > 0, pv: of('pv').length > 0, thermal: of('thermal').length > 0 };
+  const label: Record<keyof RoofParts, [string, string]> = { units: ['Außeneinheiten der Wärmepumpen in einer Reihe', 'Outdoor units of the heat pumps in one row'], air: ['Lüftungsgerät am Schachtkopf mit Steigkanälen', 'Air handling unit at the shaft head with risers'], pv: ['PV auf den freien Flächen', 'PV on the free areas'], thermal: ['Kollektoren mit Anschluss an den Speicher', 'Collectors connected to the tank'] };
+  const parts = Object.keys(label) as (keyof RoofParts)[];
+  const lay = () => {
+    const r = roofPlant(d, lang, Object.fromEntries(parts.map((p) => [p, want[p] && !has[p]])) as unknown as RoofParts);
+    if (r.design !== d) change(r.design);
+    setNote(r.left.length ? r.left.map((x) => ROOF_WHY[x][k]).join('; ') : t('Dach belegt.', 'Roof laid out.'));
+  };
+  const flow = (sys: string) => (b.services?.runs ?? []).filter((x) => x.sys === sys && x.shape === 'duct' && air.length && x.pts.some((p) => p[2] > 1 && frameOf(b).levels[b.storeys.findIndex((s) => s.id === x.storey)]! + p[2] > (roofLevel(b) ?? Infinity))).reduce((m, x) => m + (x.flow ?? 0), 0);
+  const kwp = of('pv').reduce((m, x) => m + (ratingOf(x) ?? 0), 0);
+  const feet = sol.extras.filter((x) => x.tag === 'roof-foot').length;
+  if (b.roof?.type !== 'flat') return <div className="scroll"><section><h2>{t('Technik auf dem Dach', 'Equipment on the roof')}</h2><p className="muted">{t('Dafür braucht das Gebäude ein Flachdach.', 'This needs a flat roof.')}</p></section></div>;
+  return <div className="scroll"><section><h2>{t('Technik auf dem Dach', 'Equipment on the roof')}</h2>
+    <Row label={t('Wärmepumpen', 'Heat pumps')}>{has.units ? `${unitsOf(d)} × ${fmt(lang, d.plant.generatorKw, 1)} kW` : '–'}</Row>
+    <Row label={t('Dach-Lüftungsgerät', 'Roof air handling unit')}>{air.length ? `${fmt(lang, flow('ZUL'), 0)} / ${fmt(lang, flow('ABL'), 0)} m³/h` : '–'}</Row>
+    <Row label={t('Photovoltaik', 'Photovoltaics')}>{has.pv ? `${of('pv').reduce((m, x) => m + x.count, 0)} ${t('Module', 'modules')}, ${fmt(lang, kwp, 1)} kWp` : '–'}</Row>
+    <Row label={t('Kollektoren', 'Collectors')}>{has.thermal ? `${of('thermal').reduce((m, x) => m + x.count, 0)}, ${fmt(lang, of('thermal').reduce((m, x) => m + x.area, 0), 1)} m²` : '–'}</Row>
+    <Row label={t('Dachstützen, Laufwege', 'Roof supports, walkways')}>{feet}, {b.roof.walks?.length ?? 0}</Row>
+  </section>
+  <section>{parts.map((p) => <Check key={p} label={`${label[p][k]}${has[p] ? ` · ${t('geplant', 'planned')}` : ''}`} checked={want[p] || has[p]} onChange={(v) => setWant({ ...want, [p]: v })} />)}
+    <div className="addrow"><button className="primary" disabled={parts.every((p) => has[p] || !want[p])} onClick={lay}>{t('Dach belegen', 'Lay out the roof')}</button></div>
+    {note && <div className="note" role="status">{note}</div>}
+    <p className="muted">{t('Setzt einen Schachtkopf über die Steigleitungen, hält Laufwege frei und führt die Leitungen durch den Schacht in den Technikraum. Geräte und Felder lassen sich im Dachplan ziehen. Lasten, Wind, Schall und Absturzsicherung gehören in die Fachplanung.', 'Puts a shaft head over the risers, keeps walkways free and takes the pipes through the shaft to the plant room. Units and fields can be dragged in the roof plan. Loads, wind, noise and fall protection belong to the specialist planners.')}</p>
+  </section></div>;
 }
 
 /** Automatic layout, rules and totals. */
@@ -209,6 +255,7 @@ export function OfficeDialog({ onClose, onMake }: { onClose: () => void; onMake:
       <Check label={t('Heizung: 24 Zonen Fußbodenheizung im Erdgeschoss, Heizkörper in den WCs', 'Heating: 24 zones of floor heating on the ground floor, radiators in the restrooms')} checked={o.heating} onChange={(heating) => set({ heating })} />
       <Check label={t('Trassen: Lüftung, Sprinkler, Kabelrinnen, Wasser, mit Abhängungen', 'Services: air, sprinklers, cable trays, water, with hangers')} checked={o.services} onChange={(services) => set({ services })} />
       <Check label={t('Einrichtung: Tische, Stühle, Regale', 'Furniture: desks, chairs, racks')} checked={o.furniture} onChange={(furniture) => set({ furniture })} />
+      <Check label={t('Dach: Wärmepumpen, zweites Lüftungsgerät, PV und Kollektoren mit Laufwegen', 'Roof: heat pumps, second air handling unit, PV and collectors with walkways')} checked={o.roof} onChange={(roof) => set({ roof })} />
       {drawn > 0 && <Check label={t('Importierte Zeichnung unter das Erdgeschoss übernehmen', 'Keep the imported drawing under the ground floor')} checked={keep} onChange={setKeep} />}
       <ul className="muted">
         <li>{t('Untergeschoss: Tiefgarage, Lager, Verpackung, Technikraum Heizung, Lüftungszentrale, Löschanlage, Elektro', 'Basement: underground parking, storage, packing area, heating plant, HVAC room, fire safety room, electrical room')}</li>

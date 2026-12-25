@@ -1,6 +1,6 @@
-import { frameOf, roomAt } from './building';
+import { frameOf, roofLevel, roomAt, storeyNo } from './building';
 import { cloneDesign } from './edit';
-import { FIXTURES, seatOf } from './fixtures';
+import { FIXTURES, seatOf, sizeOf } from './fixtures';
 import type { Building, Design, Fixture, FixtureKind, HouseRoom, P3, RoomUse, ServiceRules, ServiceRun, Storey } from './model';
 import { serviceRules, steelSize, tidy } from './services';
 import { uid } from './template';
@@ -245,9 +245,20 @@ export function planStorey(design: Design, storey: string, parts: readonly Servi
       const base = { hang: false as const };
       run({ ...pipe('PWC', 32), ...base, name: t(`Kaltwasser ${s.name}`, `Cold water ${s.name}`), insulation: 13, pts: [put(sp, wall, near, 1.35), put(sp, wall, outer, 1.35)] });
       run({ sys: 'SW', shape: 'pipe', size: [110, 110], dn: 100, ...base, name: t(`Schmutzwasser ${s.name}`, `Waste water ${s.name}`), pts: [put(sp, wall, inner, 0.22), put(sp, wall, far, 0.2)] });
+      // Hot water with circulation, where a tank stands in the building and the basins have no heater of their own.
+      const taps = at.filter((q) => q.kind === 'basin');
+      const own2 = (b.fixtures ?? []).some((q) => q.kind === 'waterHeater' && q.storey === s.id && Math.abs(uOf(q) - wall) < 0.6);
+      const hot = taps.length > 0 && !own2 && d.circuits.some((q) => q.type === 'dhw' && q.consumers.some((k) => k.place));
+      if (hot) {
+        // Beside the wall, so that the drops of the cold water stay free: hot water on one side, circulation on the other.
+        const far2 = taps.map(vOf).reduce((m, v) => (x.into > 0 ? Math.max(m, v) : Math.min(m, v))) - 0.12;
+        run({ ...pipe('PWH', 20), ...base, name: t(`Warmwasser ${s.name}`, `Hot water ${s.name}`), insulation: 20, pts: [put(sp, wall + HOT, near, 1.5), put(sp, wall + HOT, far2, 1.5)] });
+        run({ ...pipe('PWHC', 15), ...base, name: t(`Zirkulation ${s.name}`, `Circulation ${s.name}`), insulation: 20, pts: [put(sp, wall + HOT, far2, 1.5), put(sp, wall + HOT, far2, 1.62), put(sp, wall - HOT, far2, 1.62), put(sp, wall - HOT, near, 1.62)] });
+      }
       for (const q of at) {
         const [u, c] = [uOf(q), vOf(q)];
         const n = Math.sign(u - wall) || 1;
+        if (hot && q.kind === 'basin') run({ ...pipe('PWH', 15), ...base, name: t('Anschluss Warmwasser', 'Hot water connection'), pts: [put(sp, wall + HOT, c - 0.12, 1.5), put(sp, wall + n * HOT, c - 0.12, 1.5), put(sp, wall + n * HOT, c - 0.12, 0.72)] });
         const z = q.kind === 'toilet' ? 1 : q.kind === 'urinal' ? 1.1 : 0.72;
         const w = c + 0.12;
         const e = wall + n * 0.1;
@@ -296,8 +307,12 @@ export function planHall(design: Design, storey: string, roomId: string, lang: '
   return { design: d, heads: n * m, start, end };
 }
 
-/** Risers in the shaft room through all storeys that already have a main of the system. */
-export function planRisers(design: Design, lang: 'de' | 'en'): { design: Design; runs: number } | null {
+/** Distance of hot water and circulation from the axis of the wall between two restrooms, m. */
+const HOT = 0.125;
+/** Height of the ducts above the covering of a flat roof, m. */
+export const ROOF_DUCT = 1.35;
+/** Risers in the shaft room through all storeys that already have a main of the system. An air handling unit on the flat roof feeds from above; one in the building then keeps its own storey and the next one. */
+export function planRisers(design: Design, lang: 'de' | 'en', only?: 'air'): { design: Design; runs: number } | null {
   const d = cloneDesign(design);
   const b = d.building;
   if (!b?.services || !b.shaft) return null;
@@ -325,15 +340,40 @@ export function planRisers(design: Design, lang: 'de' | 'en'): { design: Design;
     const base = levels[lo.i]!;
     runs.push({ ...x, id: uid('sv'), storey: b.storeys[lo.i]!.id, pts: tidy([[p[0], p[1], lo.z - base], [p[0], p[1], hi.z - base]]), hang: false });
   };
+  const units = (b.fixtures ?? []).filter((q) => q.kind === 'airUnit').map((q) => ({ q, n: storeyNo(b, q.storey) }));
+  const above = units.find((q) => q.n === b.storeys.length)?.q;
+  const inside = units.filter((q) => q.n >= 0 && q.n < b.storeys.length).map((q) => q.n);
+  const split = above && inside.length ? Math.max(...inside) + 1 : -1;
   for (const [k, sys, de, en] of [['supply', 'ZUL', 'Steigkanal Zuluft', 'Supply air riser'], ['extract', 'ABL', 'Steigkanal Abluft', 'Extract air riser']] as const) {
-    // The storey of the air handling unit feeds the riser, it does not draw from it.
-    const flow = ends[k].filter((x) => !b.fixtures?.some((q) => q.kind === 'airUnit' && q.storey === b.storeys[x.i]!.id)).reduce((q, x) => q + x.flow, 0);
-    if (flow) add(k, { sys, shape: 'duct', size: [widthFor(flow, rules.mainSpeed * 1.3, 750), 750], name: t(de, en), flow, unit: 'm³/h' });
+    const riser = (list: (typeof ends)['supply'], extra = {}) => {
+      // The storey of the air handling unit feeds the riser, it does not draw from it.
+      const flow = list.filter((x) => !inside.includes(x.i)).reduce((q, x) => q + x.flow, 0);
+      return flow ? { sys, shape: 'duct' as const, size: [widthFor(flow, rules.mainSpeed * 1.3, 750), 750] as [number, number], name: t(de, en), flow, unit: 'm³/h' as const, ...extra } : null;
+    };
+    const low = above ? ends[k].filter((x) => x.i <= split) : ends[k];
+    const own = low.length > 1 && riser(low);
+    if (own) add(k, own, low);
+    const high = above ? ends[k].filter((x) => x.i > split) : [];
+    const up = high.length ? riser(high, { name: t(`${de} zum Dachgerät`, `${en}, roof unit`) }) : null;
+    if (!above || !up) continue;
+    const first = high[0]!;
+    const corner = first.sp.along ? first.sp.shaft!.y : first.sp.shaft!.x;
+    const p = put(first.sp, corner + RISER[k][0], RISER[k][1], 0);
+    const z = roofLevel(b)! + ROOF_DUCT;
+    const base = levels[first.i]!;
+    // Into the long side of the unit. A unit that stands beside the riser gets a bend.
+    const [half, deep] = [sizeOf(above)[0] / 2000 - 0.5, sizeOf(above)[1] / 2000];
+    const x = Math.max(above.x - half, Math.min(above.x + half, p[0]));
+    const side = above.y - Math.sign(above.y - p[1]) * deep;
+    const pts: P3[] = [[p[0], p[1], first.z - base], [p[0], p[1], z - base], ...(Math.abs(x - p[0]) > 0.01 ? [[p[0], (p[1] + side) / 2, z - base], [x, (p[1] + side) / 2, z - base]] as P3[] : []), [x, side, z - base]];
+    runs.push({ ...up, id: uid('sv'), storey: b.storeys[first.i]!.id, pts: tidy(pts), hang: false });
   }
+  if (only !== 'air') {
   add('fire', { ...pipe('SPR', 100), name: t('Sprinkler-Steigleitung', 'Sprinkler riser') });
   add('power', { sys: 'ELT', shape: 'tray', size: [300, 60], name: t('Steigetrasse Starkstrom', 'Power tray riser') });
   add('data', { sys: 'IT', shape: 'tray', size: [200, 60], name: t('Steigetrasse Daten', 'Data tray riser') });
   if (ends.power.length > 1) add('busway', { sys: 'ELT', shape: 'busway', size: [150, 100], name: t('Stromschiene Steigebereich', 'Busway riser') }, ends.power);
+  }
   b.services.runs.push(...runs);
   return { design: d, runs: runs.length };
 }

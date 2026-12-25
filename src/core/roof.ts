@@ -26,7 +26,7 @@ export function newRoof(type: RoofType, old?: Roof): Roof {
     type, ridge: 'x', pitch: 35, pitch2: 35, part: 0.4, ceiling: 0.2, knee: 0.3, eaves: 0.5, verge: 0.3, rafter: { w: 0.08, h: 0.2, spacing: 0.75 }, purlins: 1, purlin: { w: 0.14, h: 0.22 }, posts: true,
     cover: 0.1, lining: 0.03, parapet: 0.3, margin: 0.3, north: 0, fittings: [], solar: [],
   };
-  const keep = old && { ridge: old.ridge, flip: old.flip, open: old.open, ceiling: old.ceiling, rafter: old.rafter, purlin: old.purlin, cover: old.cover, lining: old.lining, margin: old.margin, north: old.north, fittings: old.fittings, solar: old.solar, electric: old.electric };
+  const keep = old && { ridge: old.ridge, flip: old.flip, open: old.open, ceiling: old.ceiling, rafter: old.rafter, purlin: old.purlin, cover: old.cover, lining: old.lining, margin: old.margin, north: old.north, fittings: old.fittings, solar: old.solar, ...(old.walks && { walks: old.walks }), electric: old.electric };
   return JSON.parse(JSON.stringify({ ...base, ...keep, ...START[type], ...(type === 'flat' && { open: undefined }) })) as Roof;
 }
 /** Module and collector sizes to start with: a size that is widely sold, not a product. */
@@ -40,7 +40,7 @@ export function collectorSize(p: ProductSnapshot): SolarField['size'] | null {
   const [l, w, h] = [0, 1, 2].map((k) => Math.round(box.max[k]! - box.min[k]!)).sort((a, b) => b - a) as SolarField['size'];
   return h >= 20 && h <= 300 && w >= 300 && l >= 500 && l <= 6000 ? [l, w, h] : null;
 }
-export const FITTING: Record<RoofFitting['kind'], Pick<RoofFitting, 'size' | 'above'>> = { window: { size: [780, 1180], above: 50 }, chimney: { size: [400, 400], above: 800 }, vent: { size: [110, 110], above: 400 } };
+export const FITTING: Record<RoofFitting['kind'], Pick<RoofFitting, 'size' | 'above'>> = { window: { size: [780, 1180], above: 50 }, chimney: { size: [400, 400], above: 800 }, vent: { size: [110, 110], above: 400 }, shaft: { size: [2000, 1500], above: 1200 } };
 
 export type RoofPartKind = 'rafter' | 'hip' | 'ridge' | 'purlin' | 'plate' | 'collar' | 'post' | 'trimmer' | 'cover' | 'lining' | 'parapet';
 export interface RoofPart { id: string; kind: RoofPartKind; slope: number; no: number; shape: AnyShape; /** Of timber, along its axis, m. */ length?: number; /** Of a covering, m². */ area?: number }
@@ -188,7 +188,7 @@ function build(b: Building, r: Roof): Roofed {
     const roof = z(i, skin)(x, y);
     const [a, c] = [f.size[0] / 2000, (f.size[1] / 2000) * (f.kind === 'window' ? p.cos : 1)];
     if (f.kind === 'vent') fittings.push({ item: f, slope: i, shape: { type: 'cyl', a: [x, y, z(i, -0.3)(x, y)], b: [x, y, roof + f.above / 1000], r: a } });
-    else if (f.kind === 'chimney') fittings.push({ item: f, slope: i, shape: { type: 'box', min: [x - (p.down[0] ? c : a), y - (p.down[0] ? a : c), floor], max: [x + (p.down[0] ? c : a), y + (p.down[0] ? a : c), roof + f.above / 1000] } });
+    else if (f.kind === 'chimney' || f.kind === 'shaft') fittings.push({ item: f, slope: i, shape: { type: 'box', min: [x - (p.down[0] ? c : a), y - (p.down[0] ? a : c), floor], max: [x + (p.down[0] ? c : a), y + (p.down[0] ? a : c), roof + f.above / 1000] } });
     else fittings.push({ item: f, slope: i, shape: prism([pointAt(i, q - a, u - c), pointAt(i, q + a, u - c), pointAt(i, q + a, u + c), pointAt(i, q - a, u + c)], z(i, -(open ? r.lining : 0)), z(i, skin + f.above / 1000))! });
     if (f.trim) { const free = f.kind === 'window' ? 0.02 : 0.05; holes.push({ i, q0: q - a - free, q1: q + a + free, u0: u - c - free, u1: u + c + free }); }
   }

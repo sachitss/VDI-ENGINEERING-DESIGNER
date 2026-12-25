@@ -264,6 +264,8 @@ export function buildHouse({ design, net, sizes, ports, bodies, routes, ends, ce
   }
   const fix = (st: number, f: Fixed) => planes[st]!.fixed.push(f);
   for (const { cell, from, to } of lanes.values()) for (let s = from; s <= to; s++) fix(s, { ...cell, r: 0.02, both: true });
+  // Heat pumps on the roof: their two pipes pass every storey.
+  if (b.outdoor?.roof) for (const e of ends) if (e.port.startsWith('gen|')) { const p = e.way[e.way.length - 1]!; b.storeys.forEach((_, s) => fix(s, { ...cellOf(p[0] + ox, p[1] + oy), r: 0.03, both: true })); }
   // Risers of air, sprinkler and water take their place in the slabs they pass.
   for (const x of b.services?.runs ?? []) {
     const no = storeyNo(x.storey);

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { addHeater, addItem, addManifold, addOpening, addOutdoor, addRoom, editBuilding, editRoom, frameOf, inRoom, ITEM_SIZE, manifoldLength, moveTo, onRoomWall, roomAt, TANK, wallsOf } from '../core/building';
+import { addHeater, addItem, addManifold, addOpening, addOutdoor, addRoom, editBuilding, editRoom, frameOf, inRoom, ITEM_SIZE, manifoldLength, moveTo, onRoomWall, outdoorOnRoof, ROOF_ID, roomAt, TANK, wallsOf } from '../core/building';
 import { arranged, moveBy, toggle } from '../core/arrange';
 import type { Vec3 } from '../core/geometry';
 import { addFixture, FIXTURES, isFixture, seatOf, sizeOf } from '../core/fixtures';
@@ -155,7 +155,7 @@ export function FloorPlan({ fit }: { fit: number }) {
     else if (draw === 'door' || draw === 'window') done(addOpening(design, st.id, draw, x, y, drawing[draw]), refuse.wall);
     else if (draw === 'radiator' || draw === 'floor' || draw === 'dhw') done(addHeater(design, st.id, draw, x, y, lang, draw === 'radiator' ? { size: [drawing.length, 100, drawing.height] } : draw === 'floor' && drawing.spacing ? { spacing: drawing.spacing } : {}), draw === 'floor' && roomAt(st, x, y) ? refuse.floor : refuse.none);
     else if (draw === 'shaft') { change(editBuilding(design, { shaft: { x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 } })); select('shaft'); setDraw(null); }
-    else if (draw === 'outdoor') { change(addOutdoor(design, x, y)); setDraw(null); }
+    else if (draw === 'outdoor') { const d = addOutdoor(design, x, y); change((st === ROOF && d && outdoorOnRoof(d, true, { x, y, turns: 0 })) || d); setDraw(null); }
     else if (draw === 'manifold') { const d = addManifold(design, st.id, x, y); setNote(d ? '' : refuse.manifold); if (d) { change(d); setDraw(null); } }
     else if (isFixture(draw)) done(addFixture(design, st.id, draw, FIXTURES[draw].name[k], x, y), FIXTURES[draw].outside ? t('In einen Raum oder außen neben das Haus klicken.', 'Click in a room or outside beside the house.') : refuse.none);
     else if (isItem(draw)) { const r = addItem(design, st.id, draw, ITEM_NAME[draw][lang === 'de' ? 0 : 1], x, y); done(r, refuse.none); }
@@ -235,7 +235,7 @@ export function FloorPlan({ fit }: { fit: number }) {
     return { x: q[0], y: r.y, l: r.x + r.l - q[0], w: r.w };
   };
   const runOf = (id?: string) => b.services?.runs.find((x) => x.id === id && x.storey === st.id);
-  const movable = (id: string) => st === ROOF ? onRoofId(b, id) : !!runOf(id) || id === 'shaft' || id === 'outdoor' || (id === 'gen' && !!b.outdoor) || id.startsWith('manifold:') || b.items.some((i) => i.id === id) || !!b.fixtures?.some((i) => i.id === id && i.storey === st.id) || !!b.stairs?.some((q) => q.id === id && q.storey === st.id) || st.openings.some((o) => o.id === id) || sol.geo.spots.has(id) || design.circuits.some((c) => c.type !== 'floor' && c.consumers.some((u) => `${c.id}.${u.id}` === id));
+  const movable = (id: string) => st === ROOF ? onRoofId(b, id) || (id === 'gen' && !!b.outdoor?.roof) || !!b.fixtures?.some((i) => i.id === id && i.storey === ROOF_ID) : !!runOf(id) || id === 'shaft' || id === 'outdoor' || (id === 'gen' && !!b.outdoor) || id.startsWith('manifold:') || b.items.some((i) => i.id === id) || !!b.fixtures?.some((i) => i.id === id && i.storey === st.id) || !!b.stairs?.some((q) => q.id === id && q.storey === st.id) || st.openings.some((o) => o.id === id) || sol.geo.spots.has(id) || design.circuits.some((c) => c.type !== 'floor' && c.consumers.some((u) => `${c.id}.${u.id}` === id));
 
   /** The run that is being dragged, at its new place. */
   const dragged = ((): P2[] | null => { const a = act.current; const x = a?.mode === 'move' && a.moved && mouse ? runOf(a.id) : undefined; return x ? x.pts.map((q): P2 => [q[0] + mouse![0] - a!.from[0], q[1] + mouse![1] - a!.from[1]]) : null; })();

@@ -10,7 +10,7 @@ import { stairHoles } from '../core/stairs';
 import { colourOf } from '../core/extra';
 import { LOOP, shellOf } from '../core/house';
 import { roofOf, roofSolids } from '../core/roof';
-import type { AnyShape } from '../core/solid';
+import { hullOf, type AnyShape } from '../core/solid';
 import { sizeByDn } from '../core/pipes';
 import type { Solution } from '../core/engine';
 import type { Vec3 } from '../core/geometry';
@@ -57,8 +57,11 @@ function shownBox(sol: Solution, only: Vis['only']): Box | null {
     const [p, q] = [top.footprint[0]!, top.footprint[2]!];
     [min[0], min[1], max[0], max[1], max[2]] = [p[0], p[1], q[0], q[1], top.top];
     if (only === b.storeys.length) min[2] = top.floor;
+    // Heat pumps, air handling units and ducts stand higher than the roof itself.
+    const on = [...(b.outdoor?.roof ? sol.geo.bodies.map((x) => x.shape) : []), ...sol.extras.filter((x) => x.storey === b.storeys.length).flatMap((x) => x.shapes)];
+    for (const x of on) max[2] = Math.max(max[2], hullOf(x)[1][2]);
   }
-  if (b.outdoor && (only === 'house' || only === f.plant + 1)) { const [x, y] = [b.outdoor.x - f.ox, b.outdoor.y - f.oy]; min[0] = Math.min(min[0], x - 0.8); min[1] = Math.min(min[1], y - 0.8); max[0] = Math.max(max[0], x + 0.8); max[1] = Math.max(max[1], y + 0.8); }
+  if (b.outdoor && !b.outdoor.roof && (only === 'house' || only === f.plant + 1)) { const [x, y] = [b.outdoor.x - f.ox, b.outdoor.y - f.oy]; min[0] = Math.min(min[0], x - 0.8); min[1] = Math.min(min[1], y - 0.8); max[0] = Math.max(max[0], x + 0.8); max[1] = Math.max(max[1], y + 0.8); }
   return { min, max };
 }
 

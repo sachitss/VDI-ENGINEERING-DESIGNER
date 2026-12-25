@@ -45,7 +45,7 @@ export const QUALITY: Record<Quality, Pair> = {
 /** Members of a roof, what is built into it and what lies on it. */
 export const ROOF_PART: Record<RoofSolid['kind'], Pair> = {
   rafter: ['Sparren', 'Rafter'], hip: ['Gratsparren', 'Hip rafter'], ridge: ['Firstpfette', 'Ridge purlin'], purlin: ['Mittelpfette', 'Purlin'], plate: ['Fußpfette', 'Wall plate'], collar: ['Kehlbalken', 'Collar beam'], post: ['Stiel', 'Post'], trimmer: ['Wechsel', 'Trimmer'],
-  cover: ['Dachdeckung', 'Roof covering'], lining: ['Innenbekleidung', 'Roof lining'], parapet: ['Attika', 'Parapet'], window: ['Dachfenster', 'Roof window'], chimney: ['Schornstein', 'Chimney'], vent: ['Dunstrohr', 'Vent pipe'], pv: ['Photovoltaikmodul', 'Photovoltaic module'], thermal: ['Sonnenkollektor', 'Solar thermal collector'],
+  cover: ['Dachdeckung', 'Roof covering'], lining: ['Innenbekleidung', 'Roof lining'], parapet: ['Attika', 'Parapet'], window: ['Dachfenster', 'Roof window'], chimney: ['Schornstein', 'Chimney'], vent: ['Dunstrohr', 'Vent pipe'], shaft: ['Schachtkopf', 'Shaft head'], pv: ['Photovoltaikmodul', 'Photovoltaic module'], thermal: ['Sonnenkollektor', 'Solar thermal collector'],
 };
 export const ROOF_TYPE: Record<RoofType, Pair> = { flat: ['Flachdach', 'Flat roof'], mono: ['Pultdach', 'Mono-pitch roof'], gable: ['Satteldach', 'Gable roof'], hip: ['Walmdach', 'Hip roof'], halfhip: ['Krüppelwalmdach', 'Half-hip roof'], tent: ['Zeltdach', 'Tent roof'], mansard: ['Mansarddach', 'Mansard roof'] };
 const WIND: Pair[] = [['Nord', 'north'], ['Nordost', 'north-east'], ['Ost', 'east'], ['Südost', 'south-east'], ['Süd', 'south'], ['Südwest', 'south-west'], ['West', 'west'], ['Nordwest', 'north-west']];
@@ -75,10 +75,11 @@ export function nameOf(s: Solution, id: string, lang: Lang): string {
   const L = (p: Pair) => p[lang === 'de' ? 0 : 1];
   if (id === 'solar') return lang === 'de' ? 'Solarplanung' : 'Solar planning';
   if (id === 'services') return lang === 'de' ? 'Trassen und Lüftung' : 'Services';
+  if (id === 'roofplant') return lang === 'de' ? 'Technik auf dem Dach' : 'Equipment on the roof';
   if (id === 'electric') return lang === 'de' ? 'Elektroplanung' : 'Electrical planning';
   if (id === 'solar:loop') return lang === 'de' ? 'Solarkreis' : 'Solar circuit';
   if (id === 'stairs') return lang === 'de' ? 'Treppenplanung' : 'Stair manager';
-  const extra = s.extras.find((x) => x.id === id && x.trade !== 'opening');
+  const extra = s.extras.find((x) => x.id === id && x.trade !== 'opening' && x.tag !== 'label');
   if (extra) return L(extra.name);
   if (id === 'roof') return lang === 'de' ? 'Dach' : 'Roof';
   if (id.startsWith('roof:')) {
@@ -275,6 +276,8 @@ export const ISSUES: Record<string, Msg> = {
   stringLow: (a) => ({ title: [`Strang S${n(a.no)}: ${n(a.n)} Module, mindestens ${n(a.min)} nötig`, `String S${n(a.no)}: ${n(a.n)} modules, at least ${n(a.min)} needed`], fix: ['Bei Hitze fällt die Spannung unter den MPP-Bereich. Strang verlängern oder anderen Wechselrichter wählen.', 'In the heat the voltage drops below the MPP range. Lengthen the string or choose another inverter.'] }),
   stringMany: (a) => ({ title: [`${n(a.n)} PV-Stränge, Anschlüsse für ${n(a.max)}`, `${n(a.n)} PV strings, connections for ${n(a.max)}`], fix: ['Längere Stränge, mehr MPP-Eingänge oder ein zweiter Wechselrichter.', 'Longer strings, more MPP inputs or a second inverter.'] }),
   passes: (a) => ({ title: [`${n(a.walls)} Wand- und ${n(a.floors)} Deckendurchführungen`, `${n(a.walls)} wall and ${n(a.floors)} floor penetrations`], fix: ['Kernbohrungen, Schallschutz und Brandschutz mit Bau und Statik abstimmen.', 'Agree core holes, sound and fire protection with the builder and the structural engineer.'] }),
+  walkBlocked: (a) => ({ title: [`${a.name} steht auf Laufweg ${a.no} des Dachs`, `${a.name} stands on walkway ${a.no} of the roof`], fix: ['Gerät oder Feld verschieben, damit der Weg für die Wartung frei bleibt.', 'Move the unit or the field so that the way stays free for maintenance.'] }),
+  roofPlant: (a) => ({ title: [`${a.n} Geräte auf dem Dach: Lasten, Wind, Schall und Absturzsicherung prüfen lassen`, `${a.n} units on the roof: have loads, wind, noise and fall protection checked`], fix: ['Aufstellung, Rahmen, Stützen und Laufwege sind ein Vorentwurf mit eigenen Startwerten. Tragwerk, Blitzschutz, Schallschutz und der Zugang zum Dach gehören in die Fachplanung.', 'Positions, frames, supports and walkways are a first draft with own starting values. Structure, lightning protection, noise and the access to the roof belong to the specialist planners.'] }),
   outdoorFrost: () => ({ title: ['Wasserführende Leitungen zur Außeneinheit', 'Water pipes to the outdoor unit'], fix: ['Frostschutz, Dämmung im Freien und die Schutzzone des Kältemittels nach Herstellerangabe prüfen.', 'Check frost protection, outdoor insulation and the safety zone of the refrigerant with the manufacturer’s data.'] }),
   tooHigh: (a) => ({ title: [`Installation braucht ${n(a.need)} m Höhe, Raum hat ${n(a.have)} m`, `Installation needs ${n(a.need)} m of height, room has ${n(a.have)} m`], fix: ['Weniger Bauteile übereinander setzen oder höheren Raum wählen.', 'Stack fewer components or use a higher room.'] }),
   tooLong: (a) => ({ title: [`Installation braucht ${n(a.need)} m Länge, Raum hat ${n(a.have)} m`, `Installation needs ${n(a.need)} m of length, room has ${n(a.have)} m`], fix: ['Raum vergrößern oder Heizkreise aufteilen.', 'Enlarge the room or split the circuits.'] }),

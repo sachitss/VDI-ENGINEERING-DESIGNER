@@ -29,7 +29,7 @@ export function cascadeExtras(d: Design, geo: Geometry, sizes: Sizes): Extra[] {
   // To the side with more room in front of the house.
   const [pos, len] = turns % 2 ? [b.outdoor.y, b.width] : [b.outdoor.x, b.length];
   const dir = (pos > len / 2 ? -1 : 1) * (turns === 0 || turns === 1 ? 1 : -1);
-  const storey = f.plant + 1;
+  const storey = b.outdoor.roof ? b.storeys.length : f.plant + 1;
   const [name, type] = [d.overrides.gen?.product?.name ?? d.plant.generatorName, objectType('heatPump')];
   const pt = (k: number, h: number, q: number): Vec3 => [cx + along[0]! * k + back[0]! * h, cy + along[1]! * k + back[1]! * h, first.min[2] + q];
   const out: Extra[] = [];

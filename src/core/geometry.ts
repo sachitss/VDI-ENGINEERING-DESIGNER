@@ -2,7 +2,9 @@ import type { Component, Design, FreeProduct, Network, Pipe, Mount } from './mod
 import { indexPipes } from './network';
 import { faceToFace, flangeOd } from './pipes';
 import type { Sizes } from './sizing';
-import { frameOf, plantRoom } from './building';
+import { frameOf, plantRoom, roofLevel } from './building';
+import { ROOF_FRAME } from './fixtures';
+import { roofWay } from './roofWay';
 import { connect, hullOf, rotate, settle, type End, type Spot as Seat } from './place';
 import { branchAt, heatingJoints, placeJoints, sideJoints, tankBody } from './joints';
 import { prism, type AnyShape } from './solid';
@@ -219,8 +221,10 @@ export function buildGeometry(design: Design, net: Network, sizes: Sizes): Geome
   const lead = joints && !split ? 0.3 : 0;
   const sepX = genX + inner + lead + runLen + sepD / 2;
   /** Ends of plant-room pipes that go on in the building. */
-  const ends: { port: string; way: Vec3[] }[] = [];
-  const ceiling: readonly [number, number] = house ? [round(room.height - house.drop), round(room.height - house.drop - SECOND)] : [0, 0];
+  const ends: { port: string; way: Vec3[]; /** Last points that stay when the connection of the product lies elsewhere. */ keep?: number }[] = [];
+  // The two pipe levels lie so far apart that the thickest insulated pipes can cross.
+  const second = Math.max(SECOND, Math.ceil((mm(Math.max(0, ...[...sizes.pipes.values()].map((p) => p.size.od))) + 2 * ins + clear) * 100) / 100);
+  const ceiling: readonly [number, number] = house ? [round(room.height - house.drop), round(room.height - house.drop - second)] : [0, 0];
   if (split) {
     // The generator stands outside. Water pipes connect it with the indoor unit and the return of the plant.
     const o = house!.outdoor!;
@@ -228,7 +232,8 @@ export function buildGeometry(design: Design, net: Network, sizes: Sizes): Geome
     const size = (unitSize(design.overrides.gen?.product, 'outdoor') ?? [genSize[0] * 1000, genSize[1] * 1000, genSize[2] * 1000]).map(mm) as Vec3;
     const real = design.overrides.gen?.product?.props.height ? genSize : size;
     const [hx, hy] = o.turns % 2 ? [real[1] / 2, real[0] / 2] : [real[0] / 2, real[1] / 2];
-    const [cx, cy, z] = [o.x - f.ox, o.y - f.oy, f.ground + 0.1];
+    const deck = o.roof ? roofLevel(house!) : null;
+    const [cx, cy, z] = [o.x - f.ox, o.y - f.oy, deck === null ? f.ground + 0.1 : deck + ROOF_FRAME];
     bodies.push({ comp: 'gen', shape: { type: 'box', min: [cx - hx, cy - hy, z], max: [cx + hx, cy + hy, z + real[2]] }, basis: genBasis });
     const back = [[0, -1], [1, 0], [0, 1], [-1, 0]][o.turns]!;
     const along = [[1, 0], [0, 1], [-1, 0], [0, -1]][o.turns]!;
@@ -241,6 +246,12 @@ export function buildGeometry(design: Design, net: Network, sizes: Sizes): Geome
       const turnAt: Vec3 = o.turns % 2 ? [q[0], p[1], p[2]] : [p[0], q[1], p[2]];
       ports.set(port, p);
       ends.push({ port, way: [p, turnAt, q, [q[0], q[1], ceiling[0]]] });
+    }
+    if (deck !== null) {
+      // Along the roof to the shaft and down through all storeys.
+      const [out, back] = ends as [(typeof ends)[number], (typeof ends)[number]];
+      const tails = roofWay(design, house!, deck, out.way[2]!, back.way[2]!, ceiling[0]);
+      [out, back].forEach((e, i) => { e.way = [...e.way.slice(0, 3), ...tails[i]!]; e.keep = tails[i]!.length; });
     }
   } else bodies.push({ comp: 'gen', shape: { type: 'box', min: [genX, rowY - genSize[1] / 2, 0.05], max: [genX + genSize[0], rowY + genSize[1] / 2, 0.05 + genSize[2]] }, basis: genBasis });
   bodies.push({ comp: 'sep', shape: { type: 'cyl', a: [sepX, rowY, sepBase], b: [sepX, rowY, sepBase + sepH], r: (tank ? mm(tank.d) : sepD) / 2 }, basis: tank ? 'catalogue' : 'placeholder' });
@@ -328,7 +339,7 @@ export function buildGeometry(design: Design, net: Network, sizes: Sizes): Geome
       ports.set(`gen|${k}`, at);
       dirs.set(`gen|${k}`, [0, 1, 2].map((i) => (i === main ? Math.sign(dir[i]!) : 0)) as Vec3);
       const e = ends.find((x) => x.port === `gen|${k}`);
-      if (e) { const [low, top] = e.way.slice(-2) as [Vec3, Vec3]; e.way = clean([...connect({ at, dir: dirs.get(`gen|${k}`)! }, { at: low, dir: [0, 0, 1] }, 0.014, [{ box: b }], { ...room, length: 1e3, width: 1e3, height: 1e3 }), top]); }
+      if (e) { const [low, ...rest] = e.way.slice(-1 - (e.keep ?? 1)) as [Vec3, ...Vec3[]]; e.way = clean([...connect({ at, dir: dirs.get(`gen|${k}`)! }, { at: low, dir: [0, 0, e.keep ? -1 : 1] }, 0.014, [{ box: b }], { ...room, length: 1e3, width: 1e3, height: 1e3 }), ...rest]); }
     }
     real = true;
   }

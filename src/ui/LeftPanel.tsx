@@ -4,6 +4,7 @@ import { valuesOf } from '../products/nominal';
 import { Sizes } from './InsertDialog';
 import { ChoiceFields } from './ChoiceFields';
 import { useMemo, useState } from 'react';
+import { outdoorOnRoof } from '../core/building';
 import { assignProduct, INSERTABLE } from '../core/edit';
 import type { Kind, RoomOpening } from '../core/model';
 import { symbol } from '../core/schematic';
@@ -54,6 +55,7 @@ function SystemTab() {
           <Num label={t('Spreizung', 'Spread')} unit="K" value={d.plant.generatorSpread} min={1} max={60} onChange={(v) => plant({ generatorSpread: v! })} />
           <Num label={t('Druckverlust', 'Pressure loss')} unit="kPa" nullable placeholder={t('fehlt', 'missing')} value={d.plant.generatorDpKpa} max={500} onChange={(v) => plant({ generatorDpKpa: v })} />
           {d.building?.outdoor && <Num label={t('Geräte in Kaskade', 'Units in cascade')} value={d.plant.units ?? 1} min={1} max={10} onChange={(v) => plant({ units: Math.round(v!) })} />}
+          {d.building?.outdoor && d.building.roof?.type === 'flat' && <Check label={t('Außeneinheiten auf dem Flachdach', 'Outdoor units on the flat roof')} checked={!!d.building.outdoor.roof} onChange={(on) => change(outdoorOnRoof(d, on))} />}
         </div>
         <Pick label={t('Entkopplung', 'Decoupling')} value={d.plant.decoupling} options={[['separator', t('Hydraulische Weiche', 'Hydraulic separator')], ['buffer', t('Pufferspeicher', 'Buffer tank')]]} onChange={(v) => plant({ decoupling: v })} />
         {d.plant.decoupling === 'buffer' && <Num label={t('Speicherinhalt', 'Tank volume')} unit="l" value={d.plant.bufferLitres} min={50} max={20000} onChange={(v) => plant({ bufferLitres: v! })} />}

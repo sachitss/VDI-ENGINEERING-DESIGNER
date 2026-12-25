@@ -1,4 +1,4 @@
-import { frameOf, roomAt, wallsOf } from './building';
+import { frameOf, levelsOf, roomAt, wallsOf } from './building';
 import type { Device, Signal } from './controls';
 import type { Extra, Mark } from './extra';
 import { bodyOf, electricOf, FIXTURES, sizeOf } from './fixtures';
@@ -131,8 +131,9 @@ function onWall(lines: ReturnType<typeof wallsOf>, x: number, y: number): P2 {
 
 function plan(d: Design, b: Building): ElectricResult {
   const rules = electricOf(b);
-  const fr = frameOf(b);
-  const lines = b.storeys.map((s) => wallsOf(b, s));
+  const levels = levelsOf(b);
+  // On a flat roof cables run without walls from the shaft to the part.
+  const lines = levels.map((_, i) => { const s = b.storeys[i]; return s ? wallsOf(b, s) : []; });
   const all = b.fixtures!.flatMap((x) => { const body = bodyOf(d, x); return body ? [{ x, i: body.storey, mid: body.min.map((v, k) => (v + body.max[k]!) / 2) as Vec3, wall: onWall(lines[body.storey]!, x.x, x.y) }] : []; });
   type Spot = (typeof all)[number];
   const of = (...k: Fixture['kind'][]) => all.filter((s) => k.includes(s.x.kind));
@@ -141,9 +142,9 @@ function plan(d: Design, b: Building): ElectricResult {
   const first = main ?? of('subBoard')[0] ?? null;
   /** Cables change the storey in the shaft, or above the first board. */
   const rise: P2 | null = b.shaft ? [b.shaft.x, b.shaft.y] : first ? [first.x.x, first.x.y] : all[0] ? [all[0].x.x, all[0].x.y] : null;
-  const riser = b.storeys.map((_, i): P2 => (rise ? onWall(lines[i]!, ...rise) : [0, 0]));
-  const nets = b.storeys.map((_, i) => new Walls(lines[i]!, [riser[i]!, ...all.filter((s) => s.i === i).map((s) => s.wall)]));
-  const zone = (i: number) => fr.levels[i]! + b.storeys[i]!.height - UPPER;
+  const riser = levels.map((_, i): P2 => (rise ? onWall(lines[i]!, ...rise) : [0, 0]));
+  const nets = levels.map((_, i) => new Walls(lines[i]!, [riser[i]!, ...all.filter((s) => s.i === i).map((s) => s.wall)]));
+  const zone = (i: number) => (b.storeys[i] ? levels[i]! + b.storeys[i]!.height - UPPER : levels[i]! + 0.12);
 
   /** From the wall in the upper zone to the part: along the wall, then up, down or across the ceiling. */
   const leg = (s: Spot): Vec3[] => { const [w, m, z] = [s.wall, s.mid, zone(s.i)]; const pts: Vec3[] = [[w[0], w[1], z]]; pts.push([w[0], w[1], m[2]], [m[0], w[1], m[2]], [m[0], m[1], m[2]]); return pts; };
@@ -154,7 +155,7 @@ function plan(d: Design, b: Building): ElectricResult {
   const tree = (from: Spot, to: Spot[]): { far: number; length: number; runs: Run[]; ways: Map<string, number> } => {
     const runs: Run[] = [];
     const ways = new Map<string, number>();
-    const depth = b.storeys.map(() => new Map<string, number>());
+    const depth = levels.map(() => new Map<string, number>());
     let length = 0;
     const put = (storey: number, pts: Vec3[]) => { const q = tidy(pts); if (q.length > 1) runs.push({ storey, pts: q }); };
     const start = leg(from).reverse();
@@ -206,7 +207,7 @@ function plan(d: Design, b: Building): ElectricResult {
     const left = [...to];
     while (left.length) {
       let [n, best] = [0, Infinity];
-      for (let i = 0; i < b.storeys.length; i++) {
+      for (let i = 0; i < levels.length; i++) {
         const here = left.filter((s) => s.i === i);
         if (!here.length) continue;
         const { dist } = nets[i]!.from(depth[i]!.size ? depth[i]!.keys() : [key(...riser[i]!)]);
@@ -379,6 +380,7 @@ export function fixtureExtras(d: Design): Extra[] {
   const r = electricPlan(d);
   if (!b || !r) return [];
   const fr = frameOf(b);
+  const levels = levelsOf(b);
   const out: Extra[] = [];
   for (const x of b.fixtures!) {
     const body = bodyOf(d, x);
@@ -413,7 +415,7 @@ export function fixtureExtras(d: Design): Extra[] {
     out.push({
       id: x.id, key: x.id, trade: t.trade, tag: x.kind, name: [x.name, x.name], storey: body.storey, shapes, object: t.object ?? 'field', ifc: t.ifc, clash: x.kind === 'drain' || x.kind === 'liftCar' ? 'none' : 'body', marks,
       list: { name: t.name, spec: `${size.join(' × ')} mm`, qty: 1, unit: 'pcs' },
-      props: [['Kind', x.kind], ['Load_W', x.watts ?? null], ['HeightMiddle_m', Math.round(((min[2] + max[2]) / 2 - fr.levels[body.storey]!) * 100) / 100]],
+      props: [['Kind', x.kind], ['Load_W', x.watts ?? null], ['HeightMiddle_m', Math.round(((min[2] + max[2]) / 2 - levels[body.storey]!) * 100) / 100]],
     });
   }
   const line = (net: Net, id: string, no: string, spec: string, runs: Run[], props: Extra['props']) => runs.forEach((run, k) => {

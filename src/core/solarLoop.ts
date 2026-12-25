@@ -1,4 +1,5 @@
-import { frameOf, onRoomWall, roomAt } from './building';
+import { frameOf, onRoomWall, roomAt, storeyNo } from './building';
+import { bodyOf } from './fixtures';
 import { cloneDesign } from './edit';
 import type { Extra, Mark } from './extra';
 import { fluidAt, G } from './fluid';
@@ -11,6 +12,7 @@ import { PIPE_SIZES, PIPE_STANDARD, ROUGHNESS, sizeByDn, type PipeSize } from '.
 import { roofOf, type Roofed, type Solar } from './roof';
 import { flowState, type Sizes } from './sizing';
 import { hullOf, type P2 } from './solid';
+import { stairsOf } from './stairs';
 import type { Pair } from './systems';
 
 /**
@@ -112,6 +114,25 @@ function build(d: Design, loop: SolarLoop, geo: Geometry, sizes: Sizes): LoopRes
   const { boxes } = hurdles(d, geo, sizes);
   const solid = [...boxes].filter(([id]) => id !== loop.tank).flatMap(([, l]) => l);
   for (const i of b.items) { const st = b.storeys.findIndex((s) => s.id === i.storey); if (st < 0) continue; const [p, q] = i.turns % 2 ? [i.size[1] / 2000, i.size[0] / 2000] : [i.size[0] / 2000, i.size[1] / 2000]; solid.push([[i.x - f.ox - p, i.y - f.oy - q, f.levels[st]!], [i.x - f.ox + p, i.y - f.oy + q, f.levels[st]! + i.size[2] / 1000]]); }
+  const beside = (x: number, y: number) => Math.abs(x - b.shaft!.x) < 4 && Math.abs(y - b.shaft!.y) < 4;
+  // Devices on the storey of the tank and beside the shaft, runs of the building services on that storey and the risers in the shaft.
+  for (const x of b.fixtures ?? []) { const q = ['drain', 'liftCar'].includes(x.kind) ? null : bodyOf(d, x); if (q && q.storey < b.storeys.length && (q.storey === home || beside(x.x, x.y))) solid.push([[q.min[0] - f.ox, q.min[1] - f.oy, q.min[2]], [q.max[0] - f.ox, q.max[1] - f.oy, q.max[2]]]); }
+  for (const x of b.services?.runs ?? []) {
+    const st = storeyNo(b, x.storey);
+    if (st < 0 || st >= b.storeys.length) continue;
+    const e = (x.insulation ?? 0) / 1000;
+    for (let i = 1; i < x.pts.length; i++) {
+      const [p, q] = [x.pts[i - 1]!, x.pts[i]!];
+      const up = Math.abs(p[2] - q[2]) > 1.5;
+      if (st !== home && !(up && beside(p[0], p[1]))) continue;
+      const [w, h] = [x.size[0] / 2000 + e, x.size[1] / 2000 + e];
+      const half = up ? [w, h, 0] : [w, w, h];
+      const off = [f.ox, f.oy, -f.levels[st]!];
+      solid.push([[0, 1, 2].map((k) => Math.min(p[k]!, q[k]!) - half[k]! - off[k]!) as Vec3, [0, 1, 2].map((k) => Math.max(p[k]!, q[k]!) + half[k]! - off[k]!) as Vec3]);
+    }
+  }
+  // A stair counts with the box around its flights and the clear height above them.
+  if (b.stairs) for (const x of stairsOf(d)) { const pts = x.treads.flatMap((t) => t.poly); if (pts.length) solid.push([[Math.min(...pts.map((p) => p[0])), Math.min(...pts.map((p) => p[1])), f.levels[x.from]!], [Math.max(...pts.map((p) => p[0])), Math.max(...pts.map((p) => p[1])), f.levels[x.from]! + Math.max(...x.treads.map((t) => t.z)) + x.stair.headroom]]); }
   const holes: Box[] = gaps(d).flatMap((g) => [g.hole, ...g.zones].map((x): Box => [x.min, x.max]));
   const station = stationAt(d, loop, home, tank, [...solid, ...holes]);
   if (!station) return { ...out, gap: 'wall' };
@@ -131,7 +152,7 @@ function build(d: Design, loop: SolarLoop, geo: Geometry, sizes: Sizes): LoopRes
   const low = Math.min(...spots.flatMap((x) => [x.hot, x.cold]).map((p) => roof.under(p[0], p[1]) ?? roof.floor));
   const level = attic ? roof.floor + r + 0.02 : low - r - 0.15;
   const upper = attic ? b.storeys.length : roof.storey;
-  const lanes = shaftLanes(b.shaft.x - f.ox, b.shaft.y - f.oy, r, solid, f.levels[home]!, level);
+  const lanes = shaftLanes(b.shaft.x - f.ox, b.shaft.y - f.oy, r, solid, f.levels[home]!, level, b.storeys[home]!.rooms.filter((q) => b.shaft!.x >= q.x && b.shaft!.x <= q.x + q.l && b.shaft!.y >= q.y && b.shaft!.y <= q.y + q.w).map((q): [P2, P2] => [[q.x - f.ox + 0.06 + r, q.y - f.oy + 0.06 + r], [q.x + q.l - f.ox - 0.06 - r, q.y + q.w - f.oy - 0.06 - r]])[0]);
   // The hot pipe lies above the cold one, so that both can cross.
   const zTop = { s: level + 2 * r + 0.02, r: level };
   const zLow = f.levels[home]! + b.storeys[home]!.height - 0.3;
@@ -214,12 +235,14 @@ function stationAt(d: Design, loop: SolarLoop, home: number, tank: Box, blocked:
 }
 
 /** Two places for upright pipes at the shaft, clear of everything between the two heights. */
-function shaftLanes(x: number, y: number, r: number, solid: Box[], z0: number, z1: number): [P2, P2] {
+function shaftLanes(x: number, y: number, r: number, solid: Box[], z0: number, z1: number, room?: [P2, P2]): [P2, P2] {
   const near = solid.filter((s) => s[1][2] > z0 && s[0][2] < z1);
   const found: P2[] = [];
   const spots: P2[] = [];
-  for (let i = -6; i <= 14; i++) for (let j = -4; j <= 4; j++) spots.push([x + i * 0.1, y + j * 0.1]);
-  spots.sort((p, q) => Math.hypot(p[0] - x, p[1] - y) - Math.hypot(q[0] - x, q[1] - y));
+  for (let i = -8; i <= 30; i++) for (let j = -20; j <= 20; j++) spots.push([x + i * 0.1, y + j * 0.1]);
+  // Places in the room of the shaft come first.
+  const out = (p: P2) => (room && (p[0] < room[0][0] || p[1] < room[0][1] || p[0] > room[1][0] || p[1] > room[1][1]) ? 1 : 0);
+  spots.sort((p, q) => out(p) - out(q) || Math.hypot(p[0] - x, p[1] - y) - Math.hypot(q[0] - x, q[1] - y));
   for (const p of spots) {
     if (near.some((s) => p[0] + r > s[0][0] && p[0] - r < s[1][0] && p[1] + r > s[0][1] && p[1] - r < s[1][1]) || found.some((q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 2 * r + 0.02)) continue;
     found.push(p);

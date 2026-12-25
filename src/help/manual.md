@@ -418,6 +418,25 @@ The PV yield is an estimate from climate data. Hills, trees and neighbouring hou
 
 ![The solar circuit from the roof to the tank](solarloop)
 
+## Lay out equipment on a flat roof
+**Lay out the roof** places the plant of a larger building on its flat roof: the outdoor units of the heat pumps in one row, an air handling unit at the shaft head, photovoltaics on the free areas, and collectors connected to the hot water tank.
+
+1. Choose the flat roof. The automatic layout needs at least 24 × 12 m. On a smaller roof, place the parts one by one.
+2. Click **Lay out the roof** and tick what you want: heat pumps, air handling unit, PV, collectors.
+3. Read the numbers in the properties: units, air flows, modules, collector area, supports and walkways.
+4. Drag a unit in the roof plan to move it. Pipes, ducts and supports follow.
+5. Read the clash test. A unit or a field on a walkway is a separate message.
+
+![Heat pumps, air handling unit, PV and collectors on the roof](roofplant)
+
+- Units stand on frames 0.4 m above the covering. Pipes run on roof supports to the shaft head and down the shaft.
+- When there is a unit in the basement as well, it serves the basement and the ground floor. The roof unit serves the storeys above.
+- The photovoltaics cover part of the electricity of the heat pumps. In winter, when the heat demand is highest, the yield is lowest.
+
+> Tip: Ask the structural engineer for the load of the units and of the ballast, and check wind, noise, lightning protection and fall protection. The program does not calculate them.
+
+> Don't: Don't order by the placeholder sizes. Assign the real products, then test for clashes again.
+
 ## Clash test of the roof
 | Tested | Reported as |
 | Pipes, components and products in rafters, purlins, covering or panels | Hard clash, or soft clash when too close |
@@ -1008,8 +1027,8 @@ The video "Office building in fifteen steps" shows this way with a basement, a g
 2. **Building.** Open **Services**, **Office building**, with eight upper floors. Each has 24 offices, a technical room, separate restrooms, a meeting room and a copy room.
 3. **Ground floor.** Check conference hall, reception, technical room, server room and offices. The 24 zones of floor heating are in place.
 4. **Basement.** Look through heating plant, HVAC room, fire safety room, storage, packing area and the parking lots.
-5. **Heating plant.** Assign the heat pump from the catalogue, check the number of units in the cascade, and place the outdoor units beside the building. Distributor, floor heating and 16 radiators follow.
-6. **Services.** Lay air ducts, sprinklers, cable trays and water with their hangers, then sensors, controllers and cameras (**Electrical and automation**).
+5. **Heating plant.** Assign the heat pump from the catalogue, check the number of units in the cascade, and look at the outdoor units on the roof. Distributor, floor heating and 16 radiators follow.
+6. **Services.** Lay air ducts, sprinklers, cable trays and water with their hangers, then sensors, controllers and cameras (**Electrical and automation**). On the roof, check the air handling unit, PV, collectors and walkways (**Roof and solar**, **Lay out the roof**).
 7. **Clash test.** Work through the list, then look at the effect of the tolerance.
 8. **Bill of materials.** Read the lists for components, services and hangers, and save them as CSV.
 9. **CAD formats.** Export IFC, DXF, DWG, OBJ and STL.

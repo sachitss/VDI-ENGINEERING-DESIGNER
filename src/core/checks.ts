@@ -20,7 +20,9 @@ import { shareOf } from './sun';
 import { darkRooms, scheduleOf } from './doors';
 import { PARKING, parkingOf } from './garage';
 import { OPENINGS, overlap, rangeOf, typeOf } from './openings';
-import { roomAt, wallsOf, area, badRooms, frameOf, plantRoom } from './building';
+import { roomAt, wallsOf, area, badRooms, frameOf, plantRoom, ROOF_ID } from './building';
+import { unitsOf } from './cascade';
+import { blockedWalks } from './roofWay';
 import { isPlaced } from './house';
 import { radiatorOutputs } from './radiator';
 import { serviceRules, type ServicePlan } from './services';
@@ -286,6 +288,7 @@ function house(d: Design, geo: Geometry, sizes: Sizes, add: (severity: Severity,
     if (blank.length) add('info', 'data', 'loadUnknown', blank[0]!.parts.find((x) => !x.watts)!.id, { n: blank.reduce((s, c) => s + c.unknown, 0) });
     for (const l of el.links) if (l.net === 'data' && l.length > LINK_MAX) add('error', 'data', 'linkLong', `net:${l.part.id}`, { name: l.part.name, m: f(l.length, 0) });
     for (const x of all) {
+      if (x.storey === ROOF_ID && b.roof?.type === 'flat') continue;
       const s = b.storeys.find((q) => q.id === x.storey);
       const t = FIXTURES[x.kind];
       const inside = x.x >= 0 && x.y >= 0 && x.x <= b.length && x.y <= b.width;
@@ -332,6 +335,8 @@ function house(d: Design, geo: Geometry, sizes: Sizes, add: (severity: Severity,
       const end = (k: 1 | -1) => roof.under(Math.min(b.length, Math.max(0, o.x + (o.dir ? 0 : (k * o.width) / 2))) - ox, Math.min(b.width, Math.max(0, o.y + (o.dir ? (k * o.width) / 2 : 0))) - oy) ?? top;
       if (Math.min(end(1), end(-1)) < top - 0.01) add('warning', 'geometry', 'openingRoof', o.id, { cm: f((top - Math.min(end(1), end(-1))) * 100, 0) });
     }
+    for (const x of blockedWalks(d, geo)) add('warning', 'geometry', 'walkBlocked', x.by, { no: x.walk + 1, name: roof.solar.find((q) => q.field.id === x.by)?.field.name ?? b.fixtures?.find((q) => q.id === x.by)?.name ?? roof.fittings.find((q) => q.item.id === x.by)?.item.name ?? d.plant.generatorName });
+    if (b.outdoor?.roof || b.fixtures?.some((x) => x.storey === ROOF_ID)) add('info', 'geometry', 'roofPlant', 'roofplant', { n: (b.outdoor?.roof ? unitsOf(d) : 0) + (b.fixtures ?? []).filter((x) => x.storey === ROOF_ID && x.kind === 'airUnit').length });
     const hot = roof.solar.filter((x) => x.field.kind === 'thermal');
     if (hot.length && !b.solarLoop) add('info', 'hydraulics', 'solarLoose', hot[0]!.field.id);
     const site = b.site;

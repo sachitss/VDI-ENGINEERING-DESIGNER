@@ -418,6 +418,25 @@ Der PV-Ertrag ist eine Schätzung aus Klimadaten. Berge, Bäume und Nachbarhäus
 
 ![Der Solarkreis vom Dach zum Speicher](solarloop)
 
+## Technik auf dem Flachdach
+**Dach belegen** stellt die Technik eines größeren Gebäudes auf sein Flachdach: die Außeneinheiten der Wärmepumpen in einer Reihe, ein Lüftungsgerät am Schachtkopf, Photovoltaik auf den freien Flächen und Kollektoren mit Anschluss an den Warmwasserspeicher.
+
+1. Wählen Sie das Flachdach. Automatisch geht es ab 24 × 12 m. Auf kleineren Dächern platzieren Sie die Teile einzeln.
+2. Klicken Sie auf **Dach belegen** und haken Sie an, was Sie brauchen: Wärmepumpen, Lüftungsgerät, PV, Kollektoren.
+3. Lesen Sie die Werte in den Eigenschaften: Geräte, Luftmengen, Module, Kollektorfläche, Stützen und Laufwege.
+4. Ziehen Sie ein Gerät im Dachplan, um es zu verschieben. Rohre, Kanäle und Stützen folgen.
+5. Lesen Sie die Kollisionsprüfung. Ein Gerät oder Feld auf einem Laufweg ist eine eigene Meldung.
+
+![Wärmepumpen, Lüftungsgerät, PV und Kollektoren auf dem Dach](roofplant)
+
+- Die Geräte stehen auf Rahmen 0,4 m über der Deckung. Rohre laufen auf Dachstützen zum Schachtkopf und im Schacht nach unten.
+- Gibt es auch ein Gerät im Untergeschoss, versorgt es Untergeschoss und Erdgeschoss. Das Dachgerät versorgt die Geschosse darüber.
+- Die Photovoltaik deckt einen Teil des Stroms der Wärmepumpen. Im Winter, wenn der Wärmebedarf am größten ist, ist der Ertrag am kleinsten.
+
+> Tipp: Fragen Sie den Tragwerksplaner nach den Lasten der Geräte und der Beschwerung, und prüfen Sie Wind, Schall, Blitzschutz und Absturzsicherung. Das Programm berechnet sie nicht.
+
+> Falsch: Bestellen Sie nicht nach den Platzhaltermaßen. Ordnen Sie die echten Produkte zu und prüfen Sie die Kollisionen noch einmal.
+
 ## Kollisionsprüfung des Dachs
 | Geprüft | Gemeldet als |
 | Rohre, Bauteile und Produkte in Sparren, Pfetten, Deckung oder Modulen | Harte Kollision, oder weiche bei zu wenig Abstand |
@@ -995,8 +1014,8 @@ Das Video „Office building in fifteen steps“ (Englisch) zeigt diesen Weg mit
 2. **Gebäude.** **Trassen und Lüftung**, **Bürogebäude** mit acht Obergeschossen öffnen. Jedes hat 24 Büros, Technikraum, getrennte WCs, Besprechung und Kopierraum.
 3. **Erdgeschoss.** Konferenzsaal, Empfang, Technikraum, Serverraum und Büros prüfen. Die 24 Zonen der Fußbodenheizung sind gesetzt.
 4. **Untergeschoss.** Technikraum Heizung, Lüftungszentrale, Löschanlage, Lager, Verpackung und Stellplätze ansehen.
-5. **Heizzentrale.** Die Wärmepumpe aus dem Katalog zuordnen, die Zahl der Geräte in der Kaskade prüfen und die Außeneinheiten neben das Gebäude stellen. Verteiler, Fußbodenheizung und 16 Heizkörper folgen.
-6. **Trassen.** Luftkanäle, Sprinkler, Kabelrinnen und Wasser mit Abhängungen verlegen, danach Fühler, Regler und Kameras (**Elektro und Automation**).
+5. **Heizzentrale.** Die Wärmepumpe aus dem Katalog zuordnen, die Zahl der Geräte in der Kaskade prüfen und die Außeneinheiten auf dem Dach ansehen. Verteiler, Fußbodenheizung und 16 Heizkörper folgen.
+6. **Trassen.** Luftkanäle, Sprinkler, Kabelrinnen und Wasser mit Abhängungen verlegen, danach Fühler, Regler und Kameras (**Elektro und Automation**). Auf dem Dach Lüftungsgerät, PV, Kollektoren und Laufwege prüfen (**Dach und Solar**, **Dach belegen**).
 7. **Kollisionsprüfung.** Die Liste abarbeiten, dann die Wirkung der Toleranz ansehen.
 8. **Stückliste.** Listen für Bauteile, Trassen und Abhängungen lesen und als CSV speichern.
 9. **CAD-Formate.** IFC, DXF, DWG, OBJ und STL ausgeben.

@@ -1,4 +1,4 @@
-import { frameOf, wallsOf } from './building';
+import { frameOf, levelsOf, storeyNo, wallsOf } from './building';
 import { cloneDesign } from './edit';
 import type { Extra, Mark, Trade } from './extra';
 import { bodyOf } from './fixtures';
@@ -59,7 +59,7 @@ export function addRun(d: Design, run: Omit<ServiceRun, 'id'>): { design: Design
   const id = uid('sv');
   const pts = tidy(run.pts);
   if (pts.length < 2) return null;
-  const design = edit(d, (b) => { if (!b.storeys.some((s) => s.id === run.storey)) return false; (b.services ??= { runs: [] }).runs.push({ ...run, pts, id }); return true; });
+  const design = edit(d, (b) => { if (storeyNo(b, run.storey) < 0) return false; (b.services ??= { runs: [] }).runs.push({ ...run, pts, id }); return true; });
   return design && { design, id };
 }
 export const editRuns = (d: Design, ids: readonly string[], patch: Partial<Omit<ServiceRun, 'id'>>): Design | null => edit(d, (b) => {
@@ -111,7 +111,7 @@ const isUp = (p: Pick<Piece, 'a' | 'b'>) => Math.abs(p.a[2] - p.b[2]) > Math.hyp
 /** Cuts risers at every slab, so that each storey gets its own part. */
 function pieces(b: Building, levels: number[], x: ServiceRun, no: number): Piece[] {
   const out: Piece[] = [];
-  const cuts = levels.map((z, i) => ({ i, z: z - (i ? b.storeys[i]!.buildUp + b.storeys[i]!.slab : 0) }));
+  const cuts = levels.map((z, i) => { const s = b.storeys[i]; return { i, z: s ? z - (i ? s.buildUp + s.slab : 0) : levels[i - 1]! + b.storeys[i - 1]!.height }; });
   const home = (z: number) => { let n = 0; for (const c of cuts) if (z >= c.z - 1e-6) n = c.i; return n; };
   const abs = x.pts.map((p): Vec3 => [p[0], p[1], p[2] + levels[no]!]);
   for (let i = 1; i < abs.length; i++) {
@@ -231,7 +231,8 @@ export function planServices(d: Design, net: Network, geo: Geometry, sizes: Size
   const f = frameOf(b);
   const rules = serviceRules(b);
   const byId = new Map(runs.map((x) => [x.id, x]));
-  const all = runs.flatMap((x) => { const n = b.storeys.findIndex((s) => s.id === x.storey); return n < 0 ? [] : pieces(b, f.levels, x, n); });
+  const levels = levelsOf(b);
+  const all = runs.flatMap((x) => { const n = storeyNo(b, x.storey); return n < 0 ? [] : pieces(b, levels, x, n); });
   const boxes = all.map((p) => bodyBox(p, ...spanOf(byId.get(p.run)!)));
   const touch = (a: string, c: string) => { if (a === c) return; for (const [p, q] of [[a, c], [c, a]] as const) { if (!near.has(p)) near.set(p, new Set()); near.get(p)!.add(q); } };
   const at = (n: number) => all.flatMap((p, i) => (p.storey === n ? [i] : []));
@@ -239,15 +240,18 @@ export function planServices(d: Design, net: Network, geo: Geometry, sizes: Size
   const hangers: Hanger[] = [];
   const seals: Seal[] = [];
   const { ox, oy } = f;
-  b.storeys.forEach((s, n) => {
-    const here = at(n);
-    // A run that ends at another one is connected to it; the same goes for a part at its end.
-    const parts = fixtures.filter((x) => x.storey === n);
+  // A run that ends at another one is connected to it; the same goes for a part at its end.
+  const join = (here: number[], parts: typeof fixtures) => {
     for (const i of here) for (const [end, p] of [[all[i]!.from, all[i]!.a], [all[i]!.to, all[i]!.b]] as const) {
       if (!end) continue;
       for (const j of here) if (all[j]!.run !== all[i]!.run && boxes[j]![0].every((v, k) => p[k]! > v - 0.06 && p[k]! < boxes[j]![1][k]! + 0.06)) touch(all[i]!.run, all[j]!.run);
       for (const x of parts) if (x.min.every((v, k) => p[k]! > v - 0.15 && p[k]! < x.max[k]! + 0.15)) touch(all[i]!.run, x.id);
     }
+  };
+  b.storeys.forEach((s, n) => {
+    const here = at(n);
+    const parts = fixtures.filter((x) => x.storey === n);
+    join(here, parts);
     // Passages through walls and slabs.
     const spec = (x: ServiceRun) => sizeText(x);
     for (const w of wallsOf(b, s)) for (const i of here) {
@@ -286,6 +290,13 @@ export function planServices(d: Design, net: Network, geo: Geometry, sizes: Size
     for (const x of parts) block.push({ id: x.id, lo: x.min, hi: x.max });
     hangers.push(...hangersOf(bars, block, f.levels[n]! + s.height, n, s.id, rules));
   });
+  const top = b.storeys.length;
+  if (levels[top] !== undefined) {
+    const here = at(top);
+    join(here, fixtures.filter((x) => x.storey === top));
+    const cut = levels[top - 1]! + b.storeys[top - 1]!.height;
+    for (const i of here) { const p = all[i]!; if (isUp(p) && Math.min(p.a[2], p.b[2]) < cut + 0.02) seals.push({ id: `seal:roof:${seals.length}`, run: p.run, storey: top, through: 'floor', at: [p.a[0], p.a[1], cut], spec: sizeText(byId.get(p.run)!) }); }
+  }
   return { hangers, seals, near, pieces: all };
 }
 

@@ -1,5 +1,5 @@
 import { OPENINGS, opensTo, rangeOf, typeOf } from '../core/openings';
-import { ALONG, area, FACE, frameOf, wallPieces } from '../core/building';
+import { ALONG, area, FACE, frameOf, roofLevel, wallPieces } from '../core/building';
 import type { Solution } from '../core/engine';
 import { heaterSize, LOOP, unitSize } from '../core/house';
 import type { ItemKind } from '../core/model';
@@ -84,7 +84,7 @@ export function planOf(s: Solution, storey: number, lang: Lang, o: { loops?: boo
     if (q.type === 'cyl' && Math.abs(q.a[2] - q.b[2]) > 0.02) out.push({ layer: 'EQUIPMENT', t: 'circle', c: [q.a[0] + f.ox, q.a[1] + f.oy], r: q.r, fill: true, id: v.comp });
     else box('EQUIPMENT', x0 + f.ox, y0 + f.oy, x1 + f.ox, y1 + f.oy, v.comp);
   }
-  if (b.outdoor && storey === f.plant + 1) {
+  if (b.outdoor && !b.outdoor.roof && storey === f.plant + 1) {
     const g = s.geo.bodies.find((x) => x.comp === 'gen')?.shape;
     if (g?.type === 'box') { box('EQUIPMENT', g.min[0] + f.ox, g.min[1] + f.oy, g.max[0] + f.ox, g.max[1] + f.oy, 'gen'); text('EQUIPMENT', [b.outdoor.x, b.outdoor.y], lang === 'de' ? 'AE' : 'OU', 0.22, true, 'gen'); }
     else { const [l, w] = unitSize(d.overrides.gen?.product, 'outdoor') ?? [1100, 800]; box('EQUIPMENT', ...turned(b.outdoor.x, b.outdoor.y, l / 1000, w / 1000, b.outdoor.turns), 'outdoor'); }
@@ -162,7 +162,7 @@ export function planOf(s: Solution, storey: number, lang: Lang, o: { loops?: boo
   }
   const e = 1.35 + o1;
   const min: P2 = [-e, -e]; const max: P2 = [b.length + e - 0.6, b.width + e - 0.6];
-  if (b.outdoor && storey === f.plant + 1) { min[0] = Math.min(min[0], b.outdoor.x - 1); min[1] = Math.min(min[1], b.outdoor.y - 1); max[0] = Math.max(max[0], b.outdoor.x + 1); max[1] = Math.max(max[1], b.outdoor.y + 1); }
+  if (b.outdoor && !b.outdoor.roof && storey === f.plant + 1) { min[0] = Math.min(min[0], b.outdoor.x - 1); min[1] = Math.min(min[1], b.outdoor.y - 1); max[0] = Math.max(max[0], b.outdoor.x + 1); max[1] = Math.max(max[1], b.outdoor.y + 1); }
   return { shapes: out, min, max };
 }
 
@@ -214,6 +214,17 @@ function roofPlan(s: Solution, lang: Lang, o: { frame?: boolean; dims?: boolean 
       else poly('FITTING', q.type === 'convex' ? q.points.slice(0, 4) : [[q.min[0], q.min[1]], [q.max[0], q.min[1]], [q.max[0], q.max[1]], [q.min[0], q.max[1]]], x.item.id, true);
     }
     out.push(...marksOf(s, b.storeys.length, dims, o));
+    // Heat pumps on the roof with their pipes to the shaft.
+    if (b.outdoor?.roof) {
+      const g = s.geo.bodies.find((x) => x.comp === 'gen')?.shape;
+      if (g?.type === 'box') { poly('EQUIPMENT', [[g.min[0], g.min[1]], [g.max[0], g.min[1]], [g.max[0], g.max[1]], [g.min[0], g.max[1]]], 'gen', true); out.push({ layer: 'EQUIPMENT', t: 'text', at: at([(g.min[0] + g.max[0]) / 2, (g.min[1] + g.max[1]) / 2]), text: lang === 'de' ? 'AE 1' : 'HP 1', size: 0.22, bold: true, id: 'gen' }); }
+      const deck = roofLevel(b) ?? Infinity;
+      for (const [id, pts] of s.geo.routes) {
+        const p = s.net.pipes.get(id);
+        const run = pts.filter((q) => q[2] > deck);
+        if (p && run.length > 1) out.push({ layer: p.side === 's' ? 'SUPPLY' : 'RETURN', t: 'poly', pts: run.map(at), id, width: s.sizes.pipes.get(id)!.size.od / 1000, sys: systemOf(s.design, p) });
+      }
+    }
     if (dims) for (const x of r.slopes) {
       if (!x.outline.length) continue;
       // An arrow at the lower edge shows where the water runs.

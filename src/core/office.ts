@@ -3,6 +3,7 @@ import { cloneDesign } from './edit';
 import { equip, FIXTURES, seatOf } from './fixtures';
 import type { Design, Fixture, FixtureKind, HouseRoom, Opening, OpeningType, P3, RoomUse, ServiceRun, Storey } from './model';
 import { setRoof } from './roof';
+import { roofPlant } from './roofPlant';
 import { LANE, onSpine, pipe, planHall, planRisers, planStorey, RISER, spineOf, widthFor, type ServicePart } from './servicesPlan';
 import { serviceRules, tidy } from './services';
 import { newStair } from './stairs';
@@ -20,8 +21,10 @@ export interface OfficeOptions {
   /** Heat pumps in the cascade. */
   units: number;
   heating: boolean; furniture: boolean; services: boolean;
+  /** Heat pumps, a second air handling unit, PV and collectors on the flat roof. */
+  roof: boolean;
 }
-export const OFFICE: OfficeOptions = { floors: 8, module: 3.6, units: 5, heating: true, furniture: true, services: true };
+export const OFFICE: OfficeOptions = { floors: 8, module: 3.6, units: 5, heating: true, furniture: true, services: true, roof: true };
 export const OFFICE_LIMITS = { floors: [1, 12], module: [3.6, 4.5], units: [1, 10] } as const;
 
 const r1 = (v: number) => Math.round(v * 10) / 10;
@@ -66,6 +69,8 @@ export function officeBuilding(lang: 'de' | 'en', options: Partial<OfficeOptions
   const m = r1(o.module);
   const [L, W] = [r1(m * MODULES), 2 * DEEP + HALL];
   const [y1, y2] = [DEEP, DEEP + HALL];
+  /** Collectors need a tank that takes their heat. */
+  const solar = o.roof && o.heating;
   let d = emptyHouse(lang);
   const b = d.building!;
   const storey = (name: string, height: number, buildUp: number, ceiling?: number): Storey => ({ id: uid('st'), name, height, buildUp, slab: 0.25, rooms: [], openings: [], ...(ceiling && { ceiling }) });
@@ -100,7 +105,9 @@ export function officeBuilding(lang: 'de' | 'en', options: Partial<OfficeOptions
   const hvac = low(KG, 'hvac', t('Lüftungszentrale', 'HVAC room'), 10, 4);
   const plant = low(KG, 'plant', t('Technikraum Heizung', 'Heating plant room'), 14, 2);
   door(KG, kgStair2, undefined, 'swing', 1, FIRE); door(KG, store, undefined, 'double', 1.6, FIRE); door(KG, pack, undefined, 'double', 1.6, FIRE); door(KG, kgShaft, undefined, 'swing', 1, FIRE); door(KG, kgStair, undefined, 'swing', 1, FIRE);
-  open(KG, 'door', 'pocket', x(12) + m / 2, y1, 0, 0.9); door(KG, fireRoom, undefined, 'swing', 1, FIRE); door(KG, hvac, x(10) + 1.2, 'double', 1.6, FIRE); door(KG, plant, x(16) - 1, 'swing', 1, { ...FIRE, flip: true });
+  open(KG, 'door', 'pocket', x(12) + m / 2, y1, 0, 0.9); door(KG, fireRoom, undefined, 'swing', 1, FIRE); door(KG, hvac, x(10) + 1.2, 'double', 1.6, FIRE);
+  // The distributor stands along the corridor wall, so the plant room opens to the HVAC room.
+  open(KG, 'door', 'swing', plant.x, plant.y + 4.6, 1, 1, FIRE);
   open(KG, 'door', 'swing', x(4), y1 + HALL / 2, 1, 1, { ...FIRE, flip: true }); open(KG, 'door', 'swing', x(10), y1 + HALL / 2, 1, 1, FIRE);
   open(KG, 'door', 'roller', x(4) + 2.8, W, 0, 5, { height: 2.3 });
 
@@ -161,7 +168,8 @@ export function officeBuilding(lang: 'de' | 'en', options: Partial<OfficeOptions
     for (const c of [1.5, 2.6]) add(s, 'toilet', w + 0.2, c);
     for (const c of [3.5, 4.3]) add(s, 'urinal', w + 0.1, c);
     for (const n of [-1, 1]) for (const c of [5.1, 5.9]) add(s, 'basin', w + n * 0.1, c);
-    for (const n of [-1, 1]) { const q = add(s, 'waterHeater', w + n * 0.1, 5.5); q.z = 0.45; }
+    // With collectors the tank in the basement supplies the basins.
+    if (!solar) for (const n of [-1, 1]) { const q = add(s, 'waterHeater', w + n * 0.1, 5.5); q.z = 0.45; }
     void ladies;
   };
   if (o.furniture) {
@@ -206,9 +214,10 @@ export function officeBuilding(lang: 'de' | 'en', options: Partial<OfficeOptions
   // ---- Services of the storeys with a corridor ----
   const left: OfficeResult['left'] = [];
   const PARTS: ServicePart[] = ['fire', 'air', 'tray', 'water'];
+  if (solar) d = addHeater(d, KG.id, 'dhw', plant.x + 6.65, W - 0.9, lang, { size: [800, 800, 1900] })?.design ?? d;
   if (o.services) {
     for (const s of [EG, og]) { const r = planStorey(d, s.id, PARTS, lang); if (r) { d = r.design; left.push(...r.left); } }
-    d = basement(d, lang, { garage: garage.id, west: kgWest.id, hall: kgHall.id, fire: fireRoom.id, hvac: hvac.id });
+    d = basement(d, lang, { garage: garage.id, west: kgWest.id, hall: kgHall.id, fire: fireRoom.id, hvac: hvac.id }, o.roof);
   }
   // Ceiling parts between lights, air outlets and sprinklers.
   const target = d.building!;
@@ -230,8 +239,9 @@ export function officeBuilding(lang: 'de' | 'en', options: Partial<OfficeOptions
   for (const f of d.building!.fixtures!) if (f.storey === d.building!.storeys[0]!.id && FIXTURES[f.kind].mount === 'ceiling' && f.kind !== 'sprinkler') f.z = 2.36;
   if (o.floors < 2) d.building!.stairs = d.building!.stairs!.filter((q) => q.storey !== d.building!.storeys[2]!.id);
   for (let i = 3; i < d.building!.storeys.length; i++) d = copyStorey(d, d.building!.storeys[2]!.id, d.building!.storeys[i]!.id) ?? d;
-  if (o.services) { d = planRisers(d, lang)?.design ?? d; d = wetRisers(d, lang, x(14)); }
   d = setRoof(d, 'flat') ?? d;
+  if (o.services) { d = planRisers(d, lang)?.design ?? d; d = wetRisers(d, lang, x(14)); }
+  if (o.roof) { const r = roofPlant(d, lang, { units: o.heating, air: o.services, pv: true, thermal: solar }); d = r.design; left.push(...r.left.map((why) => ({ why, room: '' }))); }
   d.rules = { ...d.rules, material: 'steel', maxVelocity: 1 };
   return { design: d, left };
 }
@@ -278,7 +288,7 @@ function heating(d0: Design, lang: 'de' | 'en', o: OfficeOptions, r: { hall: str
 }
 
 /** Mains and rooms of the basement: from pumps and air handling unit to the shaft, to the garage and to the storage rooms. */
-function basement(d0: Design, lang: 'de' | 'en', id: { garage: string; west: string; hall: string; fire: string; hvac: string }): Design {
+function basement(d0: Design, lang: 'de' | 'en', id: { garage: string; west: string; hall: string; fire: string; hvac: string }, roof: boolean): Design {
   const t = (de: string, en: string) => (lang === 'de' ? de : en);
   let d = d0;
   const s = d.building!.storeys[0]!;
@@ -290,7 +300,7 @@ function basement(d0: Design, lang: 'de' | 'en', id: { garage: string; west: str
   const base = { storey: s.id };
   const add = (x: Omit<ServiceRun, 'id' | 'storey'>) => { const b = d.building!; (b.services ??= { runs: [] }).runs.push({ ...x, ...base, id: uid('sv'), pts: tidy(x.pts) }); };
   const u0 = sp.shaft!.x;
-  const flows = (sys: string) => { const all = d.building!.services!.runs.filter((x) => x.sys === sys && x.shape === 'duct'); const per = d.building!.storeys.slice(1).map((q) => all.filter((x) => x.storey === q.id).reduce((m, x) => Math.max(m, x.flow ?? 0), 0)); return per[0]! + (per[1] ?? 0) * (d.building!.storeys.length - 2); };
+  const flows = (sys: string) => { const all = d.building!.services!.runs.filter((x) => x.sys === sys && x.shape === 'duct'); const per = d.building!.storeys.slice(1).map((q) => all.filter((x) => x.storey === q.id).reduce((m, x) => Math.max(m, x.flow ?? 0), 0)); return per[0]! + (roof ? 0 : (per[1] ?? 0) * (d.building!.storeys.length - 2)); };
   // Sprinkler: pumps, alarm valve, main in the corridor, garage and western rooms.
   const c = LANE.fire;
   const z = main;
@@ -359,7 +369,7 @@ function wetRisers(d0: Design, lang: 'de' | 'en', wall: number): Design {
   const d = cloneDesign(d0);
   const b = d.building!;
   const t = (de: string, en: string) => (lang === 'de' ? de : en);
-  const own = (sys: string) => b.storeys.flatMap((s, i) => { const q = b.services!.runs.find((x) => x.storey === s.id && x.sys === sys && x.dn !== undefined && x.dn >= 32 && x.pts.every((p) => Math.abs(p[0] - wall) < 0.02)); return q ? [{ i, q }] : []; });
+  const own = (sys: string, least = sys.startsWith('PWH') ? 15 : 32) => b.storeys.flatMap((s, i) => { const q = b.services!.runs.find((x) => x.storey === s.id && x.sys === sys && x.dn !== undefined && x.dn >= least && x.pts.every((p) => Math.abs(p[0] - wall) < (least < 32 ? 0.15 : 0.02))); return q ? [{ i, q }] : []; });
   const height = (i: number, z: number) => { let h = z; for (let k = 0; k < i; k++) h += b.storeys[k]!.height + b.storeys[k + 1]!.slab + b.storeys[k + 1]!.buildUp; return h; };
   const KG = b.storeys[0]!;
   const add = (x: Omit<ServiceRun, 'id' | 'storey'>) => b.services!.runs.push({ ...x, id: uid('sv'), storey: KG.id, pts: tidy(x.pts), hang: x.hang ?? false });
@@ -371,7 +381,21 @@ function wetRisers(d0: Design, lang: 'de' | 'en', wall: number): Design {
     const p = last.q.pts[0]!;
     const entry = b.fixtures!.find((x) => x.kind === 'waterEntry')!;
     add({ ...pipe('PWC', 50), insulation: 13, name: t('Steigleitung Kaltwasser', 'Cold water riser'), pts: [[p[0], p[1], z], [p[0], p[1], height(last.i, p[2])]] });
-    add({ ...pipe('PWC', 50), insulation: 13, name: t('Kaltwasser UG', 'Cold water basement'), pts: [[entry.x, entry.y, 1.45], [entry.x, entry.y, z], [entry.x, p[1], z], [p[0], p[1], z]] });
+    add({ ...pipe('PWC', 50), insulation: 13, name: t('Kaltwasser UG', 'Cold water basement'), pts: [[entry.x, entry.y, 1.45], [entry.x, entry.y, z], [entry.x, 1.2, z], [p[0], 1.2, z], [p[0], p[1], z]] });
+  }
+  // Hot water and circulation from the tank in the plant room.
+  const hot = own('PWH');
+  const tank = d.circuits.find((c) => c.type === 'dhw')?.consumers.find((u) => u.place)?.place;
+  if (hot.length && tank) {
+    const last = hot[hot.length - 1]!;
+    const p = last.q.pts[0]!;
+    const back = own('PWHC').find((x) => x.i === last.i)?.q.pts.at(-1) ?? p;
+    const top = tank.size[2] / 1000 + 0.05;
+    const zh = KG.height - 0.95;
+    add({ ...pipe('PWH', 40), insulation: 30, name: t('Steigleitung Warmwasser', 'Hot water riser'), pts: [[p[0], p[1], zh], [p[0], p[1], height(last.i, p[2])]] });
+    add({ ...pipe('PWH', 40), insulation: 30, name: t('Warmwasser UG vom Speicher', 'Hot water basement from the tank'), pts: [[tank.x + 0.15, tank.y, top], [tank.x + 0.15, tank.y, zh], [tank.x + 0.15, p[1], zh], [p[0], p[1], zh]] });
+    add({ ...pipe('PWHC', 20), insulation: 20, name: t('Steigleitung Zirkulation', 'Circulation riser'), pts: [[back[0], back[1], height(last.i, back[2])], [back[0], back[1], zh - 0.13]] });
+    add({ ...pipe('PWHC', 20), insulation: 20, name: t('Zirkulation UG zum Speicher', 'Circulation basement to the tank'), pts: [[back[0], back[1], zh - 0.13], [tank.x - 0.15, back[1], zh - 0.13], [tank.x - 0.15, tank.y, zh - 0.13], [tank.x - 0.15, tank.y, top]] });
   }
   if (waste.length) {
     const last = waste[waste.length - 1]!;

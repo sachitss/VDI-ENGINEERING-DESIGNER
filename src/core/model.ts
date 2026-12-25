@@ -413,7 +413,7 @@ export interface Building {
   unheated?: boolean;
   items: Item[];
   /** Outdoor unit of a split heat pump, middle of its footprint. */
-  outdoor?: { x: number; y: number; turns: 0 | 1 | 2 | 3 };
+  outdoor?: { x: number; y: number; turns: 0 | 1 | 2 | 3; /** On the flat roof instead of beside the house. */ roof?: true };
   /** Field devices are planned; those listed in `off` are left out. */
   controls?: { off: string[] };
   /** Absent in projects saved before version 0.12 and while the house has no roof. */
@@ -466,12 +466,14 @@ export interface Roof {
   /** Compass direction of the upper edge of the plan. 0 = north. */
   north: number;
   fittings: RoofFitting[]; solar: SolarField[];
+  /** Walkways that stay free: corner and size in the plan, m. */
+  walks?: { x: number; y: number; l: number; w: number }[];
   /** Absent until electrical data are entered. */
   electric?: PvElectric;
 }
 /** Roof window, chimney or vent pipe. x, y = middle in the plan, m. */
 export interface RoofFitting {
-  id: string; kind: 'window' | 'chimney' | 'vent'; name: string; x: number; y: number;
+  id: string; kind: 'window' | 'chimney' | 'vent' | 'shaft'; name: string; x: number; y: number;
   /** Width along the eaves, length up the slope (window) or depth (chimney), mm. A vent uses the first one as diameter. */
   size: [number, number];
   /** Height above the covering, mm. */

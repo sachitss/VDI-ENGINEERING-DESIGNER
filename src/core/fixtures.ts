@@ -1,4 +1,4 @@
-import { frameOf, inRoom, onRoomWall, roomAt } from './building';
+import { frameOf, inRoom, levelsOf, onRoomWall, ROOF_ID, roomAt, storeyNo } from './building';
 import { cloneDesign } from './edit';
 import type { Trade } from './extra';
 import type { Signal } from './controls';
@@ -190,6 +190,8 @@ export function addFixture(d: Design, storey: string, kind: FixtureKind, name: s
 export function moveFixture(d: Design, storey: string, id: string, x: number, y: number): Design | null {
   return edit(d, (b) => {
     const q = b.fixtures?.find((k) => k.id === id);
+    // On the roof a part stands where it is put, as long as it stays on the roof.
+    if (q?.storey === ROOF_ID) { const [w, h] = q.turns % 2 ? [sizeOf(q)[1], sizeOf(q)[0]] : sizeOf(q); const on = (v: number, half: number, len: number) => Math.round(Math.max(half, Math.min(len - half, v)) * 100) / 100; q.x = on(x, w / 2000, b.length); q.y = on(y, h / 2000, b.width); return true; }
     const s = b.storeys.find((k) => k.id === storey);
     const seat = q && s && seatOf(b, s, q.kind, x, y, sizeOf(q), q.turns);
     if (!seat) return false;
@@ -312,14 +314,18 @@ export function equip(design: Design, rooms: readonly string[], parts: readonly 
   return { design: d, added: list.length - before };
 }
 
+/** Free height under equipment on a flat roof, m. An own starting value. */
+export const ROOF_FRAME = 0.4;
 /** Footprint and body in building coordinates (x, y) and plant height. */
 export function bodyOf(d: Design, x: Fixture): { min: [number, number, number]; max: [number, number, number]; storey: number } | null {
   const b = d.building!;
-  const storey = b.storeys.findIndex((s) => s.id === x.storey);
+  const storey = storeyNo(b, x.storey);
   if (storey < 0) return null;
   const size = sizeOf(x);
   const [p, q] = x.turns % 2 ? [size[1] / 2000, size[0] / 2000] : [size[0] / 2000, size[1] / 2000];
-  const [lo, hi] = heightOf(x, b.storeys[storey]!);
-  const z = frameOf(b).levels[storey]!;
+  const top = storey === b.storeys.length;
+  const [lo, hi] = heightOf(x, b.storeys[storey] ?? { ...b.storeys[storey - 1]!, height: 4 });
+  // On the roof everything stands on a frame, so that the covering can be reached.
+  const z = levelsOf(b)[storey]! + (top && FIXTURES[x.kind].mount === 'floor' ? ROOF_FRAME : 0);
   return { min: [x.x - p, x.y - q, z + lo], max: [x.x + p, x.y + q, z + hi], storey };
 }

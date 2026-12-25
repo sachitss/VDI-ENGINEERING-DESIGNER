@@ -246,7 +246,7 @@ export function exportIfc(s: Solution, project: { id: string; name: string; auth
       const L = (p: readonly [string, string]) => p[lang === 'de' ? 0 : 1];
       const CLASS: Record<RoofSolid['kind'], [cls: string, type: string]> = {
         rafter: ['IFCMEMBER', '.RAFTER.'], hip: ['IFCMEMBER', '.RAFTER.'], trimmer: ['IFCMEMBER', '.MEMBER.'], collar: ['IFCMEMBER', '.COLLAR.'], post: ['IFCMEMBER', '.POST.'], ridge: ['IFCMEMBER', '.PURLIN.'], purlin: ['IFCMEMBER', '.PURLIN.'], plate: ['IFCMEMBER', '.PLATE.'],
-        cover: ['IFCSLAB', '.ROOF.'], lining: ['IFCCOVERING', '.CEILING.'], parapet: ['IFCWALL', '.PARAPET.'], window: ['IFCWINDOW', '.SKYLIGHT.'], chimney: ['IFCCHIMNEY', '.NOTDEFINED.'], vent: ['IFCPIPESEGMENT', '.RIGIDSEGMENT.'], pv: ['IFCSOLARDEVICE', '.SOLARPANEL.'], thermal: ['IFCSOLARDEVICE', '.SOLARCOLLECTOR.'],
+        cover: ['IFCSLAB', '.ROOF.'], lining: ['IFCCOVERING', '.CEILING.'], parapet: ['IFCWALL', '.PARAPET.'], window: ['IFCWINDOW', '.SKYLIGHT.'], chimney: ['IFCCHIMNEY', '.NOTDEFINED.'], vent: ['IFCPIPESEGMENT', '.RIGIDSEGMENT.'], shaft: ['IFCBUILDINGELEMENTPROXY', '.NOTDEFINED.'], pv: ['IFCSOLARDEVICE', '.SOLARPANEL.'], thermal: ['IFCSOLARDEVICE', '.SOLARCOLLECTOR.'],
       };
       const solids = roofSolids(design);
       const parts: string[] = [];

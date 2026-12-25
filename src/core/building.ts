@@ -31,6 +31,23 @@ export const plantRoom = (b: Building): { storey: number; room: HouseRoom } | nu
   return null;
 };
 
+/** Stands for the flat roof where a part or a run names its storey. */
+export const ROOF_ID = 'roof';
+/** Highest point of the covering of a flat roof, plant heights. Equipment stands on level frames above it. Null without a flat roof. */
+export function roofLevel(b: Building): number | null {
+  const r = b.roof;
+  if (r?.type !== 'flat') return null;
+  let top = b.storeys.length - 1;
+  while (top > 0 && !b.storeys[top]!.rooms.length) top--;
+  const slope = (r.pitch * Math.PI) / 180;
+  const span = (r.ridge === 'x' ? b.width : b.length) + 2 * b.outerWall;
+  return round(frameOf(b).levels[top]! + b.storeys[top]!.height + r.ceiling + r.knee + Math.tan(slope) * span + (r.rafter.h + r.cover) / Math.cos(slope));
+}
+/** Number of a storey; the flat roof counts as one more. -1 = not there. */
+export const storeyNo = (b: Building, id: string): number => (id === ROOF_ID ? (b.roof?.type === 'flat' ? b.storeys.length : -1) : b.storeys.findIndex((s) => s.id === id));
+/** Finished floors of all storeys and, with a flat roof, its covering. */
+export const levelsOf = (b: Building): number[] => { const top = roofLevel(b); return top === null ? frameOf(b).levels : [...frameOf(b).levels, top]; };
+
 /** Origin of the plant room in the building and the floor level of each storey above the floor of the plant room. */
 export function frameOf(b: Building): { ox: number; oy: number; plant: number; levels: number[]; ground: number } {
   const p = plantRoom(b);
@@ -252,6 +269,7 @@ export function moveTo(d: Design, storey: string, id: string, x: number, y: numb
   if (onRoofId(d.building, id)) return moveOnRoof(d, id, x, y);
   if (d.building?.stairs?.some((s) => s.id === id)) return moveStair(d, id, x, y);
   if (d.building?.fixtures?.some((s) => s.id === id)) return moveFixture(d, storey, id, x, y);
+  if ((id === 'gen' || id === 'outdoor') && d.building?.outdoor?.roof) return edit(d, (b) => { b.outdoor = { ...b.outdoor!, x: within(x, 0.8, b.length - 0.8), y: within(y, 0.8, b.width - 0.8) }; return true; });
   return edit(d, (b, next) => {
     const s = storeyOf(b, storey);
     const r = roomAt(s, x, y);
@@ -288,6 +306,15 @@ function outside(b: Building, x: number, y: number): NonNullable<Building['outdo
   return side === 0 ? { x: along(x, b.length), y: round(-off), turns: 2 } : side === 1 ? { x: round(b.length + off), y: along(y, b.width), turns: 3 }
     : side === 2 ? { x: along(x, b.length), y: round(b.width + off), turns: 0 } : { x: round(-off), y: along(y, b.width), turns: 1 };
 }
+
+const within = (v: number, a: number, z: number) => round(Math.max(a, Math.min(z, v)));
+/** Heat pumps from the garden to the flat roof and back. On the roof they keep their place in the plan as far as it lies on the roof. */
+export const outdoorOnRoof = (d: Design, on: boolean, at?: { x: number; y: number; turns: 0 | 1 | 2 | 3 }) => edit(d, (b) => {
+  if (!b.outdoor || !!b.outdoor.roof === on || (on && b.roof?.type !== 'flat')) return false;
+  const o = at ?? b.outdoor;
+  b.outdoor = on ? { x: within(o.x, 1.2, b.length - 1.2), y: within(o.y, 1.2, b.width - 1.2), turns: o.turns, roof: true } : outside(b, o.x, b.width + 1);
+  return true;
+});
 
 /** The heat pump becomes a split unit: the generator stands outside, its indoor unit stays in the plant room. */
 export const addOutdoor = (d: Design, x: number, y: number) => edit(d, (b, next) => {

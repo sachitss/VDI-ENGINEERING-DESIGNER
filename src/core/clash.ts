@@ -127,6 +127,15 @@ export function findClashes(design: Design, net: Network, geo: Geometry, sizes: 
   // Sloped members are tested with their real shape. The covering is one closed surface: whatever passes it is a penetration.
   const roof = rules.roof ? roofOf(design) : null;
   const covering = new Set<string>();
+  /** Enclosures on the roof through which pipes and ducts leave the building. */
+  const heads = new Map((roof?.fittings ?? []).filter((f) => f.item.kind === 'shaft').map((f) => [f.item.id, hullOf(f.shape)] as const));
+  const through = (a: Solid, b: Solid): boolean => {
+    if (!heads.size || !['pipe', 'duct', 'tray', 'hanger'].includes(a.group)) return false;
+    if (heads.has(b.owner)) return true;
+    if (!covering.has(b.owner)) return false;
+    const [lo, hi] = hullOf(a.shape);
+    return [...heads.values()].some(([p, q]) => lo[0] > p[0] && lo[1] > p[1] && hi[0] < q[0] && hi[1] < q[1]);
+  };
   if (roof) {
     for (const p of roof.parts) { solids.push({ owner: p.id, group: 'roof', near: new Set(), insulated: 0, shape: p.shape, structure: true }); if (p.kind === 'cover' || p.kind === 'lining') covering.add(p.id); }
     for (const f of roof.fittings) solids.push({ owner: f.item.id, group: 'top', near: covering, insulated: 0, shape: f.shape });
@@ -169,6 +178,7 @@ export function findClashes(design: Design, net: Network, geo: Geometry, sizes: 
       if (a.owner === b.owner || a.near.has(b.owner) || b.near.has(a.owner) || together(a.owner, b.owner)) continue;
       // Parts of the building carry each other. A panel lies above the rafters by its mounting.
       if (a.structure && b.structure) continue;
+      if (through(a, b) || through(b, a)) continue;
       const pair = rules.pairs[pairOf(a.group, b.group)];
       if (pair?.off) continue;
       const clear = (pair?.mm ?? rules.distanceMm ?? design.rules.clearanceMm) / 1000;
