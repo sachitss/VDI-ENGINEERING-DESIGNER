@@ -527,6 +527,85 @@ The program sets the hangers itself and calculates them again after every change
 
 > Careful: Distances, loads, area per sprinkler and air speeds are starting values of the program. They are neither values of a standard nor a structural or hydraulic proof. The specialist sets them for the project.
 
+# HVAC and room AC {#hvac}
+The tab **HVAC and AC** plans room AC units, room controllers and air ducts. The panel on the right starts with the sums of the building: rooms with a cooling load, load, indoor units, outdoor units and rooms with a controller.
+
+![Tab HVAC and AC](hvac)
+
+## Plan the room AC of a storey
+1. Click **Plan HVAC and AC** and choose the storey in the properties.
+2. Click **Plan storey**, or **All storeys** for the whole building. Each room with a cooling load gets units by its area and use: ceiling cassettes where there is a suspended ceiling, otherwise wall units.
+3. A room controller is placed beside the door. In a corridor building the refrigerant and condensate pipes are laid as well. The condensate goes to a waste pipe.
+4. **Outdoor units on the roof** places one outdoor unit per storey on the flat roof and leads the refrigerant pipes through the shaft. Without a flat roof you place outdoor units one by one beside the house.
+5. The table **Rooms** shows load, units, air and controller of each room. The list **Room AC** below the drawing holds all storeys.
+
+> Tip: A unit that you place by hand gets the size its room still needs. You change the capacity afterwards in the properties of the unit.
+
+## Rules for the sizes
+Under **Cooling load by use** you enter the load in W/m² for each use of a room. **Running at the same time** makes the outdoor unit smaller than the sum of its indoor units.
+
+> Careful: The loads per m² are own starting values for a preliminary design. They do not replace a cooling load calculation after VDI 2078 or the selection by the manufacturer. The units are placeholders without manufacturer data.
+
+The check for rooms without a heater counts a room as heated when its AC units can heat it. The unit then heats with electricity through the outdoor unit and is not part of the heating circuits.
+
+# Cable tray systems {#trays}
+The tab **Cable trays** installs trays for power, data and automation, and shows how full they are.
+
+![Tab Cable trays with system and filling](trays)
+
+## Choose the system
+| Entry | Meaning |
+|---|---|
+| Build | perforated tray, cable ladder, wire mesh tray or trunking with lid |
+| Width for power, width for data | 100 to 600 mm, used for the next automatic layout |
+| Side height | 35 to 110 mm |
+| Filled at most | limit for the check, in percent of the cross-section |
+| Power to data | distance between the two trays |
+| Hanger every | largest distance of the hangers |
+
+**Use this build for all trays** changes the build of the trays that are there already. Their size stays.
+
+## Install trays
+1. Click **Plan cable trays**, choose the storey and click **Plan storey** or **All storeys**. Power and data are laid in the corridor below the ducts, with hangers.
+2. **Risers** connects the storeys through the shaft.
+3. **Power**, **Data** and **Automation** in the ribbon draw a tray by hand: click the points in the floor plan, a double click ends the run.
+4. The clash test covers trays and hangers.
+
+## Filling
+The table **Filling** counts the circuits and lines of the project at the fullest section of each tray, and proposes a width. **Use this width** takes it over. Fire detectors, call points and sirens count as ring lines with up to 60 parts.
+
+> Careful: The cable diameters are own assumptions. Reserve, heating of the cables and fire load are checked by the electrical designer.
+
+# Fire safety {#firesafe}
+The tab **Fire safety** shows fire compartments and escape routes in the floor plan and places the parts that belong to them.
+
+![Tab Fire safety with escape routes](firesafe)
+
+## Plan a storey
+1. Click **Plan fire safety** and choose the storey.
+2. Choose what to plan: exit signs and escape plans, emergency lights, fire alarm system, fire extinguishers, fire ratings of the doors.
+3. Click **Plan storey** or **All storeys**. Only missing parts are added. Existing parts and door ratings stay.
+4. **Plan sprinklers** lays the sprinkler pipes and heads of the storey.
+
+**Show escape routes** switches compartments, routes and fire dampers on and off for all views and exports.
+
+## Escape routes
+The program looks for the shortest way from the farthest corner of each room to a stairwell or to a door that leads outside. The way leads through the doors and around walls. Furniture is not taken into account. The table shows for each storey the number of ways out, the longest way, the longest way to an extinguisher and the rooms without a detector. The list **Escape routes** shows every room.
+
+## Fire compartments
+**Own fire compartments** lists the rooms that are separated: as a proposal stairwells, lifts, technical rooms, storage and garage. You change each room by its box. Where a duct passes such a wall, a fire damper is added; pipes and trays get fire stops.
+
+## Limits
+| Entry | Start value |
+|---|---|
+| Escape route up to | 35 m |
+| Way to an extinguisher | 20 m |
+| Area per detector | 60 m² |
+| Distance of emergency lights | 8 m |
+| Fire resistance of walls | 90 minutes |
+
+> Careful: 35 m and 20 m are usual in Germany, the other values are own starting values. What applies to the project is laid down by the fire protection concept and the authority. The program does not replace either of them.
+
 # Curves and operation {#curves}
 The tab **Curves** shows how the heating works on a normal day, not only on the coldest one. One window holds the heating curve, the pump, the valves and the relief valve. You can also open it with **Curves and settings** in the right-click menu of a pump or valve, or from its properties. The window can stand beside the project or on the next monitor.
 
@@ -1028,7 +1107,7 @@ The video "Office building in fifteen steps" shows this way with a basement, a g
 3. **Ground floor.** Check conference hall, reception, technical room, server room and offices. The 24 zones of floor heating are in place.
 4. **Basement.** Look through heating plant, HVAC room, fire safety room, storage, packing area and the parking lots.
 5. **Heating plant.** Assign the heat pump from the catalogue, check the number of units in the cascade, and look at the outdoor units on the roof. Distributor, floor heating and 16 radiators follow.
-6. **Services.** Lay air ducts, sprinklers, cable trays and water with their hangers, then sensors, controllers and cameras (**Electrical and automation**). On the roof, check the air handling unit, PV, collectors and walkways (**Roof and solar**, **Lay out the roof**).
+6. **Services.** Lay air ducts, sprinklers, cable trays and water with their hangers. Check the room AC units and room controllers (**HVAC and AC**), the filling of the trays (**Cable trays**), and escape routes and compartments (**Fire safety**). Then place sensors, controllers and cameras (**Electrical and automation**). On the roof, check the air handling unit, the AC outdoor units, PV, collectors and walkways (**Roof and solar**, **Lay out the roof**).
 7. **Clash test.** Work through the list, then look at the effect of the tolerance.
 8. **Bill of materials.** Read the lists for components, services and hangers, and save them as CSV.
 9. **CAD formats.** Export IFC, DXF, DWG, OBJ and STL.

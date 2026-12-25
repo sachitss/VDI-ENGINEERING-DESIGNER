@@ -1,5 +1,9 @@
 import { system } from '../core/systems';
-import { lengthOf, RUN_SHAPE, sizeText } from '../core/services';
+import { lengthOf, RUN_SHAPE, serviceRules, sizeText } from '../core/services';
+import { airOf } from '../core/servicesPlan';
+import { acRooms } from '../core/roomAc';
+import { trayLoads, trayOf, TRAYS, type TrayLoad } from '../core/trays';
+import { escapeWays, fireRules, isApart, type EscapeWay } from '../core/fireSafety';
 import { curveTables } from './curveReport';
 import { scheduleOf } from '../core/doors';
 import { OPENINGS, typeOf } from '../core/openings';
@@ -8,7 +12,7 @@ import { FIXTURES } from '../core/fixtures';
 import type { Solution } from '../core/engine';
 import { billOfMaterials } from '../core/bom';
 import { partName } from '../products/registry';
-import type { Project } from '../core/model';
+import type { Project, ServiceRun } from '../core/model';
 import { PIPE_STANDARD } from '../core/pipes';
 import { overview } from './overview';
 import { DIN, onPaper, SCHEMES, systemId, systemOf, usedSystems, type Shown } from '../core/systems';
@@ -24,7 +28,10 @@ export interface Table { title: string; head: string[]; rows: Row[]; numeric: nu
 
 /** Runs in the order of the list. */
 export const runsOf = (s: Solution) => s.design.building?.services?.runs ?? [];
-export function tables(s: Solution, lang: Lang): { pumps: Table; consumers: Table; sections: Table; valves: Table; bom: Table; controls: Table; openings: Table; runs: Table; hangers: Table; circuits: Table; points: Table; cables: Table; issues: Table } {
+/** Cable trays with their filling, in the order of the project. */
+export const traysOf = (s: Solution): { x: ServiceRun; load: TrayLoad }[] => { const b = s.design.building; if (!b) return []; const all = trayLoads(b, electricPlan(s.design), serviceRules(b).trayFill); return runsOf(s).flatMap((x) => { const load = all.get(x.id); return load ? [{ x, load }] : []; }); };
+export const escapesOf = (s: Solution): EscapeWay[] => (s.design.building?.fire ? s.design.building.storeys.flatMap((_, i) => escapeWays(s.design, i)) : []);
+export function tables(s: Solution, lang: Lang): { pumps: Table; consumers: Table; sections: Table; valves: Table; bom: Table; controls: Table; openings: Table; runs: Table; hangers: Table; circuits: Table; points: Table; cables: Table; ac: Table; trays: Table; escape: Table; issues: Table } {
   const t = (de: string, en: string) => (lang === 'de' ? de : en);
   const f = (x: number | null | undefined, d = 1) => fmt(lang, x, d);
   const q = (k: keyof typeof QUALITY) => QUALITY[k][lang === 'de' ? 0 : 1];
@@ -93,6 +100,21 @@ export function tables(s: Solution, lang: Lang): { pumps: Table; consumers: Tabl
       head: [t('Von', 'From'), t('Nach', 'To'), t('Leitung, Vorschlag', 'Cable, proposal'), t('Länge m', 'Length m'), 'PoE'],
       rows: (electricPlan(design)?.links ?? []).map((l) => [l.hub.name, l.part.name, CABLE[l.net], f(l.length), l.poe ? 'PoE' : '']),
     },
+    ac: {
+      title: t('Raumklima', 'Room AC'), numeric: [2, 3, 4, 5, 6, 7, 8],
+      head: [t('Geschoss', 'Storey'), t('Raum', 'Room'), t('Fläche m²', 'Area m²'), t('Kühllast kW, Schätzung', 'Cooling load kW, estimate'), t('Geräte', 'Units'), t('Kühlleistung kW', 'Cooling kW'), t('Heizleistung kW, Schätzung', 'Heating kW, estimate'), t('Zuluft m³/h', 'Supply air m³/h'), t('Abluft m³/h', 'Extract air m³/h'), t('Raumregler', 'Room controller')],
+      rows: (design.building ? acRooms(design.building) : []).map((x) => { const air = airOf(x.room, serviceRules(design.building)); return [x.storey.name, x.room.name, f(x.room.l * x.room.w), f(x.load), String(x.units), x.units ? f(x.cool) : '', x.units ? f(x.heat) : '', f(air.supply, 0), f(air.extract, 0), x.controller ? t('ja', 'yes') : t('fehlt', 'missing')]; }),
+    },
+    trays: {
+      title: t('Kabeltrassen', 'Cable trays'), numeric: [5, 6, 7, 8],
+      head: [t('Geschoss', 'Storey'), t('Bezeichnung', 'Name'), t('Bauart', 'Build'), t('System', 'System'), t('Größe mm', 'Size mm'), t('Länge m', 'Length m'), t('Kabel', 'Cables'), t('Füllgrad %, Schätzung', 'Filled %, estimate'), t('Breite nach Füllgrad mm', 'Width by filling mm')],
+      rows: traysOf(s).map(({ x, load }) => [design.building!.storeys.find((y) => y.id === x.storey)?.name ?? '', x.name, TRAYS[trayOf(x)].name[lang === 'de' ? 0 : 1], system(design.library, x.sys).code, sizeText(x), f(lengthOf(x)), String(load.cables), f(load.percent, 0), load.width ? String(load.width) : t('mehrere Trassen', 'several trays')]),
+    },
+    escape: {
+      title: t('Rettungswege', 'Escape routes'), numeric: [2, 3],
+      head: [t('Geschoss', 'Storey'), t('Raum', 'Room'), t('Länge m', 'Length m'), t('Höchstens m', 'Limit m'), t('Ziel', 'Exit'), t('Eigener Abschnitt', 'Own compartment'), 'Status'],
+      rows: escapesOf(s).map((x) => [design.building!.storeys[x.storey]!.name, x.room.name, x.exit ? f(x.length) : '', f(fireRules(design.building).route, 0), x.exit ? `${x.exit.kind === 'outside' ? `${t('ins Freie', 'outside')}, ` : ''}${x.exit.name}` : '', isApart(x.room) ? t('ja', 'yes') : '', !x.exit ? t('kein Weg', 'no way') : x.length > fireRules(design.building).route ? t('zu lang', 'too long') : 'ok']),
+    },
     runs: {
       title: t('Trassen und Leitungen', 'Services'), numeric: [5, 6, 7],
       head: [t('Geschoss', 'Storey'), t('Bezeichnung', 'Name'), t('Art', 'Shape'), t('System', 'System'), t('Größe', 'Size'), t('Länge m', 'Length m'), t('Höhe m', 'Height m'), t('Durchfluss', 'Flow'), t('Einheit', 'Unit')],
@@ -152,7 +174,7 @@ footer{margin-top:26px;border-top:1px solid #cfd8dc;padding-top:10px;display:fle
 ${design.building ? design.building.storeys.map((x, i) => (x.rooms.length ? `<h2>${esc(x.name)}</h2>${planSvg(s, i, lang, x.name)}` : '')).join('') + (design.building.roof ? `<h2>${t('Dach', 'Roof')}</h2>${planSvg(s, design.building.storeys.length, lang, t('Dach', 'Roof'))}` : '') : ''}
 <h2>${t('Anlagenschema', 'System schematic')}</h2>${svg}
 <h2>${t('Systeme und Farben', 'Systems and colours')}</h2><table><thead><tr><th></th><th>Code</th><th>System</th><th>${t('Durchflussstoff nach DIN 2403', 'Medium after DIN 2403')}</th><th class=n>${t('Rohr m', 'Pipe m')}</th><th class=n>${t('AutoCAD-Farbe', 'AutoCAD colour')}</th></tr></thead><tbody>${systemTable(s).map(({ x, metres }) => `<tr><td><svg width="46" height="8"><line x1="0" x2="46" y1="4" y2="4" stroke="${onPaper(x.colour)}" stroke-width="4"${x.dashed ? ' stroke-dasharray="10 4"' : ''}/></svg></td><td>${esc(x.code)}</td><td>${esc(x.name[k])}</td><td>${x.din === undefined ? '' : esc(`${x.din} ${DIN[x.din].name[k]}, ${DIN[x.din].ral}`)}</td><td class=n>${f(metres)}</td><td class=n>${x.aci}</td></tr>`).join('')}</tbody></table><p>${esc(SCHEMES[design.library?.scheme ?? 'drawing'][k])}.</p>
-${table(T.pumps)}${table(T.valves)}${curveTables(s, lang).map(table).join('')}${table(T.consumers)}${table(T.issues)}${table(T.sections)}${table(T.bom)}${[T.openings, T.controls, T.runs, T.circuits, T.points, T.cables].map((x) => (x.rows.length ? table(x) : '')).join('')}
+${table(T.pumps)}${table(T.valves)}${curveTables(s, lang).map(table).join('')}${table(T.consumers)}${table(T.issues)}${table(T.sections)}${table(T.bom)}${[T.openings, T.controls, T.ac, T.escape, T.trays, T.runs, T.circuits, T.points, T.cables].map((x) => (x.rows.length ? table(x) : '')).join('')}
 ${list(t('Zu beachten', 'Points to remember'), O.remember)}${list(t('Mögliche Fehlerquellen', 'Potential error sources'), O.risks)}${list(t('Nächste Schritte', 'Next steps'), O.next)}
 <h2>${t('Verfahren', 'Methods')}</h2><p>${t('Heizkurve: Wärmeabgabe proportional zur logarithmischen Übertemperatur hoch n, Heizlast linear über der Außentemperatur. Teillast: alle Verbraucher eines Kreises drosseln gleich. Norm-Außentemperatur, Exponent und Ventilform sind Startwerte, solange nichts eingetragen ist.', 'Heating curve: output proportional to the logarithmic excess temperature to the power of n, heat load linear over the outdoor temperature. Part load: all consumers of a circuit throttle alike. Design outdoor temperature, exponent and valve form are starting values until own values are entered.')} ${t('Rohrreibung: Darcy-Weisbach mit Reibungszahl nach Colebrook-White (laminar 64/Re, Übergang linear zwischen Re 2320 und 4000). Stoffwerte: reines Wasser, Dichte nach Kell, Viskosität nach Vogel, cp = 4,19 kJ/(kg·K). Ventile: Δp = 100 kPa · (V̇/kv)² · ρ/1000. Glykolgemische werden nicht berechnet.', 'Pipe friction: Darcy-Weisbach with the Colebrook-White friction factor (64/Re when laminar, linear transition between Re 2320 and 4000). Fluid: pure water, density after Kell, viscosity after Vogel, cp = 4.19 kJ/(kg·K). Valves: Δp = 100 kPa · (V̇/kv)² · ρ/1000. Glycol mixtures are not calculated.')}</p>
 <footer><span>${APP_NAME} ${VERSION}<br>Powered by${logos.length ? '' : ` ${POWERED_BY}`}</span>${logos.map((x) => `<img src="${esc(x)}" alt="">`).join('')}</footer></html>`;

@@ -1,10 +1,11 @@
+import { acRooms } from '../core/roomAc';
 import { scheduleOf } from '../core/doors';
 import { electricPlan, pointsOf } from '../core/electric';
 import { useMemo, useRef, useState, type MouseEvent } from 'react';
 import { assignProduct, cloneDesign } from '../core/edit';
 import { issueText } from '../i18n';
 import { overview } from '../io/overview';
-import { runsOf, tables, type Table } from '../io/report';
+import { runsOf, traysOf, escapesOf, tables, type Table } from '../io/report';
 import { affectedComponents } from '../products/changes';
 import { snapshotOf } from '../products/kit';
 import { nameOf } from '../i18n';
@@ -17,7 +18,7 @@ import { Fold } from './ProductData';
 import { placementBox } from './solids';
 import { PROP } from './Properties';
 
-export type BottomTab = 'library' | 'issues' | 'clashes' | 'pumps' | 'consumers' | 'sections' | 'bom' | 'controls' | 'circuits' | 'points' | 'cables' | 'runs' | 'hangers' | 'openings' | 'summary' | 'updates' | 'revisions';
+export type BottomTab = 'library' | 'issues' | 'clashes' | 'pumps' | 'consumers' | 'sections' | 'bom' | 'controls' | 'circuits' | 'points' | 'cables' | 'runs' | 'hangers' | 'ac' | 'trays' | 'escape' | 'openings' | 'summary' | 'updates' | 'revisions';
 
 type Tab = BottomTab;
 
@@ -74,6 +75,7 @@ export function BottomPanel({ tab, setTab, onHide }: { tab: Tab; setTab: (t: Tab
   const tabs: [Tab, string][] = [
     ['issues', t('Prüfung', 'Checks')], ['clashes', `${t('Kollisionen', 'Clashes')}${sol.clashes.length ? ` (${sol.clashes.length})` : ''}`], ['pumps', t('Pumpen und Ventile', 'Pumps and valves')], ['consumers', t('Abgleich', 'Balancing')], ['sections', t('Teilstrecken', 'Sections')], ['bom', t('Stückliste', 'Bill of materials')], ...(sol.design.building ? [['controls', t('Regelung', 'Controls')] as [Tab, string]] : []), ...(sol.design.building?.storeys.some((s) => s.openings.length) ? ([['openings', t('Türen und Fenster', 'Doors and windows')]] as [Tab, string][]) : []), ...(sol.design.building?.fixtures?.length ? ([['circuits', t('Stromkreise', 'Circuits')], ['points', t('Datenpunkte', 'Data points')], ['cables', t('Daten- und Steuerleitungen', 'Data and control cables')]] as [Tab, string][]) : []), ['summary', t('Zusammenfassung', 'Summary')],
     ...(sol.design.building?.services?.runs.length ? ([['runs', t('Trassen', 'Services')], ['hangers', t('Abhängungen', 'Hangers')]] as [Tab, string][]) : []),
+    ...(T.ac.rows.length && sol.design.building?.fixtures?.length ? ([['ac', t('Raumklima', 'Room AC')]] as [Tab, string][]) : []), ...(T.trays.rows.length ? ([['trays', t('Kabeltrassen', 'Cable trays')]] as [Tab, string][]) : []), ...(T.escape.rows.length ? ([['escape', t('Rettungswege', 'Escape routes')]] as [Tab, string][]) : []),
     ['library', t('Systeme und Farben', 'Systems and colours')], ['updates', `${t('Produktänderungen', 'Product changes')}${updates.length ? ` (${updates.length})` : ''}`], ['revisions', `${t('Revisionen', 'Revisions')}${project.revisions.length ? ` (${project.revisions.length})` : ''}`],
   ];
   const save = (approved: boolean) => {
@@ -98,6 +100,9 @@ export function BottomPanel({ tab, setTab, onHide }: { tab: Tab; setTab: (t: Tab
         {tab === 'controls' && (T.controls.rows.length ? <Grid table={T.controls} ids={sol.devices.map((v) => v.id)} /> : <p className="empty">{t('Noch keine Regelung geplant: „Gebäude“, „Fehlendes ergänzen“.', 'No control planned yet: “Building”, “Add what is missing”.')}</p>)}
         {(tab === 'circuits' || tab === 'points' || tab === 'cables') && (T[tab].rows.length ? <Grid table={T[tab]} ids={tab === 'circuits' ? electricPlan(sol.design)!.circuits.map((c) => `elt:${c.key}`) : tab === 'points' ? pointsOf(sol.design, sol.devices).map((x) => x.id) : electricPlan(sol.design)!.links.map((l) => `net:${l.part.id}`)} /> : <p className="empty">{t('Noch nichts geplant: Reiter „Elektro und Automation“.', 'Nothing planned yet: tab “Electrical and automation”.')}</p>)}
         {tab === 'runs' && <Grid table={T.runs} ids={runsOf(sol).map((x) => x.id)} />}
+        {tab === 'ac' && <Grid table={T.ac} ids={sol.design.building ? acRooms(sol.design.building).map((x) => x.room.id) : []} />}
+        {tab === 'trays' && <Grid table={T.trays} ids={traysOf(sol).map((q) => q.x.id)} />}
+        {tab === 'escape' && <Grid table={T.escape} ids={escapesOf(sol).map((x) => x.room.id)} />}
         {tab === 'hangers' && <Grid table={T.hangers} ids={sol.services.hangers.map((x) => x.id)} />}
         {tab === 'openings' && sol.design.building && <Grid table={T.openings} ids={scheduleOf(sol.design.building).map((x) => x.o.id)} />}
         {tab === 'summary' && <Summary />}

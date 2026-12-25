@@ -15,7 +15,7 @@ const GROUP: Record<MeshLayer, [de: string, en: string]> = {
   WALL: ['Wände', 'Walls'], SLAB: ['Decken', 'Slabs'], GLASS: ['Verglasung', 'Glazing'], PRODUCT: ['Produkte im Raum', 'Placed products'], ROOF: ['Dachdeckung', 'Roof covering'], ROOF_FRAME: ['Dachtragwerk', 'Roof structure'],
   SOLAR: ['Solaranlage', 'Solar system'], OPENING: ['Türen und Fenster', 'Doors and windows'], STAIR: ['Treppen', 'Stairs'], SOLAR_CIRCUIT: ['Solarkreis', 'Solar circuit'], POWER: ['Elektro', 'Electrical'],
   AUTOMATION: ['Gebäudeautomation', 'Building automation'], SECURITY: ['Sicherheitstechnik', 'Security'], DATA: ['Datentechnik', 'Data network'], GARAGE: ['Garage', 'Garage'], CONNECTION: ['Verbindungsleitungen', 'Connections'],
-  FIRE: ['Brandschutz', 'Fire protection'], AIR: ['Lüftung', 'Ventilation'], WATER: ['Sanitär', 'Plumbing'], CABLE_TRAY: ['Kabeltrassen', 'Cable trays'], HANGER: ['Halterungen', 'Hangers'], FURNITURE: ['Einrichtung', 'Furniture'],
+  FIRE: ['Brandschutz', 'Fire protection'], AIR: ['Lüftung', 'Ventilation'], WATER: ['Sanitär', 'Plumbing'], CABLE_TRAY: ['Kabeltrassen', 'Cable trays'], HANGER: ['Halterungen', 'Hangers'], FURNITURE: ['Einrichtung', 'Furniture'], ESCAPE_ROUTE: ['Rettungswege', 'Escape routes'],
 };
 const CLEAR: Partial<Record<MeshLayer, number>> = { WALL: 0.25, SLAB: 0.25, ROOF: 0.3, GLASS: 0.35, INSULATION: 0.3 };
 const HOUSE: MeshLayer[] = ['WALL', 'SLAB', 'GLASS', 'ROOF', 'ROOF_FRAME', 'OPENING', 'STAIR', 'SOLAR'];

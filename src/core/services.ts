@@ -1,7 +1,9 @@
-import { frameOf, levelsOf, storeyNo, wallsOf } from './building';
+import { frameOf, levelsOf, roomAt, storeyNo, wallsOf } from './building';
 import { cloneDesign } from './edit';
 import type { Extra, Mark, Trade } from './extra';
 import { bodyOf } from './fixtures';
+import { fireRules, fireWall } from './fireSafety';
+import { TRAYS, trayOf } from './trays';
 import type { Geometry, Vec3 } from './geometry';
 import type { Building, Design, FixtureKind, Network, P3, RunShape, ServiceRules, ServiceRun } from './model';
 import { PIPE_SIZES, sizeByDn } from './pipes';
@@ -18,19 +20,21 @@ import { uid } from './template';
 /** Own starting values of this program. No figure is taken from a standard; the specialist sets the ones of the project. */
 export const SERVICE_RULES: ServiceRules = {
   pipeSpan: 2, ductSpan: 2.4, traySpan: 1.5, trapeze: 1.6, rodKg: 100, mixed: false,
-  headArea: 12, headGap: 4, headWall: 2, mainSpeed: 6, branchSpeed: 3, airPerson: 30, trayGap: 0.2, hangers: true, labels: true,
+  headArea: 12, headGap: 4, headWall: 2, mainSpeed: 6, branchSpeed: 3, airPerson: 30, trayGap: 0.2, coolLoad: { office: 70, study: 70, meeting: 120, conference: 130, reception: 80, server: 500, living: 60, dining: 70, bedroom: 50 }, coolShare: 0.85, hangers: true, labels: true, trayType: 'perforated', trayPower: 300, trayData: 200, trayHeight: 60, trayFill: 50,
 };
-export const serviceRules = (b: Building | undefined): ServiceRules => ({ ...SERVICE_RULES, ...b?.services?.rules });
+export const serviceRules = (b: Building | undefined): ServiceRules => ({ ...SERVICE_RULES, ...b?.services?.rules, coolLoad: { ...SERVICE_RULES.coolLoad, ...b?.services?.rules?.coolLoad } });
 
 export const RUN_SHAPE: Record<RunShape, Pair> = { pipe: ['Rohr', 'Pipe'], round: ['Runder Luftkanal', 'Round duct'], duct: ['Eckiger Luftkanal', 'Rectangular duct'], tray: ['Kabelrinne', 'Cable tray'], busway: ['Stromschiene', 'Busway'] };
 /** Systems that each shape can carry. */
 export const RUN_SYSTEMS: Record<RunShape, readonly string[]> = {
-  pipe: ['SPR', 'PWC', 'PWH', 'PWHC', 'NPW', 'SW', 'RW', 'LUE', 'KLV', 'KLR', 'GAS', 'DL', 'KON'], round: ['ZUL', 'ABL', 'AUL', 'FOL', 'UML', 'RWA'], duct: ['ZUL', 'ABL', 'AUL', 'FOL', 'UML', 'RWA'], tray: ['ELT', 'IT', 'SV', 'GA', 'BMA'], busway: ['ELT', 'SV'],
+  pipe: ['SPR', 'PWC', 'PWH', 'PWHC', 'NPW', 'SW', 'RW', 'LUE', 'KLV', 'KLR', 'KMS', 'KMF', 'GAS', 'DL', 'KON'], round: ['ZUL', 'ABL', 'AUL', 'FOL', 'UML', 'RWA'], duct: ['ZUL', 'ABL', 'AUL', 'FOL', 'UML', 'RWA'], tray: ['ELT', 'IT', 'SV', 'GA', 'BMA'], busway: ['ELT', 'SV'],
 };
 /** What shares a hanger: pipes with pipes, ducts with ducts, trays with trays, a busway alone. */
 export type Family = 'pipe' | 'air' | 'tray' | 'busway';
 export const familyOf = (s: RunShape): Family => (s === 'round' || s === 'duct' ? 'air' : s);
-export const tradeOf = (x: Pick<ServiceRun, 'shape' | 'sys'>): Extract<Trade, 'fire' | 'air' | 'water' | 'tray'> => (x.shape === 'tray' || x.shape === 'busway' ? 'tray' : x.shape !== 'pipe' ? 'air' : x.sys === 'SPR' ? 'fire' : 'water');
+/** Refrigerant and condensate pipes of the room AC units. */
+export const isAc = (x: Pick<ServiceRun, 'shape' | 'sys'>): boolean => x.shape === 'pipe' && ['KMS', 'KMF', 'KON'].includes(x.sys);
+export const tradeOf = (x: Pick<ServiceRun, 'shape' | 'sys'>): Extract<Trade, 'fire' | 'air' | 'water' | 'tray'> => (x.shape === 'tray' || x.shape === 'busway' ? 'tray' : x.shape !== 'pipe' || isAc(x) ? 'air' : x.sys === 'SPR' ? 'fire' : 'water');
 
 const r3 = (v: number) => Math.round(v * 1000) / 1000 || 0;
 /** Outer width and height of a run without insulation, m. */
@@ -55,11 +59,12 @@ function edit(d: Design, run: (b: Building) => boolean | void): Design | null {
   const next = cloneDesign(d);
   return run(next.building!) === false ? null : next;
 }
+/** A new tray takes the build that is set for the project. */
 export function addRun(d: Design, run: Omit<ServiceRun, 'id'>): { design: Design; id: string } | null {
   const id = uid('sv');
   const pts = tidy(run.pts);
   if (pts.length < 2) return null;
-  const design = edit(d, (b) => { if (storeyNo(b, run.storey) < 0) return false; (b.services ??= { runs: [] }).runs.push({ ...run, pts, id }); return true; });
+  const design = edit(d, (b) => { if (storeyNo(b, run.storey) < 0) return false; const { trayType } = serviceRules(b); (b.services ??= { runs: [] }).runs.push({ ...run, ...(run.shape === 'tray' && !run.tray && trayType !== 'perforated' && { tray: trayType }), pts, id }); return true; });
   return design && { design, id };
 }
 export const editRuns = (d: Design, ids: readonly string[], patch: Partial<Omit<ServiceRun, 'id'>>): Design | null => edit(d, (b) => {
@@ -84,7 +89,7 @@ export const editServiceRules = (d: Design, patch: Partial<ServiceRules>): Desig
 /** Every run, part and valve of one trade on a storey. Risers that begin there go too. */
 export const removeTrade = (d: Design, storey: string, trade: ReturnType<typeof tradeOf>): Design | null => edit(d, (b) => {
   const before = (b.services?.runs.length ?? 0) + (b.fixtures?.length ?? 0);
-  if (b.services) b.services.runs = b.services.runs.filter((x) => x.storey !== storey || tradeOf(x) !== trade);
+  if (b.services) b.services.runs = b.services.runs.filter((x) => x.storey !== storey || tradeOf(x) !== trade || isAc(x));
   const own: FixtureKind[] = trade === 'fire' ? ['sprinkler'] : trade === 'air' ? ['airSupply', 'airExtract'] : [];
   if (b.fixtures && own.length) b.fixtures = b.fixtures.filter((x) => x.storey !== storey || !own.includes(x.kind));
   return (b.services?.runs.length ?? 0) + (b.fixtures?.length ?? 0) < before;
@@ -166,7 +171,9 @@ function hangersOf(bars: Bar[], obstacles: Block[], top: number, storey: number,
       if (!set.some((p) => Math.min(p.to, q.to) - Math.max(p.from, q.from) > 0.5)) continue;
       const lo = Math.min(...set.map((p) => p.at - p.half), q.at - q.half); const hi = Math.max(...set.map((p) => p.at + p.half), q.at + q.half);
       if (hi - lo + 0.14 > rules.trapeze || !set.some((p) => Math.abs(p.at - q.at) - p.half - q.half < 0.4)) continue;
-      set.push(q); left.splice(i--, 1);
+      set.push(q); left.splice(i, 1);
+      // A long run can bring in others that were passed over before.
+      i = -1;
     }
     const from = Math.min(...set.map((p) => p.from)); const to = Math.max(...set.map((p) => p.to));
     const span = Math.min(...set.map((p) => spanFor(p.family)));
@@ -192,7 +199,7 @@ function hangersOf(bars: Bar[], obstacles: Block[], top: number, storey: number,
       // A rod that meets something moves along the run first, then the trapeze gets wider.
       let best: { u: number; v: number[] } | null = null;
       for (const wide of single ? [0] : [0.04, 0.09, 0.15, 0.22, 0.3]) {
-        for (const step of [0, 0.05, -0.05, 0.1, -0.1, 0.15, -0.15, 0.2, -0.2, 0.3, -0.3, 0.4, -0.4, 0.5, -0.5, 0.6, -0.6]) {
+        for (const step of [0, 0.05, -0.05, 0.1, -0.1, 0.15, -0.15, 0.2, -0.2, 0.3, -0.3, 0.4, -0.4, 0.5, -0.5, 0.6, -0.6, 0.25, -0.25, 0.35, -0.35, 0.45, -0.45, 0.55, -0.55, 0.7, -0.7, 0.8, -0.8]) {
           const u = spot + step;
           if (u < from + 0.05 || u > to - 0.05) continue;
           const v = single ? [on[0]!.at] : [lo - wide, hi + wide];
@@ -219,8 +226,18 @@ function hangersOf(bars: Bar[], obstacles: Block[], top: number, storey: number,
 }
 
 // ---- The whole plan ----
-export interface Seal { id: string; run: string; storey: number; through: 'wall' | 'floor'; at: Vec3; spec: string }
+export interface Seal { id: string; run: string; /** Between two fire compartments. */ fire?: true; storey: number; through: 'wall' | 'floor'; at: Vec3; spec: string }
 export interface ServicePlan { hangers: Hanger[]; seals: Seal[]; near: Map<string, Set<string>>; pieces: Piece[] }
+
+/** Half sizes of the damper in a duct at a wall, building coordinates, and the direction of the duct. */
+function damper(run: ServiceRun, at: readonly number[]): [Vec3, 0 | 1] {
+  const [w, h] = spanOf(run);
+  const i = run.pts.findIndex((q, n) => n > 0 && [0, 1].every((k) => at[k]! > Math.min(q[k]!, run.pts[n - 1]![k]!) - 0.03 && at[k]! < Math.max(q[k]!, run.pts[n - 1]![k]!) + 0.03));
+  const [p, q] = [run.pts[Math.max(0, i - 1)]!, run.pts[Math.max(1, i)]!];
+  const k = Math.abs(p[0] - q[0]) >= Math.abs(p[1] - q[1]) ? 0 : 1;
+  const e = 0.02;
+  return [k ? [w / 2 + e, 0.15, h / 2 + e] : [0.15, w / 2 + e, h / 2 + e], k];
+}
 
 export function planServices(d: Design, net: Network, geo: Geometry, sizes: Sizes): ServicePlan {
   const b = d.building;
@@ -263,7 +280,7 @@ export function planServices(d: Design, net: Network, geo: Geometry, sizes: Size
       const v = p.a[1 - k]!;
       if (v < w.from || v > w.to) continue;
       const m: Vec3 = k ? [v, w.at, p.a[2]] : [w.at, v, p.a[2]];
-      seals.push({ id: `seal:${s.id}:${seals.length}`, run: p.run, storey: n, through: 'wall', at: m, spec: spec(byId.get(p.run)!) });
+      seals.push({ id: `seal:${s.id}:${seals.length}`, run: p.run, storey: n, through: 'wall', at: m, spec: spec(byId.get(p.run)!), ...(b.fire && fireWall(roomAt(s, m[0] - (k ? 0 : 0.12), m[1] - (k ? 0.12 : 0)), roomAt(s, m[0] + (k ? 0 : 0.12), m[1] + (k ? 0.12 : 0))) && { fire: true as const }) });
     }
     if (n) for (const i of here) { const p = all[i]!; const cut = f.levels[n]! - s.buildUp - s.slab; if (isUp(p) && Math.min(p.a[2], p.b[2]) < cut + 0.02 && Math.max(p.a[2], p.b[2]) > f.levels[n]! - 0.02) seals.push({ id: `seal:${s.id}:${seals.length}`, run: p.run, storey: n, through: 'floor', at: [p.a[0], p.a[1], f.levels[n]!], spec: spec(byId.get(p.run)!) }); }
     if (!rules.hangers) return;
@@ -287,6 +304,7 @@ export function planServices(d: Design, net: Network, geo: Geometry, sizes: Size
         bar(id, 'pipe', { a, b: c }, size.od / 1000, size.od / 1000, mass, true);
       }
     }
+    for (const x of seals) if (x.fire && x.storey === n && familyOf(byId.get(x.run)!.shape) === 'air') { const [half] = damper(byId.get(x.run)!, x.at); block.push({ id: x.id, lo: x.at.map((v, k) => v - half[k]!) as Vec3, hi: x.at.map((v, k) => v + half[k]!) as Vec3 }); }
     for (const x of parts) block.push({ id: x.id, lo: x.min, hi: x.max });
     hangers.push(...hangersOf(bars, block, f.levels[n]! + s.height, n, s.id, rules));
   });
@@ -363,8 +381,8 @@ export function serviceExtras(d: Design, net: Network, geo: Geometry, sizes: Siz
       }
       const size = sizeText(x);
       const common = {
-        id: x.id, trade, name, storey, near, marks, clash: x.shape === 'pipe' ? 'pipe' as const : familyOf(x.shape) === 'air' ? 'duct' as const : 'tray' as const, ifc: IFC[x.shape],
-        list: { name: [`${RUN_SHAPE[x.shape][0]}, ${sys.name[0]}`, `${RUN_SHAPE[x.shape][1]}, ${sys.name[1]}`] as Pair, ...(x.dn && { dn: x.dn }), spec: x.shape === 'pipe' ? '' : `${size} mm`, qty: length, unit: 'm' as const },
+        id: x.id, trade, name, storey, near, marks, clash: x.shape === 'pipe' ? 'pipe' as const : familyOf(x.shape) === 'air' ? 'duct' as const : 'tray' as const, ifc: x.shape === 'tray' ? ['IFCCABLECARRIERSEGMENT', TRAYS[trayOf(x)].ifc] as const : IFC[x.shape],
+        list: { name: [0, 1].map((k) => `${(x.shape === 'tray' ? TRAYS[trayOf(x)].name : RUN_SHAPE[x.shape])[k]}, ${sys.name[k]}`) as unknown as Pair, ...(x.dn && { dn: x.dn }), spec: x.shape === 'pipe' ? (x.dn ? '' : size) : `${size} mm`, qty: length, unit: 'm' as const },
         props: [['System', sys.code], ['Size_mm', x.shape === 'pipe' || x.shape === 'round' ? x.size[0] : `${x.size[0]} x ${x.size[1]}`], ['NominalDiameter', x.dn ?? null], ['Length_m', r3(length)], ['Flow', x.flow ?? null], ['FlowUnit', x.unit ?? null], ['Insulation_mm', x.insulation ?? null]] as Extra['props'],
       };
       if (x.shape === 'pipe' || x.shape === 'round') {
@@ -373,21 +391,33 @@ export function serviceExtras(d: Design, net: Network, geo: Geometry, sizes: Siz
         const e = (x.insulation ?? 0) / 500;
         out.push({ ...common, key, tag: `run-${x.sys}`, shapes: list.map((p) => { const [lo, hi] = bodyBox(p, w + e, h + e); return box(home(lo), home(hi)); }), sys: x.sys });
       } else {
-        // Open tray: bottom and two sides. The cables inside are a picture of the filling, not counted cables.
+        // Tray after its build: bottom and two sides, rungs, wires or a closed box. The cables inside are a picture of the filling, not counted cables.
         const [shapes, fill]: [AnyShape[], AnyShape[]] = [[], []];
         for (const p of list) {
           const [lo, hi] = bodyBox(p, w, h).map(home) as [Vec3, Vec3];
           const t = 0.003;
+          const kind = trayOf(x);
+          if (kind === 'trunking') { shapes.push(box(lo, hi)); continue; }
           if (isUp(p)) { shapes.push(box(lo, [hi[0], lo[1] + t, hi[2]]), box(lo, [lo[0] + t, hi[1], hi[2]]), box([hi[0] - t, lo[1], lo[2]], hi)); fill.push(box([lo[0] + 0.01, lo[1] + t, lo[2]], [hi[0] - 0.01, lo[1] + h * 0.4, hi[2]])); continue; }
           const k = Math.abs(p.a[0] - p.b[0]) >= Math.abs(p.a[1] - p.b[1]) ? 1 : 0;
           const wall = (v: number): AnyShape => { const [m, n]: [Vec3, Vec3] = [[...lo], [...hi]]; m[k] = v; n[k] = v + t; return box(m, n); };
-          shapes.push(box(lo, [hi[0], hi[1], lo[2] + t]), wall(lo[k]), wall(hi[k] - t));
+          const u = (1 - k) as 0 | 1;
+          const bar = (from: number, thick: number, z: number): AnyShape => { const [m, n]: [Vec3, Vec3] = [[...lo], [...hi]]; m[u] = from; n[u] = Math.min(hi[u], from + thick); m[2] = z; n[2] = z + thick; return box(m, n); };
+          if (kind === 'ladder') { shapes.push(wall(lo[k]), wall(hi[k] - t)); for (let q = lo[u] + 0.1; q < hi[u] - 0.03; q += 0.3) shapes.push(bar(q, 0.025, lo[2])); }
+          else if (kind === 'mesh') {
+            const wire = 0.005;
+            const long = (v: number, z: number): AnyShape => { const [m, n]: [Vec3, Vec3] = [[...lo], [...hi]]; m[k] = v; n[k] = v + wire; m[2] = z; n[2] = z + wire; return box(m, n); };
+            const rows = Math.max(2, Math.round(w / 0.1));
+            for (let q = 0; q <= rows; q++) shapes.push(long(lo[k] + ((hi[k] - lo[k] - wire) * q) / rows, lo[2]));
+            shapes.push(long(lo[k], hi[2] - wire), long(hi[k] - wire, hi[2] - wire));
+            for (let q = lo[u] + 0.05; q < hi[u]; q += 0.2) shapes.push(bar(q, wire, lo[2]));
+          } else shapes.push(box(lo, [hi[0], hi[1], lo[2] + t]), wall(lo[k]), wall(hi[k] - t));
           const [m, n]: [Vec3, Vec3] = [[...lo], [...hi]]; m[k] += 0.02; n[k] -= 0.02; m[2] += t; n[2] = lo[2] + h * 0.55;
           fill.push(box(m, n));
         }
         out.push({ ...common, key, tag: `run-${x.sys}`, shapes, material: 'galvanised' });
         const { list: _l, props: _p, marks: _m, ...bare } = common;
-        out.push({ ...bare, key: `${key}|fill`, tag: `run-${x.sys}`, shapes: fill, sys: x.sys, clash: 'none', ifc: ['', ''], name: ['Kabelbelegung (Darstellung)', 'Cable filling (picture)'] });
+        if (fill.length) out.push({ ...bare, key: `${key}|fill`, tag: `run-${x.sys}`, shapes: fill, sys: x.sys, clash: 'none', ifc: ['', ''], name: ['Kabelbelegung (Darstellung)', 'Cable filling (picture)'] });
       }
       if (rules.labels && x.shape === 'pipe') for (const p of list) {
         const l = Math.hypot(...p.b.map((v, k) => v - p.a[k]!));
@@ -432,10 +462,20 @@ export function serviceExtras(d: Design, net: Network, geo: Geometry, sizes: Siz
   for (const x of plan.seals) {
     const run = b.services.runs.find((r) => r.id === x.run)!;
     const [px, py] = x.at;
+    if (x.fire && familyOf(run.shape) === 'air') {
+      // Fire damper in the wall between two compartments. Housing as a placeholder, a little larger than the duct.
+      const [half] = damper(run, x.at);
+      const c = home(x.at);
+      out.push({ id: x.id, key: x.id, trade: 'air', tag: 'fire-damper', name: ['Brandschutzklappe', 'Fire damper'], storey: x.storey, object: 'fireDamper', near: [run.id, ...(plan.near.get(run.id) ?? [])], clash: 'duct', ifc: ['IFCDAMPER', '.FIREDAMPER.'],
+        shapes: [box(c.map((v, n) => v - half[n]!) as Vec3, c.map((v, n) => v + half[n]!) as Vec3)],
+        marks: [{ t: 'poly', close: true, sys: 'SPR', pts: [[px - half[0], py - half[1]], [px + half[0], py - half[1]], [px + half[0], py + half[1]], [px - half[0], py + half[1]]] }, { t: 'poly', sys: 'SPR', pts: [[px - half[0], py - half[1]], [px + half[0], py + half[1]]] }],
+        list: { spec: `EI ${fireRules(b).minutes} ${x.spec}`, qty: 1, unit: 'pcs' }, props: [['FireResistance_min', fireRules(b).minutes], ['Run', run.name || run.sys], ['Basis', 'proposal, no product chosen']] });
+      continue;
+    }
     out.push({
-      id: x.id, key: x.id, trade: tradeOf(run), tag: 'seal', name: x.through === 'wall' ? ['Wanddurchführung', 'Wall passage'] : ['Deckendurchführung', 'Slab passage'], storey: x.storey, shapes: [], clash: 'none', ifc: ['', ''],
+      id: x.id, key: x.id, trade: tradeOf(run), tag: 'seal', name: x.fire ? ['Brandschutz-Durchführung', 'Fire stop'] : x.through === 'wall' ? ['Wanddurchführung', 'Wall passage'] : ['Deckendurchführung', 'Slab passage'], storey: x.storey, shapes: [], clash: 'none', ifc: ['', ''],
       marks: x.through === 'floor' ? [{ t: 'poly', pts: [[px - 0.07, py - 0.07], [px + 0.07, py + 0.07]] }, { t: 'poly', pts: [[px - 0.07, py + 0.07], [px + 0.07, py - 0.07]] }] : [],
-      list: { spec: `${system(d.library, run.sys).code} ${x.spec}`, qty: 1, unit: 'pcs' },
+      list: { spec: `${x.fire ? `EI ${fireRules(b).minutes} ` : ''}${system(d.library, run.sys).code} ${x.spec}`, qty: 1, unit: 'pcs' },
     });
   }
   return out;

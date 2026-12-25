@@ -37,6 +37,9 @@ import { db } from '../store/db';
 import { backups, folders } from '../store/backup';
 import { AreasDialog } from './AreasDialog';
 import { CurvesDialog, curveTabFor, type CurveTab, type CurveView } from './CurvesDialog';
+import { isRoomAc } from '../core/roomAc';
+import { showFire } from '../core/fireSafety';
+import { serviceRules } from '../core/services';
 import { leftText, OfficeDialog, RUN_START, RunFields } from './Services';
 import { PurgeDialog } from './PurgeDialog';
 import { BackupDialog, INTERVALS } from './BackupDialog';
@@ -405,6 +408,9 @@ export function App() {
     [t('Türen- und Fensterliste CSV', 'Door and window list CSV'), 'openings', () => download('_openings.csv', csv(tables(sol, lang).openings, lang), 'text/csv')],
     [t('Stromkreise CSV', 'Circuits CSV'), 'circuits', () => download('_circuits.csv', csv(tables(sol, lang).circuits, lang), 'text/csv')],
     [t('Trassen CSV', 'Services CSV'), 'runs', () => download('_services.csv', csv(tables(sol, lang).runs, lang), 'text/csv')],
+    [t('Raumklima CSV', 'Room AC CSV'), 'ac', () => download('_room_ac.csv', csv(tables(sol, lang).ac, lang), 'text/csv')],
+    [t('Kabeltrassen CSV', 'Cable trays CSV'), 'trays', () => download('_cable_trays.csv', csv(tables(sol, lang).trays, lang), 'text/csv')],
+    [t('Rettungswege CSV', 'Escape routes CSV'), 'escape', () => download('_escape_routes.csv', csv(tables(sol, lang).escape, lang), 'text/csv')],
     [t('Abhängungen CSV', 'Hangers CSV'), 'hangers', () => download('_hangers.csv', csv(tables(sol, lang).hangers, lang), 'text/csv')],
     [t('Datenpunkte CSV', 'Data points CSV'), 'points', () => download('_points.csv', csv(tables(sol, lang).points, lang), 'text/csv')],
     [t('Regelung CSV', 'Controls CSV'), 'controls', () => download('_controls.csv', csv(tables(sol, lang).controls, lang), 'text/csv')],
@@ -597,6 +603,38 @@ export function App() {
       { icon: 'params', label: t('Kollisionen', 'Clashes'), on: panels.bottom && bottomTab === 'clashes', run: () => { setBottomTab('clashes'); setPanels((p) => ({ ...p, bottom: true })); } },
       { ...sheet('schedule', t('Trassen', 'Services'), 'runs'), off: noRuns }, { ...sheet('schedule', t('Abhängungen', 'Hangers'), 'hangers'), off: noRuns }] },
   ] };
+  const plans = (id: string, icon: string, label: string, hint: string): Command => ({ icon, label, big: true, off: noHouse || anyRoom, on: selected === id, hint, run: () => { select(id); setPanels((p) => ({ ...p, right: true })); } });
+  const clashList: Command = { icon: 'params', label: t('Kollisionen', 'Clashes'), on: panels.bottom && bottomTab === 'clashes', run: () => { setBottomTab('clashes'); setPanels((p) => ({ ...p, bottom: true })); } };
+  const climate: RibbonTab = { id: 'hvac', label: t('Lüftung und Klima', 'HVAC and AC'), groups: [
+    { label: t('Planung', 'Planning'), items: [
+      plans('hvac', 'climate', t('Lüftung und Klima planen', 'Plan HVAC and AC'), t('Kühllast je Raum, Raumklimageräte, Raumregler, Außeneinheiten und Leitungen', 'Cooling load by room, room AC units, room controllers, outdoor units and pipes')),
+      plans('services', 'ducts', t('Kanäle planen', 'Plan ducts'), t('Zuluft und Abluft mit Hauptkanälen, Abzweigen und Auslässen', 'Supply and extract air with mains, branches and outlets')),
+      { ...plans('roofplant', 'p22', t('Technik auf dem Dach', 'Equipment on the roof'), t('Lüftungsgerät und Außeneinheiten auf dem Flachdach', 'Air handling unit and outdoor units on the flat roof')), off: noHouse || (house!.roof?.type !== 'flat' && t('Dafür braucht das Gebäude ein Flachdach', 'This needs a flat roof')) }] },
+    { label: t('Raumklima', 'Room AC'), items: [quick('acCassette', 'accassette', true), quick('acWall', 'climate', true), quick('acOutdoor', 'acout'), quick('roomController', 'estation'), quick('co2', 'epoints')] },
+    { label: t('Lüftung', 'Ventilation'), fields: house && <FixturePick trades={['air', 'auto']} />, items: [quick('airSupply', 'accassette'), quick('airExtract', 'p23'), quick('airUnit', 'p22')] },
+    { label: t('Kanal und Rohr zeichnen', 'Draw duct and pipe'), fields: house && <RunFields />, items: [draws('run', 'runline', t('Leitung zeichnen', 'Draw run'), t('Punkte im Grundriss anklicken, Doppelklick beendet', 'Click points in the floor plan, double click ends'), true, anyRoom)] },
+    { label: t('Prüfung und Listen', 'Test and lists'), items: [clashList, { ...sheet('schedule', t('Raumklima', 'Room AC'), 'ac'), off: noHouse }] },
+  ] };
+  const traying: RibbonTab = { id: 'trays', label: t('Kabeltrassen', 'Cable trays'), groups: [
+    { label: t('Planung', 'Planning'), items: [plans('trays', 'traysys', t('Kabeltrassen planen', 'Plan cable trays'), t('Bauart, Breite, Füllgrad, Einbau je Geschoss und Steigtrassen', 'Build, width, filling, installation by storey and risers'))] },
+    { label: t('Von Hand zeichnen', 'Draw by hand'), items: ([['ELT', t('Starkstrom', 'Power')], ['IT', t('Daten', 'Data')], ['GA', t('Automation', 'Automation')]] as const).map(([sys, name]) => {
+      const mine = draw === 'run' && drawing.run.shape === 'tray' && drawing.run.sys === sys;
+      return { icon: 'runline', label: name, big: true, off: noHouse || anyRoom, on: mine, hint: t('Punkte im Grundriss anklicken, Doppelklick beendet. Bauart und Breite stehen im Fenster „Kabeltrassen“.', 'Click points in the floor plan, double click ends. Build and width are set in the panel “Cable trays”.'), run: () => { if (mine) { setDraw(null); return; } const r = serviceRules(house); setDrawing({ run: { ...drawing.run, shape: 'tray', sys, size: [sys === 'ELT' ? r.trayPower : r.trayData, r.trayHeight], dn: 0 } }); setDraw('run'); } };
+    }) },
+    { label: t('Verteiler und Schränke', 'Boards and cabinets'), items: [quick('board', 'eboard'), quick('subBoard', 'eboard'), quick('rack', 'erack')] },
+    { label: t('Prüfung und Listen', 'Test and lists'), items: [clashList, { ...sheet('schedule', t('Füllgrad', 'Filling'), 'trays'), off: noRuns }, { ...sheet('schedule', t('Abhängungen', 'Hangers'), 'hangers'), off: noRuns }] },
+  ] };
+  const safety: RibbonTab = { id: 'firesafe', label: t('Brandschutz', 'Fire safety'), groups: [
+    { label: t('Planung', 'Planning'), items: [
+      plans('firesafe', 'firesafe', t('Brandschutz planen', 'Plan fire safety'), t('Brandabschnitte, Rettungswege, Brandschutzklappen, Melder und Feuerlöscher', 'Fire compartments, escape routes, fire dampers, detectors and extinguishers')),
+      { icon: 'exitway', label: t('Rettungswege zeigen', 'Show escape routes'), big: true, off: noHouse || anyRoom, on: !!house?.fire, hint: t('Brandabschnitte, längste Rettungswege und Brandschutzklappen im Grundriss', 'Compartments, longest escape routes and fire dampers in the floor plan'), run: () => { change(showFire(design, !house?.fire)); setView('floor'); } },
+      plans('services', 'ducts', t('Sprinkler planen', 'Plan sprinklers'), t('Hauptleitung, Stränge und Köpfe je Geschoss', 'Main, branches and heads by storey'))] },
+    { label: t('Rettungsweg', 'Escape route'), items: [quick('exitSign', 'exitway'), quick('exitSignHang', 'exitway'), quick('escapeLight', 'elight'), quick('escapePlan', 'eplan')] },
+    { label: t('Löschen', 'Extinguishing'), items: [quick('extinguisher', 'extinguisher'), quick('hoseCabinet', 'extinguisher'), quick('sprinkler', 'p38')] },
+    { label: t('Brandmeldeanlage', 'Fire alarm system'), items: [quick('fireDetector', 'epoints'), quick('callPoint', 'eswitch'), quick('siren', 'epoints'), quick('firePanel', 'estation')] },
+    { label: t('Alle Teile', 'All parts'), fields: house && <FixturePick trades={['fire', 'safe']} />, items: [] },
+    { label: t('Prüfung und Listen', 'Test and lists'), items: [clashList, { ...sheet('schedule', t('Rettungswege', 'Escape routes'), 'escape'), off: noHouse || (!house?.fire && t('Zuerst Rettungswege zeigen', 'Show escape routes first')) }] },
+  ] };
   const curveOpen = (tab: CurveTab, icon: string, label: string, kinds?: string[]): Command => ({
     icon, label, big: true, on: curveView?.tab === tab, off: kinds && ![...sol.net.components.values()].some((x) => kinds.includes(x.kind)) && t('Kein passendes Bauteil im Projekt', 'No matching component in the project'),
     run: () => setCurveView({ tab, id: selected?.replace(/^circuit:/, '') ?? null }),
@@ -729,7 +767,7 @@ export function App() {
       ...(other.length ? [{ label: t('Weitere Blätter', 'Other parts'), items: other.map((no) => ({ ...partButton(no, ''), icon: 'product' })) }] : []),
     ] },
     building,
-    roofing, services, electrical, curves,
+    roofing, services, climate, traying, safety, electrical, curves,
     modify,
     { id: 'vdi', label: 'VDI 3805', groups: [
       { label: t('Daten', 'Data'), items: [c.main, c.data,
@@ -749,7 +787,7 @@ export function App() {
       { label: t('Präsentation', 'Presentation'), items: [render, walker, slides] },
       { label: t('CAD, 3D-Modell', 'CAD, 3D model'), items: [exporter('dxf3d', true), exporter('dwg3d'), exporter('stl'), exporter('obj')] },
       ...(house ? [{ label: t('CAD, Grundrisse', 'CAD, floor plans'), items: [exporter('plansdwg', true), exporter('plans'), exporter('plansvg')] }] : []),
-      { label: t('Auswertung', 'Reports'), items: [{ ...exporter('report', true), label: t('Bericht', 'Report') }, exporter('bom'), exporter('sections'), ...(sol.devices.length ? [exporter('controls')] : []), ...(house?.services?.runs.length ? [exporter('runs'), exporter('hangers')] : []), ...(house?.storeys.some((s) => s.openings.length) ? [exporter('openings')] : []), ...(house?.fixtures?.length ? [exporter('circuits'), exporter('points')] : []),
+      { label: t('Auswertung', 'Reports'), items: [{ ...exporter('report', true), label: t('Bericht', 'Report') }, exporter('bom'), exporter('sections'), ...(sol.devices.length ? [exporter('controls')] : []), ...(house?.services?.runs.length ? [exporter('runs'), exporter('hangers'), exporter('trays')] : []), ...(house?.fixtures?.some((x) => isRoomAc(x.kind)) ? [exporter('ac')] : []), ...(house?.fire ? [exporter('escape')] : []), ...(house?.storeys.some((s) => s.openings.length) ? [exporter('openings')] : []), ...(house?.fixtures?.length ? [exporter('circuits'), exporter('points')] : []),
         { icon: 'info', label: t('Zusammenfassung', 'Summary'), big: true, run: () => { setBottomTab('summary'); setPanels((p) => ({ ...p, bottom: true })); } }] },
     ] },
     { id: 'measure', label: t('Messen', 'Measure'), groups: [

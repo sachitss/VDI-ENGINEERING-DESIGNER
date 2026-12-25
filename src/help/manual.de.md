@@ -527,6 +527,85 @@ Das Programm setzt die Abhängungen selbst und berechnet sie nach jeder Änderun
 
 > Achtung: Abstände, Lasten, Fläche je Sprinkler und Luftgeschwindigkeiten sind Startwerte des Programms. Sie sind weder Normwerte noch ein statischer oder hydraulischer Nachweis. Die Fachplanung legt sie für das Projekt fest.
 
+# Lüftung und Raumklima {#hvac}
+Das Register **Lüftung und Klima** plant Raumklimageräte, Raumregler und Luftkanäle. Die Eigenschaften rechts beginnen mit den Summen des Gebäudes: Räume mit Kühllast, Last, Innengeräte, Außeneinheiten und Räume mit Raumregler.
+
+![Register Lüftung und Klima](hvac)
+
+## Raumklima eines Geschosses planen
+1. Auf **Lüftung und Klima planen** klicken und rechts das Geschoss wählen.
+2. **Geschoss planen** oder **Alle Geschosse** für das ganze Gebäude. Jeder Raum mit Kühllast bekommt Geräte nach Fläche und Nutzung: Deckenkassetten bei abgehängter Decke, sonst Wandgeräte.
+3. Neben der Tür wird ein Raumregler gesetzt. In einem Gebäude mit Flur werden auch die Kältemittel- und Kondensatleitungen verlegt. Das Kondensat läuft zu einer Abwasserleitung.
+4. **Außeneinheiten aufs Dach** setzt je Geschoss eine Außeneinheit auf das Flachdach und führt die Kältemittelleitungen durch den Schacht. Ohne Flachdach setzen Sie die Außeneinheiten einzeln neben das Haus.
+5. Die Tabelle **Räume** zeigt Last, Geräte, Luft und Regler jedes Raums. Die Liste **Raumklima** unter der Zeichnung enthält alle Geschosse.
+
+> Tipp: Ein Gerät, das Sie von Hand setzen, bekommt die Größe, die sein Raum noch braucht. Die Leistung ändern Sie danach in den Eigenschaften des Geräts.
+
+## Regeln für die Größen
+Unter **Kühllast je Nutzung** tragen Sie die Last in W/m² für jede Raumnutzung ein. **Gleichzeitig in Betrieb** macht die Außeneinheit kleiner als die Summe ihrer Innengeräte.
+
+> Achtung: Die Lasten je m² sind eigene Startwerte für den Vorentwurf. Sie ersetzen weder die Kühllastberechnung nach VDI 2078 noch die Auslegung des Herstellers. Die Geräte sind Platzhalter ohne Herstellerdaten.
+
+Die Prüfung auf Räume ohne Heizfläche zählt einen Raum als beheizt, wenn seine Klimageräte ihn heizen können. Das Gerät heizt dann mit Strom über die Außeneinheit und gehört nicht zu den Heizkreisen.
+
+# Kabeltrassen {#trays}
+Das Register **Kabeltrassen** baut Trassen für Starkstrom, Daten und Automation ein und zeigt, wie voll sie sind.
+
+![Register Kabeltrassen mit System und Füllgrad](trays)
+
+## System wählen
+| Eingabe | Bedeutung |
+|---|---|
+| Bauart | gelochte Kabelrinne, Kabelleiter, Gitterrinne oder Kabelkanal mit Deckel |
+| Breite Starkstrom, Breite Daten | 100 bis 600 mm, gilt für die nächste automatische Planung |
+| Seitenhöhe | 35 bis 110 mm |
+| Füllgrad höchstens | Grenze für die Prüfung, in Prozent des Querschnitts |
+| Starkstrom zu Daten | Abstand der beiden Trassen |
+| Abhängung höchstens | größter Abstand der Abhängungen |
+
+**Bauart für alle Trassen übernehmen** ändert die Bauart der vorhandenen Trassen. Ihre Größe bleibt.
+
+## Trassen einbauen
+1. Auf **Kabeltrassen planen** klicken, das Geschoss wählen und **Geschoss planen** oder **Alle Geschosse** klicken. Starkstrom und Daten liegen im Flur unter den Kanälen, mit Abhängungen.
+2. **Steigtrassen** verbindet die Geschosse durch den Schacht.
+3. **Starkstrom**, **Daten** und **Automation** im Menüband zeichnen eine Trasse von Hand: Punkte im Grundriss anklicken, ein Doppelklick beendet den Verlauf.
+4. Die Kollisionsprüfung erfasst Trassen und Abhängungen.
+
+## Füllgrad
+Die Tabelle **Füllgrad** zählt die Stromkreise und Leitungen des Projekts am vollsten Querschnitt jeder Trasse und schlägt eine Breite vor. **Breite übernehmen** trägt sie ein. Brandmelder, Handmelder und Sirenen zählen als Ringleitungen mit bis zu 60 Teilen.
+
+> Achtung: Die Kabeldurchmesser sind eigene Annahmen. Reserve, Erwärmung der Kabel und Brandlast prüft die Elektroplanung.
+
+# Brandschutz {#firesafe}
+Das Register **Brandschutz** zeigt Brandabschnitte und Rettungswege im Grundriss und setzt die Teile, die dazugehören.
+
+![Register Brandschutz mit Rettungswegen](firesafe)
+
+## Ein Geschoss planen
+1. Auf **Brandschutz planen** klicken und das Geschoss wählen.
+2. Wählen, was geplant wird: Rettungszeichen und Fluchtpläne, Sicherheitsleuchten, Brandmeldeanlage, Feuerlöscher, Feuerwiderstand der Türen.
+3. **Geschoss planen** oder **Alle Geschosse** klicken. Ergänzt wird nur, was fehlt. Vorhandene Teile und Türangaben bleiben.
+4. **Sprinkler planen** verlegt Sprinklerleitungen und Sprinkler des Geschosses.
+
+**Rettungswege zeigen** schaltet Abschnitte, Wege und Brandschutzklappen in allen Ansichten und Exporten ein und aus.
+
+## Rettungswege
+Das Programm sucht den kürzesten Weg von der entferntesten Ecke jedes Raums zu einem Treppenraum oder zu einer Tür ins Freie. Der Weg führt durch die Türen und um Wände herum. Möbel werden nicht berücksichtigt. Die Tabelle zeigt je Geschoss die Zahl der Ausgänge, den längsten Weg, den längsten Weg zu einem Feuerlöscher und die Räume ohne Melder. Die Liste **Rettungswege** zeigt jeden Raum.
+
+## Brandabschnitte
+**Eigene Brandabschnitte** listet die abgetrennten Räume: als Vorschlag Treppenräume, Aufzüge, Technik, Lager und Garage. Sie ändern jeden Raum über sein Kästchen. Wo ein Kanal durch eine solche Wand führt, kommt eine Brandschutzklappe hinzu; Rohre und Trassen bekommen Abschottungen.
+
+## Grenzwerte
+| Eingabe | Startwert |
+|---|---|
+| Rettungsweg höchstens | 35 m |
+| Weg zum Feuerlöscher | 20 m |
+| Fläche je Brandmelder | 60 m² |
+| Abstand der Sicherheitsleuchten | 8 m |
+| Feuerwiderstand der Wände | 90 Minuten |
+
+> Achtung: 35 m und 20 m sind in Deutschland üblich, die übrigen Werte sind eigene Startwerte. Was für das Projekt gilt, legen Brandschutzkonzept und Behörde fest. Das Programm ersetzt beides nicht.
+
 # Kennlinien und Betrieb {#curves}
 Das Register **Kennlinien** zeigt, wie die Heizung an einem normalen Tag arbeitet, nicht nur am kältesten. Ein Fenster enthält Heizkurve, Pumpe, Ventile und Überströmventil. Sie öffnen es auch mit **Kennlinien und Einstellung** im Kontextmenü einer Pumpe oder eines Ventils, oder aus deren Eigenschaften. Das Fenster darf neben dem Projekt oder auf dem zweiten Bildschirm stehen.
 
@@ -1015,7 +1094,7 @@ Das Video „Office building in fifteen steps“ (Englisch) zeigt diesen Weg mit
 3. **Erdgeschoss.** Konferenzsaal, Empfang, Technikraum, Serverraum und Büros prüfen. Die 24 Zonen der Fußbodenheizung sind gesetzt.
 4. **Untergeschoss.** Technikraum Heizung, Lüftungszentrale, Löschanlage, Lager, Verpackung und Stellplätze ansehen.
 5. **Heizzentrale.** Die Wärmepumpe aus dem Katalog zuordnen, die Zahl der Geräte in der Kaskade prüfen und die Außeneinheiten auf dem Dach ansehen. Verteiler, Fußbodenheizung und 16 Heizkörper folgen.
-6. **Trassen.** Luftkanäle, Sprinkler, Kabelrinnen und Wasser mit Abhängungen verlegen, danach Fühler, Regler und Kameras (**Elektro und Automation**). Auf dem Dach Lüftungsgerät, PV, Kollektoren und Laufwege prüfen (**Dach und Solar**, **Dach belegen**).
+6. **Trassen.** Luftkanäle, Sprinkler, Kabelrinnen und Wasser mit Abhängungen verlegen. Raumklimageräte und Raumregler (**Lüftung und Klima**), den Füllgrad der Trassen (**Kabeltrassen**) sowie Rettungswege und Brandabschnitte (**Brandschutz**) prüfen. Danach Fühler, Regler und Kameras (**Elektro und Automation**). Auf dem Dach Lüftungsgerät, Außeneinheiten des Raumklimas, PV, Kollektoren und Laufwege prüfen (**Dach und Solar**, **Dach belegen**).
 7. **Kollisionsprüfung.** Die Liste abarbeiten, dann die Wirkung der Toleranz ansehen.
 8. **Stückliste.** Listen für Bauteile, Trassen und Abhängungen lesen und als CSV speichern.
 9. **CAD-Formate.** IFC, DXF, DWG, OBJ und STL ausgeben.

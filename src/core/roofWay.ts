@@ -109,7 +109,7 @@ export function roofExtras(d: Design, geo: Geometry, units: Extra[], plan: Servi
   const gen = b.outdoor?.roof && geo.bodies.find((x) => x.comp === 'gen')?.shape;
   if (gen) { const [min, max] = hullOf(gen); bodies.push({ id: 'gen', min, max }); }
   for (const x of units) if (x.tag === 'unit' && x.storey === top) { const [min, max] = hullOf(x.shapes[0]!); bodies.push({ id: x.id, min, max }); }
-  for (const x of b.fixtures ?? []) if (x.kind === 'airUnit') { const q = bodyOf(d, x); if (q?.storey === top) bodies.push({ id: x.id, min: [q.min[0] - f.ox, q.min[1] - f.oy, q.min[2]], max: [q.max[0] - f.ox, q.max[1] - f.oy, q.max[2]] }); }
+  for (const x of b.fixtures ?? []) if (x.kind === 'airUnit' || x.kind === 'acOutdoor') { const q = bodyOf(d, x); if (q?.storey === top) bodies.push({ id: x.id, min: [q.min[0] - f.ox, q.min[1] - f.oy, q.min[2]], max: [q.max[0] - f.ox, q.max[1] - f.oy, q.max[2]] }); }
   for (const x of bodies) {
     const k = x.max[0] - x.min[0] >= x.max[1] - x.min[1] ? 0 : 1;
     const [len, deep] = [x.max[k]! - x.min[k]!, x.max[1 - k]! - x.min[1 - k]!];
@@ -148,10 +148,41 @@ export function roofExtras(d: Design, geo: Geometry, units: Extra[], plan: Servi
     }
   };
   const heads = roof.fittings.filter((x) => x.item.kind === 'shaft').map((x) => hullOf(x.shape));
+  const cool: { a: Vec3; b: Vec3; r: number; id: string }[] = [];
   for (const p of plan.pieces) if (p.storey === top) {
     const x = b.services!.runs.find((q) => q.id === p.run)!;
+    if (x.sys === 'KMS' || x.sys === 'KMF') { if (Math.abs(p.a[2] - p.b[2]) < 0.02) cool.push({ id: x.id, a: [p.a[0] - f.ox, p.a[1] - f.oy, p.a[2]], b: [p.b[0] - f.ox, p.b[1] - f.oy, p.b[2]], r: x.size[0] / 2000 + (x.insulation ?? 0) / 1000 }); continue; }
     const e = (x.insulation ?? 0) / 500;
     feet(x.id, [p.a[0] - f.ox, p.a[1] - f.oy, p.a[2]], [p.b[0] - f.ox, p.b[1] - f.oy, p.b[2]], x.size[0] / 1000 + e, x.size[1] / 1000 + e);
+  }
+  // Refrigerant pipes lie side by side on two levels and share frames.
+  for (const k of [0, 1] as const) {
+    const lines = cool.filter((x) => (Math.abs(x.a[0] - x.b[0]) >= Math.abs(x.a[1] - x.b[1]) ? 0 : 1) === k).map((x) => ({ ...x, v: x.a[1 - k]!, from: Math.min(x.a[k]!, x.b[k]!), to: Math.max(x.a[k]!, x.b[k]!) })).sort((p, q) => p.v - q.v);
+    while (lines.length) {
+      const set = [lines.shift()!];
+      for (let i = 0; i < lines.length; i++) { const q = lines[i]!; if (set.some((p) => Math.abs(p.v - q.v) < 0.18 && Math.min(p.to, q.to) - Math.max(p.from, q.from) > 0)) { set.push(q); lines.splice(i, 1); i = -1; } }
+      const [from, to] = [Math.min(...set.map((x) => x.from)), Math.max(...set.map((x) => x.to))];
+      if (to - from < 0.8) continue;
+      const n = Math.max(1, Math.ceil((to - from) / FEET));
+      for (let i = 0; i < n; i++) {
+        const spot = from + ((to - from) * (i + 0.5)) / n;
+        // A support stands between the pipes that turn off here.
+        const turns = (q: number) => cool.some((x) => Math.abs(x.a[k]! - x.b[k]!) < 0.02 && Math.abs(x.a[k]! - q) < x.r + 0.14 && Math.max(x.a[1 - k]!, x.b[1 - k]!) > Math.min(...set.map((p) => p.v)) - 0.15 && Math.min(x.a[1 - k]!, x.b[1 - k]!) < Math.max(...set.map((p) => p.v)) + 0.15);
+        const u = [0, 0.12, -0.12, 0.24, -0.24, 0.36, -0.36, 0.5, -0.5, 0.65, -0.65, 0.8, -0.8].map((q) => spot + q).find((q) => !turns(q)) ?? spot;
+        const on = set.filter((x) => x.from < u - 0.1 && x.to > u + 0.1);
+        if (!on.length) continue;
+        const [lo, hi] = [Math.min(...on.map((x) => x.v - x.r)) - 0.03, Math.max(...on.map((x) => x.v + x.r)) + 0.03];
+        const p = (v: number, z: number, du: number): Vec3 => (k ? [v, u + du, z] : [u + du, v, z]);
+        const m = p((lo + hi) / 2, 0, 0);
+        if (heads.some(([q, r]) => m[0] > q[0] - 0.1 && m[1] > q[1] - 0.1 && m[0] < r[0] + 0.1 && m[1] < r[1] + 0.1)) continue;
+        const beams = [...new Set(on.map((x) => Math.round(x.a[2] * 100) / 100))].map((z) => z - Math.max(...on.filter((x) => Math.abs(x.a[2] - z) < 0.02).map((x) => x.r)));
+        const high = Math.max(...beams);
+        const base = ground(m[0], m[1]) + 0.005;
+        const shapes = [...[lo - 0.03, hi].map((v) => box(p(v, base, -0.015), p(v + 0.03, high, 0.015))), ...beams.map((z) => box(p(lo - 0.03, z - 0.03, -0.015), p(hi + 0.03, z, 0.015)))];
+        const key = `foot:ac:${out.length}`;
+        out.push({ id: key, key, trade: 'hanger', tag: 'roof-foot', name: ['Dachstütze für Leitungen', 'Roof support for runs'], storey: top, shapes, material: 'galvanised', clash: 'hanger', near: [...on.map((x) => x.id), ...covers], ifc: ['IFCDISCRETEACCESSORY', '.USERDEFINED.'], list: { spec: `${on.length} × Ø`, qty: 1, unit: 'pcs' } });
+      }
+    }
   }
   // The two pipes of the heat pumps lie above each other for most of the way and share their supports.
   if (b.outdoor?.roof) {

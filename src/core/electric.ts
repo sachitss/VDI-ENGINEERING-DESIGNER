@@ -340,6 +340,7 @@ export const FUNCTIONS: { id: string; name: Pair; needs: Fixture['kind'][][] }[]
   { id: 'light', name: ['Licht nach Anwesenheit', 'Light by presence'], needs: [['presence'], ['light', 'wallLight']] },
   { id: 'heatWindow', name: ['Heizung aus bei offenem Fenster', 'Heating off while a window is open'], needs: [['windowContact'], ['roomController']] },
   { id: 'heatRoom', name: ['Heizung nach Anwesenheit und Zeitplan', 'Heating by presence and schedule'], needs: [['presence'], ['roomController']] },
+  { id: 'acRoom', name: ['Raumklima nach Anwesenheit und Zeitplan', 'Room AC by presence and schedule'], needs: [['acCassette', 'acWall'], ['roomController'], ['presence']] },
   { id: 'shade', name: ['Sonnenschutz nach Wetter', 'Shading by weather'], needs: [['blind'], ['weather']] },
   { id: 'air', name: ['Lüften nach CO₂ und Feuchte', 'Ventilation by CO₂ and humidity'], needs: [['co2']] },
   { id: 'leak', name: ['Meldung bei Wasseraustritt', 'Message on water leak'], needs: [['leak']] },

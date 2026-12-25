@@ -4,6 +4,7 @@ import { unitsOf } from '../core/cascade';
 import { ratingOf, roofOf } from '../core/roof';
 import { ROOF_LEAST, roofPlant, type RoofLeft, type RoofParts } from '../core/roofPlant';
 import type { Solution } from '../core/engine';
+import type { AcLeft } from '../core/roomAc';
 import { OFFICE, OFFICE_LIMITS, officeBuilding, type OfficeOptions, type OfficeResult } from '../core/office';
 import type { P3, RunShape, ServiceRules, ServiceRun, Storey } from '../core/model';
 import { PIPE_SIZES } from '../core/pipes';
@@ -11,6 +12,8 @@ import { editRuns, editServiceRules, lengthOf, massOf, removeRuns, removeTrade, 
 import { planRisers, planStorey, type Left, type ServicePart } from '../core/servicesPlan';
 import { system } from '../core/systems';
 import { fmt } from '../i18n';
+import { TRAY_TYPES, trayOf, TRAYS } from '../core/trays';
+import { ClimatePanel, FirePanel, TrayPanel } from './Planning';
 import { useApp, type RunSpec } from './context';
 import { Dialog } from './Dialog';
 import { Badge, Check, Num, Pick, Row, Text } from './fields';
@@ -44,8 +47,9 @@ export function RunFields() {
 }
 
 const PART: Record<ServicePart, [string, string]> = { air: ['Lüftung: Kanäle, Anschlüsse, Auslässe', 'Air: ducts, branches, outlets'], fire: ['Sprinkler: Hauptleitung, Stränge, Köpfe', 'Sprinklers: main, branches, heads'], tray: ['Kabelrinnen: Starkstrom und Daten getrennt', 'Cable trays: power and data apart'], water: ['Wasser: Kaltwasser und Schmutzwasser der WCs', 'Water: cold water and waste of the restrooms'] };
-const WHY: Record<Left, [string, string]> = {
+const WHY: Record<Left | AcLeft | 'fireNoPlace', [string, string]> = {
   noCorridor: ['kein Flur: die Trassen folgen einem Raum mit der Nutzung Flur', 'no corridor: the runs follow a room used as hall'], narrow: ['Flur schmaler als 2,2 m', 'corridor narrower than 2.2 m'], low: ['Raum zu niedrig für die Schichten', 'room too low for the layers'],
+  fireNoPlace: ['kein freier Platz für ein Teil des Brandschutzes', 'no free place for a fire safety part'], acNoRoute: ['Raumklimagerät ohne Leitungsweg im Flur', 'room AC unit without a pipe way in the corridor'], acNoPlace: ['kein freier Platz für das Raumklimagerät', 'no free place for the room AC unit'], acNoDrain: ['Kondensat ohne Anschluss an das Abwasser', 'condensate without connection to the waste water'], acNoRoof: ['Kältemittelleitungen auf das Dach fehlen', 'refrigerant pipes to the roof are missing'],
   noShaft: ['kein Schacht am Flur: Trassen enden im Flur', 'no shaft beside the corridor: runs end in the corridor'], dry: ['ohne Sprinkler, weil Wasser dort schadet', 'no sprinklers because water does harm there'], away: ['liegt nicht am Flur', 'is not beside the corridor'], noWall: ['keine freie Wand für die Leitung', 'no free wall for the pipe'],
 };
 /** What the automatic layout could not do, in words. */
@@ -56,6 +60,9 @@ export function serviceProps(sol: Solution, id: string): (() => ReactNode) | nul
   if (!sol.design.building) return null;
   if (id === 'services') return () => <Manager />;
   if (id === 'roofplant') return () => <RoofPlantProps />;
+  if (id === 'hvac') return () => <ClimatePanel />;
+  if (id === 'trays') return () => <TrayPanel />;
+  if (id === 'firesafe') return () => <FirePanel />;
   if (sol.design.building.services?.runs.some((x) => x.id === id)) return () => <RunProps ids={[id]} />;
   if (sol.services.hangers.some((x) => x.id === id)) return () => <HangerProps id={id} />;
   if (sol.services.seals.some((x) => x.id === id)) return () => <SealProps id={id} />;
@@ -66,6 +73,8 @@ const ROOF_WHY: Record<RoofLeft, [string, string]> = {
   roofSmall: [`Automatisch erst ab ${ROOF_LEAST[0]} × ${ROOF_LEAST[1]} m Flachdach; auf kleineren Dächern einzeln platzieren`, `automatic only from a flat roof of ${ROOF_LEAST[0]} × ${ROOF_LEAST[1]} m; place the parts one by one on smaller roofs`],
   roofNoUnits: ['keine Außeneinheit im Projekt', 'no outdoor unit in the project'], roofNoDucts: ['Zuluft und Abluft im obersten Geschoss und Steigkanäle fehlen', 'supply and extract air on the top storey and risers are missing'],
   roofNoTank: ['Kollektoren brauchen einen Warmwasserspeicher', 'collectors need a hot water tank'], roofFull: ['nicht alles passt auf das Dach', 'not everything fits on the roof'],
+  acNoRoute: ['Raumklimagerät ohne Leitungsweg im Flur', 'room AC unit without a pipe way in the corridor'], acNoPlace: ['kein freier Platz für das Raumklimagerät', 'no free place for the room AC unit'],
+  acNoDrain: ['Kondensat ohne Anschluss an das Abwasser', 'condensate without connection to the waste water'], acNoRoof: ['Kältemittelleitungen auf das Dach fehlen', 'refrigerant pipes to the roof are missing'],
 };
 /** Heat pumps, air handling unit, collectors and PV on a flat roof. */
 function RoofPlantProps() {
@@ -74,12 +83,12 @@ function RoofPlantProps() {
   const d = sol.design;
   const b = d.building!;
   const roof = roofOf(d);
-  const [want, setWant] = useState<RoofParts>({ units: true, air: true, pv: true, thermal: true });
+  const [want, setWant] = useState<RoofParts>({ units: true, air: true, ac: true, pv: true, thermal: true });
   const [note, setNote] = useState('');
   const air = (b.fixtures ?? []).filter((x) => x.kind === 'airUnit' && x.storey === ROOF_ID);
   const of = (kind: 'pv' | 'thermal') => roof?.solar.filter((x) => x.field.kind === kind) ?? [];
-  const has: Record<keyof RoofParts, boolean> = { units: !!b.outdoor?.roof, air: air.length > 0, pv: of('pv').length > 0, thermal: of('thermal').length > 0 };
-  const label: Record<keyof RoofParts, [string, string]> = { units: ['Außeneinheiten der Wärmepumpen in einer Reihe', 'Outdoor units of the heat pumps in one row'], air: ['Lüftungsgerät am Schachtkopf mit Steigkanälen', 'Air handling unit at the shaft head with risers'], pv: ['PV auf den freien Flächen', 'PV on the free areas'], thermal: ['Kollektoren mit Anschluss an den Speicher', 'Collectors connected to the tank'] };
+  const has: Record<keyof RoofParts, boolean> = { units: !!b.outdoor?.roof, air: air.length > 0, ac: (b.fixtures ?? []).some((x) => x.kind === 'acOutdoor' && x.storey === ROOF_ID), pv: of('pv').length > 0, thermal: of('thermal').length > 0 };
+  const label: Record<keyof RoofParts, [string, string]> = { units: ['Außeneinheiten der Wärmepumpen in einer Reihe', 'Outdoor units of the heat pumps in one row'], air: ['Lüftungsgerät am Schachtkopf mit Steigkanälen', 'Air handling unit at the shaft head with risers'], ac: ['Außeneinheiten der Raumklimageräte, je Geschoss eine', 'Outdoor units of the room AC, one for each storey'], pv: ['PV auf den freien Flächen', 'PV on the free areas'], thermal: ['Kollektoren mit Anschluss an den Speicher', 'Collectors connected to the tank'] };
   const parts = Object.keys(label) as (keyof RoofParts)[];
   const lay = () => {
     const r = roofPlant(d, lang, Object.fromEntries(parts.map((p) => [p, want[p] && !has[p]])) as unknown as RoofParts);
@@ -191,6 +200,7 @@ export function RunProps({ ids }: { ids: string[] }) {
     {list.every((q) => q.shape === x.shape) && <>
       <Pick label={t('System', 'System')} value={x.sys} options={RUN_SYSTEMS[x.shape].map((q) => { const y = system(d.library, q); return [q, `${y.code}  ${y.name[k]}`] as const; })} onChange={(sys) => set({ sys })} />
       <Pick label={t('Größe', 'Size')} value={sizeKey(x)} options={withOwn(sizeOptions(x.shape), x)} onChange={(v) => set(sizeFrom(v))} />
+      {x.shape === 'tray' && <Pick label={t('Bauart', 'Build')} value={trayOf(x)} options={TRAY_TYPES.map((q) => [q, TRAYS[q].name[k]] as const)} onChange={(tray) => set({ tray })} />}
       {(x.shape === 'duct' || x.shape === 'tray') && <div className="grid2"><Num label={t('Breite', 'Width')} unit="mm" value={x.size[0]} min={50} max={3000} onChange={(v) => set({ size: [v!, x.size[1]] })} /><Num label={t('Höhe', 'Height')} unit="mm" value={x.size[1]} min={30} max={2000} onChange={(v) => set({ size: [x.size[0], v!] })} /></div>}
       {x.shape !== 'tray' && x.shape !== 'busway' && <Num label={t('Dämmung', 'Insulation')} unit="mm" value={x.insulation ?? 0} max={200} onChange={(v) => set({ insulation: v || undefined })} />}
     </>}
@@ -254,6 +264,8 @@ export function OfficeDialog({ onClose, onMake }: { onClose: () => void; onMake:
       </div>
       <Check label={t('Heizung: 24 Zonen Fußbodenheizung im Erdgeschoss, Heizkörper in den WCs', 'Heating: 24 zones of floor heating on the ground floor, radiators in the restrooms')} checked={o.heating} onChange={(heating) => set({ heating })} />
       <Check label={t('Trassen: Lüftung, Sprinkler, Kabelrinnen, Wasser, mit Abhängungen', 'Services: air, sprinklers, cable trays, water, with hangers')} checked={o.services} onChange={(services) => set({ services })} />
+      <Check label={t('Raumklima: Geräte und Raumregler nach Fläche und Nutzung der Räume', 'Room AC: units and room controllers sized by area and use of the rooms')} checked={o.cooling} onChange={(cooling) => set({ cooling })} />
+      <Check label={t('Brandschutz: Abschnitte, Rettungswege, Brandschutzklappen, Zeichen und Sicherheitsleuchten', 'Fire safety: compartments, escape routes, fire dampers, signs and emergency lights')} checked={o.fire} onChange={(fire) => set({ fire })} />
       <Check label={t('Einrichtung: Tische, Stühle, Regale', 'Furniture: desks, chairs, racks')} checked={o.furniture} onChange={(furniture) => set({ furniture })} />
       <Check label={t('Dach: Wärmepumpen, zweites Lüftungsgerät, PV und Kollektoren mit Laufwegen', 'Roof: heat pumps, second air handling unit, PV and collectors with walkways')} checked={o.roof} onChange={(roof) => set({ roof })} />
       {drawn > 0 && <Check label={t('Importierte Zeichnung unter das Erdgeschoss übernehmen', 'Keep the imported drawing under the ground floor')} checked={keep} onChange={setKeep} />}

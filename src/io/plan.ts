@@ -129,6 +129,8 @@ export function planOf(s: Solution, storey: number, lang: Lang, o: { loops?: boo
         const [a, c] = [r[i - 1]!, r[i]!];
         const flat = Math.abs(a[2] - c[2]) < 0.01;
         if (flat && a[2] > low && a[2] < z0 + st.height + 0.01) { if (!run.length) run.push([a[0] + f.ox, a[1] + f.oy]); run.push([c[0] + f.ox, c[1] + f.oy]); continue; }
+        // A piece on another storey ends the line here.
+        if (flat) { flush(); continue; }
         if (!flat && Math.min(a[2], c[2]) < z0 && Math.max(a[2], c[2]) > z0 + st.height) { flush(); out.push({ layer, t: 'circle', c: [a[0] + f.ox, a[1] + f.oy], r: od, id, fill: true, sys }); }
         else if (!flat && run.length === 0 && Math.abs(a[2] - c[2]) > 1 && Math.max(a[2], c[2]) > low && Math.min(a[2], c[2]) < z0 + st.height) out.push({ layer, t: 'circle', c: [a[0] + f.ox, a[1] + f.oy], r: od, id, sys });
       }
@@ -171,7 +173,7 @@ function marksOf(s: Solution, storey: number, dims: boolean, show: Partial<Recor
   const out: Shape2[] = [];
   for (const x of s.extras) if (x.storey === storey && show[x.trade] !== false) for (const m of x.marks ?? []) {
     if (m.t === 'text' && x.trade === 'stair' && !dims) continue;
-    const at = { layer: TRADE_LAYER[x.trade], id: x.id };
+    const at = { layer: x.tag === 'unit' ? 'EQUIPMENT' as const : TRADE_LAYER[x.trade], id: x.id };
     if (m.t !== 'poly') { out.push({ ...at, ...m }); continue; }
     const { sys, ...rest } = m;
     out.push({ ...at, ...rest, ...(m.close && { fill: !!m.fill }), ...(sys && { sys: system(s.design.library, sys) }) });
@@ -217,7 +219,7 @@ function roofPlan(s: Solution, lang: Lang, o: { frame?: boolean; dims?: boolean 
     // Heat pumps on the roof with their pipes to the shaft.
     if (b.outdoor?.roof) {
       const g = s.geo.bodies.find((x) => x.comp === 'gen')?.shape;
-      if (g?.type === 'box') { poly('EQUIPMENT', [[g.min[0], g.min[1]], [g.max[0], g.min[1]], [g.max[0], g.max[1]], [g.min[0], g.max[1]]], 'gen', true); out.push({ layer: 'EQUIPMENT', t: 'text', at: at([(g.min[0] + g.max[0]) / 2, (g.min[1] + g.max[1]) / 2]), text: lang === 'de' ? 'AE 1' : 'HP 1', size: 0.22, bold: true, id: 'gen' }); }
+      if (g?.type === 'box') { poly('EQUIPMENT', [[g.min[0], g.min[1]], [g.max[0], g.min[1]], [g.max[0], g.max[1]], [g.min[0], g.max[1]]], 'gen', true); out.push({ layer: 'EQUIPMENT', t: 'text', at: at([(g.min[0] + g.max[0]) / 2, (g.min[1] + g.max[1]) / 2]), text: 'HP 1', size: 0.2, bold: true, id: 'gen' }); }
       const deck = roofLevel(b) ?? Infinity;
       for (const [id, pts] of s.geo.routes) {
         const p = s.net.pipes.get(id);
@@ -253,7 +255,7 @@ const INK: Record<Layer, [stroke: string, fill: string, width: number, colour: n
   STAIR: ['#6d5a45', '#efe7db', 0.012, TRADE_ACI.STAIR], SOLAR_CIRCUIT: ['#c2570c', '#f7d9bf', 0.02, TRADE_ACI.SOLAR_CIRCUIT], POWER: ['#a86a00', '#ffefc2', 0.016, TRADE_ACI.POWER], AUTOMATION: ['#6a3fa0', '#e6daf5', 0.016, TRADE_ACI.AUTOMATION],
   SECURITY: ['#b3261e', '#f9d5d2', 0.016, TRADE_ACI.SECURITY], DATA: ['#1b7a4b', '#cfeedd', 0.016, TRADE_ACI.DATA], GARAGE: ['#5b6b52', '#e3eadd', 0.016, TRADE_ACI.GARAGE], CONNECTION: ['#c8402f', '#c8402f', 0.03, TRADE_ACI.CONNECTION],
   FIRE: ['#c1121f', '#f9d5d2', 0.02, TRADE_ACI.FIRE], AIR: ['#2f7de0', '#dbe9fb', 0.016, TRADE_ACI.AIR], WATER: ['#1f7f46', '#dff2e5', 0.018, TRADE_ACI.WATER], CABLE_TRAY: ['#c25a10', '#fbe3cf', 0.014, TRADE_ACI.CABLE_TRAY],
-  HANGER: ['#5f6d74', '#5f6d74', 0.012, TRADE_ACI.HANGER], FURNITURE: ['#a08a6a', '#f6efe4', 0.01, TRADE_ACI.FURNITURE],
+  HANGER: ['#5f6d74', '#5f6d74', 0.012, TRADE_ACI.HANGER], FURNITURE: ['#a08a6a', '#f6efe4', 0.01, TRADE_ACI.FURNITURE], ESCAPE_ROUTE: ['#00844a', '#00844a', 0.04, TRADE_ACI.ESCAPE_ROUTE],
 };
 export const LAYERS = Object.keys(INK) as Layer[];
 export const colourOf = (l: Layer): number => INK[l][3];

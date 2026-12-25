@@ -17,7 +17,7 @@ describe.each([['English', english], ['German', german]])('%s manual', (_, all) 
     for (const c of all) for (const b of c.blocks) if (b.kind === 'table') for (const r of b.rows) expect(r.length, `${c.title}: ${r.join(' | ')}`).toBe(b.head.length);
   });
   it('has a chapter for the tabs of the ribbon', () => {
-    for (const id of ['home', 'insert', 'building', 'roof', 'electric', 'curves', 'modify', 'vdi', 'io', 'drawings', 'sheets', 'present', 'measure', 'view', 'help']) expect(all.some((c) => c.id === id), id).toBe(true);
+    for (const id of ['home', 'insert', 'building', 'roof', 'electric', 'hvac', 'trays', 'firesafe', 'curves', 'modify', 'vdi', 'io', 'drawings', 'sheets', 'present', 'measure', 'view', 'help']) expect(all.some((c) => c.id === id), id).toBe(true);
   });
   it('leaves no Markdown in the text', () => {
     for (const c of all) for (const b of c.blocks) if (b.kind === 'text') expect(b.text).not.toMatch(/^[#>|!-]/);

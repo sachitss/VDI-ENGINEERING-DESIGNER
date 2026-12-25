@@ -339,6 +339,8 @@ export interface HouseRoom {
   id: string; name: string; use: RoomUse; x: number; y: number; l: number; w: number;
   /** Heat demand per floor area in W/m², entered by the engineer. Not a heat load calculation. */
   demand: number;
+  /** Own fire compartment. Absent = after the use of the room. */
+  cell?: boolean;
 }
 export type DoorType = 'swing' | 'double' | 'front' | 'slide' | 'pocket' | 'fold' | 'terrace' | 'sectional' | 'roller' | 'swingGate';
 export type WindowType = 'turnTilt' | 'sashes' | 'fixed' | 'strip' | 'floorLength' | 'cellar';
@@ -426,6 +428,8 @@ export interface Building {
   fixtures?: Fixture[];
   /** Pipes, ducts and trays beside the heating. Absent while there are none. */
   services?: Services;
+  /** Fire safety layout: compartments, escape routes, dampers. Absent until it is planned. */
+  fire?: FireSafety;
   /** Values that differ from the usual ones. */
   electric?: Partial<Electric>;
   /** Where the house stands. Absent until it is entered. */
@@ -508,8 +512,8 @@ export type AutoKind = 'station' | 'roomController' | 'presence' | 'windowContac
 export type SafeKind = 'alarmPanel' | 'smoke' | 'heatDetector' | 'coDetector' | 'callPoint' | 'siren' | 'motion' | 'doorContact' | 'camera' | 'intercom' | 'reader';
 export type DataKind = 'rack' | 'outlet' | 'tv' | 'accessPoint' | 'recorder';
 export type GarageKind = 'car' | 'gateDrive' | 'workbench' | 'cabinet' | 'heavyRack' | 'tyreRack' | 'ceilingRack' | 'bikes' | 'drain' | 'garageVent' | 'bollard';
-export type FireKind = 'sprinkler' | 'fireTank' | 'firePumps' | 'alarmValve' | 'hoseCabinet' | 'extinguisher' | 'fireDetector' | 'firePanel';
-export type AirKind = 'airSupply' | 'airExtract' | 'airUnit' | 'airGrille';
+export type FireKind = 'exitSign' | 'exitSignHang' | 'escapeLight' | 'escapePlan' | 'sprinkler' | 'fireTank' | 'firePumps' | 'alarmValve' | 'hoseCabinet' | 'extinguisher' | 'fireDetector' | 'firePanel';
+export type AirKind = 'airSupply' | 'airExtract' | 'airUnit' | 'airGrille' | 'acCassette' | 'acWall' | 'acOutdoor';
 export type WaterKind = 'toilet' | 'urinal' | 'basin' | 'waterHeater' | 'lifting' | 'waterEntry';
 export type OfficeKind = 'desk' | 'meetingTable' | 'chairs' | 'counter' | 'serverRack' | 'packTable' | 'palletRack' | 'liftCar';
 export type FixtureKind = PowerKind | AutoKind | SafeKind | DataKind | GarageKind | FireKind | AirKind | WaterKind | OfficeKind;
@@ -527,6 +531,8 @@ export interface ServiceRun {
   dn?: number;
   /** Axis in building coordinates, m; height above the floor of the storey. */
   pts: P3[];
+  /** Build of a tray. Absent = perforated. */
+  tray?: TrayType;
   /** mm around the run. */
   insulation?: number;
   /** false = no hangers, e.g. a pipe in a shaft or on the floor. */
@@ -550,9 +556,25 @@ export interface ServiceRules {
   mainSpeed: number; branchSpeed: number; airPerson: number;
   /** Clear distance between power and data tray, m. */
   trayGap: number;
+  /** Cooling load in W/m² by use of the room, and the share of the units that run at the same time. */
+  coolLoad: Partial<Record<RoomUse, number>>; coolShare: number;
   /** Hangers, pipe labels and fire stops are planned. */
   hangers: boolean; labels: boolean;
+  /** New cable trays: build, width for power and data, side height in mm, and the share of the cross-section that cables may fill, %. */
+  trayType: TrayType; trayPower: number; trayData: number; trayHeight: number; trayFill: number;
 }
+/** Build of a cable tray. */
+export type TrayType = 'perforated' | 'ladder' | 'mesh' | 'trunking';
+/** Values of the fire safety layout. The engineer sets them for the project and the state it stands in. */
+export interface FireRules {
+  /** Longest way from any place in a room to a stairwell or to the outside, and to the next extinguisher, m. */
+  route: number; extinguisher: number;
+  /** Floor area per detector, m², and distance of the emergency lights in corridors, m. */
+  detector: number; lights: number;
+  /** Fire resistance in minutes of the walls round separated rooms. */
+  minutes: number;
+}
+export interface FireSafety { rules?: Partial<FireRules> }
 export interface Services { runs: ServiceRun[]; rules?: Partial<ServiceRules> }
 /** One device or part in the house. Absent values are the usual ones of its kind or not known. */
 export interface Fixture {
@@ -565,6 +587,8 @@ export interface Fixture {
   size?: P3;
   /** Load from the data sheet, W. */
   watts?: number | null;
+  /** Room AC: nominal cooling capacity, kW. */
+  cool?: number;
   /** Own circuit name. Absent = shared out automatically. */
   circuit?: string;
   /** Fuse, A, and conductor, mm², of the circuit it belongs to. Absent = automatic. */

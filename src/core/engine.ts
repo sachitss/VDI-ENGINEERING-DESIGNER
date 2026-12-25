@@ -12,6 +12,7 @@ import { buildNetwork } from './network';
 import { linkExtras } from './links';
 import { openingExtras } from './doors';
 import { fixtureExtras } from './electric';
+import { fireExtras } from './fireSafety';
 import { planServices, serviceExtras, type ServicePlan } from './services';
 import { roofExtras } from './roofWay';
 import { solarExtras } from './solarLoop';
@@ -42,7 +43,7 @@ export function solve(design: Design): Solution {
   const hyd: Hydraulics = none ? { sections: new Map(), comps: new Map(), consumers: new Map(), pumps: new Map() } : full;
   const services = planServices(design, net, geo, sizes);
   const units = cascadeExtras(design, geo, sizes);
-  const extras = [...stairExtras(design), ...linkExtras(design, net, geo, sizes), ...solarExtras(design, geo, sizes), ...fixtureExtras(design), ...openingExtras(design), ...units, ...roofExtras(design, geo, units, services), ...serviceExtras(design, net, geo, sizes, services)];
+  const extras = [...stairExtras(design), ...linkExtras(design, net, geo, sizes), ...solarExtras(design, geo, sizes), ...fixtureExtras(design), ...openingExtras(design), ...fireExtras(design), ...units, ...roofExtras(design, geo, units, services), ...serviceExtras(design, net, geo, sizes, services)];
   const clashes = findClashes(design, net, geo, sizes, extras);
   const devices = devicesOf(design, net, geo);
   const placeholders = geo.free.some((x) => !x.detail && x.basis === 'placeholder');

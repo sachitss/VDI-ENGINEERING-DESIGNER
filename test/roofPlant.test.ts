@@ -51,7 +51,8 @@ describe('equipment on the flat roof', () => {
     expect(up.map((x) => x.sys).sort()).toEqual(['ABL', 'ZUL']);
     const unit = b.fixtures!.find((x) => x.kind === 'airUnit' && x.storey === ROOF_ID)!;
     for (const x of up) { expect(x.pts.at(-1)![1]).toBeCloseTo(unit.y - 1.05, 2); expect(s.services.near.get(x.id)?.has(unit.id)).toBe(true); }
-    expect(s.services.seals.filter((x) => x.storey === b.storeys.length)).toHaveLength(2);
+    const seals = s.services.seals.filter((x) => x.storey === b.storeys.length);
+    expect(seals.filter((x) => up.some((r) => r.id === x.run))).toHaveLength(2);
   });
   it('connects the collectors to the tank and brings hot water to the basins', () => {
     const loop = solarLoopOf(s.design, s.geo, s.sizes)!;
@@ -80,7 +81,7 @@ describe('equipment on the flat roof', () => {
   });
   it('lays out the roof of an office building that was made without it', () => {
     const plain = officeBuilding('en', { floors: 2, roof: false }).design;
-    expect(plain.building!.fixtures!.some((x) => x.storey === ROOF_ID)).toBe(false);
+    expect(plain.building!.fixtures!.some((x) => x.storey === ROOF_ID && x.kind !== 'acOutdoor')).toBe(false);
     const r = roofPlant(plain, 'en', { units: true, air: true, pv: true, thermal: true });
     expect(r.left).toEqual(['roofNoTank']);
     const t = solve(r.design);

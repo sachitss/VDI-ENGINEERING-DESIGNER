@@ -7,7 +7,7 @@ import { system, type Library, type Pair } from './systems';
  * One description for everything that stands in the building beside the heating plant: stairs, the solar circuit,
  * electrical devices and more. The plan, the 3D view, the clash test, the lists and all exports read the same entries.
  */
-export type Trade = 'opening' | 'stair' | 'solar' | 'power' | 'auto' | 'safe' | 'data' | 'garage' | 'link' | 'fire' | 'air' | 'water' | 'tray' | 'hanger' | 'office';
+export type Trade = 'opening' | 'stair' | 'solar' | 'power' | 'auto' | 'safe' | 'data' | 'garage' | 'link' | 'fire' | 'air' | 'water' | 'tray' | 'hanger' | 'office' | 'escape';
 /** Symbol in the floor plan, in building coordinates. */
 export type Mark =
   | { t: 'poly'; pts: P2[]; close?: boolean; fill?: boolean; dash?: boolean; width?: number; /** System that gives the colour. */ sys?: string }

@@ -56,7 +56,7 @@ const put = (sp: Spine, u: number, c: number, z: number): P3 => { const v = sp.z
 /** Places across the corridor, m from the wall at the shaft. */
 export const LANE = { supply: 0.325, fire: 0.75, power: 1.1, data: 1.6, extract: 0.325 };
 /** Risers in the shaft room: u from its corner, c into the room (negative). */
-export const RISER = { supply: [1.15, -2.4], extract: [2.65, -2.4], fire: [3.4, -3.8], power: [0.3, -1.1], data: [0.75, -0.7], busway: [0.2, -1.7] } as const;
+export const RISER = { supply: [1.15, -2.4], extract: [2.65, -2.4], fire: [3.4, -3.8], power: [0.3, -1.1], data: [0.68, -0.7], busway: [0.2, -1.7], ac: [1.8, -3] } as const;
 export interface Levels { duct: number; h: number; cross: number; crossH: number; tray: number }
 /** Heights for the layers above a corridor: ducts on top, crossing branches below them, trays at the bottom. */
 export function levelsFor(s: Storey, mainFlow: number, rules: ServiceRules, top = s.height - 0.1): Levels {
@@ -64,7 +64,23 @@ export function levelsFor(s: Storey, mainFlow: number, rules: ServiceRules, top 
   const crossH = mainFlow > 2000 ? 0.25 : 0.14;
   const low = top - h / 1000;
   const cross = low - crossH / 2 - 0.035;
-  return { duct: low + h / 2000, h, cross, crossH, tray: cross - crossH / 2 - 0.05 };
+  return { duct: low + h / 2000, h, cross, crossH, tray: r3(cross - crossH / 2 - 0.055) };
+}
+
+/** Heights above the corridor of a storey, as its automatic layout uses them. */
+export function layersOf(b: Building, s: Storey, sp: Spine): Levels {
+  const rules = serviceRules(b);
+  const split = sp.shaft ? (sp.along ? sp.shaft.y : sp.shaft.x) + RISER.supply[0] : sp.from;
+  const sums = { w: [0, 0], e: [0, 0] };
+  for (const r of s.rooms) {
+    if (r === sp.room) continue;
+    const beside = sp.along ? Math.abs(r.x + r.l - sp.room.x) < 0.02 || Math.abs(r.x - sp.room.x - sp.room.l) < 0.02 : Math.abs(r.y + r.w - sp.room.y) < 0.02 || Math.abs(r.y - sp.room.y - sp.room.w) < 0.02;
+    if (!beside) continue;
+    const q = airOf(r, rules);
+    const m = (sp.along ? r.y + r.w / 2 : r.x + r.l / 2) < split ? sums.w : sums.e;
+    m[0]! += q.supply; m[1]! += q.extract;
+  }
+  return levelsFor(s, Math.max(...sums.w, ...sums.e, 1), rules);
 }
 
 export function planStorey(design: Design, storey: string, parts: readonly ServicePart[], lang: 'de' | 'en'): Planned | null {
@@ -106,16 +122,15 @@ export function planStorey(design: Design, storey: string, parts: readonly Servi
   const total = air.reduce((q, x) => q + x.supply, 0);
   /** Mains leave the shaft to both sides. */
   const split = corner === null ? sp.from : corner + RISER.supply[0];
-  const west = air.filter((x) => x.x.u0 + x.x.lu / 2 < split);
-  const east = air.filter((x) => x.x.u0 + x.x.lu / 2 >= split);
+  const [west, east] = [air.filter((x) => x.x.u0 + x.x.lu / 2 < split), air.filter((x) => x.x.u0 + x.x.lu / 2 >= split)];
   const sum = (list: typeof air, k: 'supply' | 'extract') => list.reduce((q, x) => q + x[k], 0);
-  const lv = levelsFor(s, Math.max(...[west, east].flatMap((l) => [sum(l, 'supply'), sum(l, 'extract')]), 1), rules);
+  const lv = layersOf(b, s, sp);
   const ceiling = s.ceiling ?? s.height;
   if (s.ceiling && lv.tray - 0.03 - 0.041 < s.ceiling) { left.push({ why: 'low', room: s.name }); return done(); }
   if (corner === null) left.push({ why: 'noShaft', room: s.name });
   /** Ways across the corridor below the ducts: u and half width. New ones keep away from those that are there. */
   const taken: [number, number][] = [];
-  if (corner !== null) { if (parts.includes('tray')) taken.push([corner + RISER.data[0], 0.1]); if (parts.includes('air')) taken.push([corner + RISER.extract[0], widthFor(sum([...west, ...east], 'extract'), rules.mainSpeed * 1.1, Math.round(lv.crossH * 1000)) / 2000]); if (parts.includes('fire')) taken.push([corner + RISER.fire[0], 0.06]); }
+  if (corner !== null) { if (parts.includes('tray')) taken.push([corner + RISER.data[0], rules.trayData / 2000 + 0.09]); if (parts.includes('air')) taken.push([corner + RISER.extract[0], widthFor(sum([...west, ...east], 'extract'), rules.mainSpeed * 1.1, Math.round(lv.crossH * 1000)) / 2000]); if (parts.includes('fire')) taken.push([corner + RISER.fire[0], 0.06]); }
   const freeAt = (u: number, half: number, more: [number, number][] = []): number => {
     const ok = (v: number) => ![...taken, ...more].some(([w, h]) => Math.abs(w - v) < h + half + 0.05);
     for (let i = 0; i <= 14; i++) for (const v of [u + i * 0.05, u - i * 0.05]) if (ok(v)) return r3(v);
@@ -214,13 +229,14 @@ export function planStorey(design: Design, storey: string, parts: readonly Servi
   }
 
   // ---- Cable trays: power and data apart ----
-  if (parts.includes('tray')) for (const [k, sys, wide, de, en] of [['power', 'ELT', 300, 'Trasse Starkstrom', 'Power tray'], ['data', 'IT', 200, 'Trasse Daten', 'Data tray']] as const) {
-    const c = k === 'power' ? LANE.power : LANE.power + 0.15 + rules.trayGap + 0.1;
+  if (parts.includes('tray')) for (const [k, sys, wide, de, en] of [['power', 'ELT', rules.trayPower, 'Trasse Starkstrom', 'Power tray'], ['data', 'IT', rules.trayData, 'Trasse Daten', 'Data tray']] as const) {
+    const c = k === 'power' ? LANE.power : LANE.power + rules.trayPower / 2000 + rules.trayGap + rules.trayData / 2000;
     const name = t(`${de} ${s.name}`, `${en} ${s.name}`);
-    run({ sys, shape: 'tray', size: [wide, 60], name, pts: [put(sp, sp.from + 0.4, c, lv.tray), put(sp, sp.to - 0.4, c, lv.tray)] });
+    const tray = { sys, shape: 'tray' as const, size: [wide, rules.trayHeight] as [number, number], name, ...(rules.trayType !== 'perforated' && { tray: rules.trayType }) };
+    run({ ...tray, pts: [put(sp, sp.from + 0.4, c, lv.tray), put(sp, sp.to - 0.4, c, lv.tray)] });
     if (corner === null) continue;
     const [u, r] = [corner + RISER[k][0], RISER[k][1]];
-    run({ sys, shape: 'tray', size: [wide, 60], name, pts: k === 'power' ? [put(sp, u, r, lv.tray), put(sp, u, c, lv.tray)] : [put(sp, u, r, lv.cross), put(sp, u, c, lv.cross), put(sp, u, c, lv.tray)] });
+    run({ ...tray, pts: k === 'power' ? [put(sp, u, r, lv.tray), put(sp, u, c, lv.tray)] : [put(sp, u, r, lv.cross), put(sp, u, c, lv.cross), put(sp, u, c, lv.tray)] });
   }
 
   // ---- Water and waste in the wall between two sanitary rooms ----
@@ -319,7 +335,7 @@ export function planRisers(design: Design, lang: 'de' | 'en', only?: 'air'): { d
   const t = (de: string, en: string) => (lang === 'de' ? de : en);
   const rules = serviceRules(b);
   const { levels } = frameOf(b);
-  const ends: Record<keyof typeof RISER, { i: number; z: number; sp: Spine; flow: number }[]> = { supply: [], extract: [], fire: [], power: [], data: [], busway: [] };
+  const ends: Record<keyof typeof RISER, { i: number; z: number; sp: Spine; flow: number }[]> = { supply: [], extract: [], fire: [], power: [], data: [], busway: [], ac: [] };
   b.storeys.forEach((s, i) => {
     const sp = spineOf(b, s);
     if (!sp?.shaft) return;
@@ -370,8 +386,9 @@ export function planRisers(design: Design, lang: 'de' | 'en', only?: 'air'): { d
   }
   if (only !== 'air') {
   add('fire', { ...pipe('SPR', 100), name: t('Sprinkler-Steigleitung', 'Sprinkler riser') });
-  add('power', { sys: 'ELT', shape: 'tray', size: [300, 60], name: t('Steigetrasse Starkstrom', 'Power tray riser') });
-  add('data', { sys: 'IT', shape: 'tray', size: [200, 60], name: t('Steigetrasse Daten', 'Data tray riser') });
+  const build = rules.trayType !== 'perforated' && { tray: rules.trayType };
+  add('power', { sys: 'ELT', shape: 'tray', ...build, size: [rules.trayPower, rules.trayHeight], name: t('Steigetrasse Starkstrom', 'Power tray riser') });
+  add('data', { sys: 'IT', shape: 'tray', ...build, size: [rules.trayData, rules.trayHeight], name: t('Steigetrasse Daten', 'Data tray riser') });
   if (ends.power.length > 1) add('busway', { sys: 'ELT', shape: 'busway', size: [150, 100], name: t('Stromschiene Steigebereich', 'Busway riser') }, ends.power);
   }
   b.services.runs.push(...runs);

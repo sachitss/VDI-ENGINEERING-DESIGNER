@@ -1,3 +1,4 @@
+import { FIRE_PARTS, planFire } from './fireSafety';
 import { addHeater, addOutdoor, DEMAND, emptyHouse, onRoomWall, roomAt } from './building';
 import { cloneDesign } from './edit';
 import { equip, FIXTURES, seatOf } from './fixtures';
@@ -6,6 +7,7 @@ import { setRoof } from './roof';
 import { roofPlant } from './roofPlant';
 import { LANE, onSpine, pipe, planHall, planRisers, planStorey, RISER, spineOf, widthFor, type ServicePart } from './servicesPlan';
 import { serviceRules, tidy } from './services';
+import { acOnRoof, planAc } from './roomAc';
 import { newStair } from './stairs';
 import { uid } from './template';
 
@@ -23,8 +25,12 @@ export interface OfficeOptions {
   heating: boolean; furniture: boolean; services: boolean;
   /** Heat pumps, a second air handling unit, PV and collectors on the flat roof. */
   roof: boolean;
+  /** Room AC units with controllers, sized by area and use of the room. */
+  cooling: boolean;
+  /** Fire compartments, escape routes, dampers, signs and emergency lights. */
+  fire: boolean;
 }
-export const OFFICE: OfficeOptions = { floors: 8, module: 3.6, units: 5, heating: true, furniture: true, services: true, roof: true };
+export const OFFICE: OfficeOptions = { floors: 8, module: 3.6, units: 5, heating: true, furniture: true, services: true, roof: true, cooling: true, fire: true };
 export const OFFICE_LIMITS = { floors: [1, 12], module: [3.6, 4.5], units: [1, 10] } as const;
 
 const r1 = (v: number) => Math.round(v * 10) / 10;
@@ -228,6 +234,8 @@ export function officeBuilding(lang: 'de' | 'en', options: Partial<OfficeOptions
     const n = Math.max(1, Math.round(r.l / 7.2));
     for (let i = 0; i < n; i++) { put('fireDetector', r.x + (r.l * (i + 0.5)) / n + (n > 1 ? 0.6 : 0.7), r.y + 3.9); if (['office', 'meeting', 'conference', 'reception'].includes(r.use)) put('presence', r.x + (r.l * (i + 0.5)) / n + (n > 1 ? 0.6 : 0.7), r.y + 3.1); }
   }
+  let units = 0;
+  if (o.cooling) for (const s of [d.building!.storeys[1]!, d.building!.storeys[2]!]) { const r = planAc(d, s.id, lang); if (r) { d = r.design; units += r.units; left.push(...r.left); } }
   // Heating before the copies, so that the copies bring their radiators along.
   if (o.heating) d = heating(d, lang, o, { hall: hall.id, lobby: lobby.id, clean: clean.id, tech: egTech.id, offices: egOffices.map((r) => r.id), wc: egWc.map((r) => r.id), upper: wc.map((r) => r.id), plant: plant.id, x: x(15) + 1 });
   const three = [d.building!.storeys[0]!, d.building!.storeys[1]!, d.building!.storeys[2]!];
@@ -237,11 +245,13 @@ export function officeBuilding(lang: 'de' | 'en', options: Partial<OfficeOptions
   for (const f of d.building!.fixtures!) if (['light', 'wallLight'].includes(f.kind)) f.watts ??= 36;
   // In the basement the lights hang below ducts and trays.
   for (const f of d.building!.fixtures!) if (f.storey === d.building!.storeys[0]!.id && FIXTURES[f.kind].mount === 'ceiling' && f.kind !== 'sprinkler') f.z = 2.36;
+  if (o.fire) for (const s of d.building!.storeys.slice(0, 3)) { const r = planFire(d, s.id, FIRE_PARTS, lang); if (r) { d = r.design; left.push(...r.left.map((room) => ({ why: 'fireNoPlace', room }))); } }
   if (o.floors < 2) d.building!.stairs = d.building!.stairs!.filter((q) => q.storey !== d.building!.storeys[2]!.id);
   for (let i = 3; i < d.building!.storeys.length; i++) d = copyStorey(d, d.building!.storeys[2]!.id, d.building!.storeys[i]!.id) ?? d;
   d = setRoof(d, 'flat') ?? d;
   if (o.services) { d = planRisers(d, lang)?.design ?? d; d = wetRisers(d, lang, x(14)); }
-  if (o.roof) { const r = roofPlant(d, lang, { units: o.heating, air: o.services, pv: true, thermal: solar }); d = r.design; left.push(...r.left.map((why) => ({ why, room: '' }))); }
+  if (!o.roof && units) { const r = acOnRoof(d, lang, x(9), 9); d = r.design; }
+  if (o.roof) { const r = roofPlant(d, lang, { units: o.heating, air: o.services, ac: units > 0, pv: true, thermal: solar }); d = r.design; left.push(...r.left.map((why) => ({ why, room: '' }))); }
   d.rules = { ...d.rules, material: 'steel', maxVelocity: 1 };
   return { design: d, left };
 }

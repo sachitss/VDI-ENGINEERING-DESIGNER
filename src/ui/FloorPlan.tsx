@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { addHeater, addItem, addManifold, addOpening, addOutdoor, addRoom, editBuilding, editRoom, frameOf, inRoom, ITEM_SIZE, manifoldLength, moveTo, onRoomWall, outdoorOnRoof, ROOF_ID, roomAt, TANK, wallsOf } from '../core/building';
 import { arranged, moveBy, toggle } from '../core/arrange';
 import type { Vec3 } from '../core/geometry';
+import { sizeAc } from '../core/roomAc';
 import { addFixture, FIXTURES, isFixture, seatOf, sizeOf } from '../core/fixtures';
 import type { Design, FixtureKind, HouseRoom, ItemKind, OpeningType, StairType, Storey, Underlay } from '../core/model';
 import { addStair, canStair, stairsOf } from '../core/stairs';
@@ -61,7 +62,29 @@ export function FloorPlan({ fit }: { fit: number }) {
     if (below.box) for (const k of [0, 1] as const) { const size = 2 * Math.max(b.length, b.width); min[k] = Math.max(min[k]! - size, Math.min(min[k]!, below.box.min[k])); max[k] = Math.min(max[k]! + size, Math.max(max[k]!, below.box.max[k])); }
     return { x: min[0]!, y: min[1]!, w: max[0]! - min[0]!, h: max[1]! - min[1]! };
   }, [plan, below.box, b.length, b.width]);
-  const v = view ?? whole;
+  /** Pixels at the left and at the top that the storey list, the switches and the legend cover. */
+  const [cover, setCover] = useState<[number, number, number, number]>([0, 0, 0, 0]);
+  useEffect(() => {
+    const wrap = svg.current!.parentElement!;
+    const look = () => {
+      const r = wrap.getBoundingClientRect();
+      const end = (q: string, k: 'right' | 'bottom') => { const e = wrap.querySelector(`:scope > ${q}`)?.getBoundingClientRect(); return e ? e[k] - (k === 'right' ? r.left : r.top) : 0; };
+      const next: [number, number, number, number] = [end('.storeys', 'right'), Math.max(end('.canvas-tools', 'bottom'), end('.legend.systems', 'bottom')), r.width, r.height];
+      setCover((old) => (old.some((x, i) => Math.abs(x - next[i]!) > 1) ? next : old));
+    };
+    look();
+    const o = new ResizeObserver(look);
+    for (const e of [wrap, ...wrap.children]) o.observe(e);
+    return () => o.disconnect();
+  }, [at, b.storeys.length, vis.legend]);
+  /** A long building would lie below these; it gets the free part of the window. */
+  const free = useMemo(() => {
+    const [left, top, W, H] = cover;
+    if (b.storeys.length < 7 || W - left < 200 || H - top < 100 || top > H / 2) return whole;
+    const s = Math.min((W - left - 16) / whole.w, (H - top - 12) / whole.h);
+    return { x: whole.x - left / s - (W - left - whole.w * s) / 2 / s, y: whole.y - top / s - (H - top - whole.h * s) / 2 / s, w: W / s, h: H / s };
+  }, [whole, cover, b.storeys.length]);
+  const v = view ?? free;
 
   const toPlan = (e: { clientX: number; clientY: number }): P2 => { const m = svg.current!.getScreenCTM()!.inverse(); return [e.clientX * m.a + m.e, e.clientY * m.d + m.f]; };
   const unit = () => 1 / (svg.current?.getScreenCTM()?.a ?? 50);
@@ -157,7 +180,7 @@ export function FloorPlan({ fit }: { fit: number }) {
     else if (draw === 'shaft') { change(editBuilding(design, { shaft: { x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 } })); select('shaft'); setDraw(null); }
     else if (draw === 'outdoor') { const d = addOutdoor(design, x, y); change((st === ROOF && d && outdoorOnRoof(d, true, { x, y, turns: 0 })) || d); setDraw(null); }
     else if (draw === 'manifold') { const d = addManifold(design, st.id, x, y); setNote(d ? '' : refuse.manifold); if (d) { change(d); setDraw(null); } }
-    else if (isFixture(draw)) done(addFixture(design, st.id, draw, FIXTURES[draw].name[k], x, y), FIXTURES[draw].outside ? t('In einen Raum oder außen neben das Haus klicken.', 'Click in a room or outside beside the house.') : refuse.none);
+    else if (isFixture(draw)) done(((r) => r && { ...r, design: sizeAc(r.design, r.id) })(addFixture(design, st.id, draw, FIXTURES[draw].name[k], x, y)), FIXTURES[draw].outside ? t('In einen Raum oder außen neben das Haus klicken.', 'Click in a room or outside beside the house.') : refuse.none);
     else if (isItem(draw)) { const r = addItem(design, st.id, draw, ITEM_NAME[draw][lang === 'de' ? 0 : 1], x, y); done(r, refuse.none); }
   };
 

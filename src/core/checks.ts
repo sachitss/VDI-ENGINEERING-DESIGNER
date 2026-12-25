@@ -26,6 +26,9 @@ import { blockedWalks } from './roofWay';
 import { isPlaced } from './house';
 import { radiatorOutputs } from './radiator';
 import { serviceRules, type ServicePlan } from './services';
+import { bareRooms, escapeWays, farFrom, fireDoors, fireRules, waysOut } from './fireSafety';
+import { acRooms, acSystems, isRoomAc } from './roomAc';
+import { trayLoads } from './trays';
 import { airOf } from './servicesPlan';
 
 export type Severity = 'error' | 'warning' | 'info';
@@ -203,7 +206,49 @@ function serviceChecks(d: Design, plan: ServicePlan, add: Add): void {
   if (dry.length) add('info', 'geometry', 'roomsDry', dryId, { n: dry.length, name: dry[0]! });
   if (stale.length) add('warning', 'geometry', 'roomsStale', staleId, { n: stale.length, name: stale[0]! });
   if (plan.seals.length) add('info', 'geometry', 'sealsOpen', plan.seals[0]!.id, { n: plan.seals.length });
+  const full = [...trayLoads(b, electricPlan(d), rules.trayFill)].filter(([, x]) => x.percent > rules.trayFill).sort((p, q) => q[1].percent - p[1].percent);
+  if (full.length) add('warning', 'geometry', 'trayFull', full[0]![0], { n: full.length, name: runs.find((x) => x.id === full[0]![0])!.name, p: f(full[0]![1].percent, 0), limit: rules.trayFill });
   add('info', 'geometry', 'serviceLimits', runs[0]!.id);
+}
+
+/** Room AC: size, controller, outdoor units. */
+function climate(d: Design, rooms: ReturnType<typeof acRooms>, heated: Set<string>, add: Add) {
+  const b = d.building!;
+  const own = rooms.filter((x) => x.units);
+  if (!own.length) return;
+  const few = own.filter((x) => x.cool < x.load - 0.05);
+  if (few.length) add('warning', 'thermal', 'acSmall', few[0]!.room.id, { n: few.length, name: few[0]!.room.name, have: f(few[0]!.cool, 1), need: f(few[0]!.load, 1) });
+  const bare = own.filter((x) => !x.controller);
+  if (bare.length) add('warning', 'data', 'acControl', bare[0]!.room.id, { n: bare.length, name: bare[0]!.room.name });
+  const systems = acSystems(b);
+  const out = b.fixtures!.filter((x) => x.kind === 'acOutdoor').reduce((m, x) => m + (x.cool ?? 0), 0);
+  const need = systems.reduce((m, x) => m + x.kw, 0) * serviceRules(b).coolShare;
+  if (out < need - 0.05) add('warning', 'thermal', 'acOutside', b.fixtures!.find((x) => isRoomAc(x.kind))!.id, { have: f(out, 1), need: f(need, 1) });
+  const warm = own.filter((x) => x.room.demand > 0 && !heated.has(x.room.id) && x.heat >= (area(x.room) * x.room.demand) / 1000);
+  if (warm.length) add('info', 'thermal', 'acHeats', warm[0]!.room.id, { n: warm.length, kw: f(warm.reduce((m, x) => m + (area(x.room) * x.room.demand) / 1000, 0), 1) });
+  add('info', 'thermal', 'acLimits', 'hvac');
+}
+/** Escape routes, extinguishers, detectors and doors of the fire safety layout. */
+function fireSafe(d: Design, add: Add) {
+  const b = d.building!;
+  const rules = fireRules(b);
+  const bare: { id: string; name: string }[] = [];
+  b.storeys.forEach((s, i) => {
+    if (!s.rooms.length) return;
+    const ways = escapeWays(d, i);
+    const none = ways.filter((x) => !x.exit);
+    if (none.length) add('error', 'geometry', 'escapeNone', none[0]!.room.id, { n: none.length, name: none[0]!.room.name, storey: s.name });
+    const long = ways.filter((x) => x.exit && x.length > rules.route).sort((p, q) => q.length - p.length);
+    if (long.length) add('warning', 'geometry', 'escapeLong', long[0]!.room.id, { n: long.length, name: long[0]!.room.name, storey: s.name, m: f(long[0]!.length, 1), limit: rules.route });
+    if (ways.length > none.length && waysOut(d, i) < 2) add('warning', 'geometry', 'escapeOne', s.id, { storey: s.name });
+    const { far, room } = farFrom(d, i, 'extinguisher');
+    if (room && (!Number.isFinite(far) || far > rules.extinguisher)) add('warning', 'geometry', Number.isFinite(far) && far >= 0 ? 'extFar' : 'extNone', room.id, { storey: s.name, name: room.name, m: Number.isFinite(far) ? f(far, 1) : 0, limit: rules.extinguisher });
+    bare.push(...bareRooms(b, s));
+  });
+  if (bare.length) add('warning', 'geometry', 'detectorBare', bare[0]!.id, { n: bare.length, name: bare[0]!.name });
+  const plain = fireDoors(b).filter((x) => !x.o.fire);
+  if (plain.length) add('warning', 'data', 'fireDoor', plain[0]!.o.id, { n: plain.length });
+  add('info', 'geometry', 'fireLimits', 'firesafe');
 }
 
 /** Free products in a building have to stand in one of its rooms or outside. */
@@ -221,14 +266,19 @@ function house(d: Design, geo: Geometry, sizes: Sizes, add: (severity: Severity,
   const placed = d.circuits.flatMap((c) => c.consumers.filter((u) => u.place).map((u) => ({ c, u, id: `${c.id}.${u.id}` })));
   if (!plantRoom(b)) add(placed.length ? 'error' : 'info', 'geometry', 'noPlantRoom', 'gen');
   const home = plantRoom(b);
+  // Reversible room AC units heat the rooms that have no radiator.
+  const cooled = acRooms(b);
+  const warm = new Map(cooled.map((x) => [x.room.id, x.heat]));
   const cold: { id: string; name: string; kw: number }[] = [];
   for (const s of b.storeys) {
     for (const id of badRooms(b, s)) add('error', 'geometry', 'roomOverlap', id, { name: s.rooms.find((r) => r.id === id)!.name });
-    for (const r of s.rooms) if (r.demand > 0 && !placed.some((x) => x.u.place!.room === r.id)) cold.push({ id: r.id, name: r.name, kw: area(r) * r.demand / 1000 });
+    for (const r of s.rooms) if (r.demand > 0 && !placed.some((x) => x.u.place!.room === r.id) && !(warm.get(r.id)! >= area(r) * r.demand / 1000)) cold.push({ id: r.id, name: r.name, kw: area(r) * r.demand / 1000 });
   }
   // Many rooms of a large building become one message with the sum.
   if (cold.length > 8) add('warning', 'thermal', 'roomsCold', cold[0]!.id, { n: cold.length, kw: f(cold.reduce((s, x) => s + x.kw, 0), 1) });
   else for (const x of cold) add('warning', 'thermal', 'roomCold', x.id, { name: x.name, kw: f(x.kw, 2) });
+  climate(d, cooled, new Set(placed.map((x) => x.u.place!.room)), add);
+  if (b.fire) fireSafe(d, add);
   if (!b.shaft && home && placed.some((x) => x.u.place!.storey !== b.storeys[home.storey]!.id)) add('error', 'geometry', 'noShaft', 'gen');
   for (const c of d.circuits) {
     if (c.type !== 'floor' || !isPlaced(d, c)) continue;

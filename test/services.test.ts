@@ -4,7 +4,7 @@ import { unitsOf } from '../src/core/cascade';
 import { solve, type Solution } from '../src/core/engine';
 import type { ServiceRun } from '../src/core/model';
 import { copyStorey, officeBuilding, type OfficeResult } from '../src/core/office';
-import { addRun, editRuns, editServiceRules, familyOf, lengthOf, removeRuns, removeTrade, serviceRules, shiftRuns, tidy, tradeOf } from '../src/core/services';
+import { addRun, editRuns, editServiceRules, familyOf, isAc, lengthOf, removeRuns, removeTrade, serviceRules, shiftRuns, tidy, tradeOf } from '../src/core/services';
 import { headPipe, planStorey, roundFor, widthFor } from '../src/core/servicesPlan';
 import { findClashes } from '../src/core/clash';
 import { likeBelow, WALK, walkOf } from '../src/core/walk';
@@ -96,7 +96,7 @@ describe('automatic layout', () => {
   it('can be removed and planned again', () => {
     const st = made.design.building!.storeys[2]!.id;
     const less = removeTrade(made.design, st, 'air')!;
-    const air = (d: typeof less) => d.building!.services!.runs.filter((x) => x.storey === st && tradeOf(x) === 'air').length;
+    const air = (d: typeof less) => d.building!.services!.runs.filter((x) => x.storey === st && tradeOf(x) === 'air' && !isAc(x)).length;
     expect(air(less)).toBe(0);
     expect(less.building!.fixtures!.some((x) => x.storey === st && x.kind === 'airSupply')).toBe(false);
     const again = planStorey(less, st, ['air'], 'en')!;

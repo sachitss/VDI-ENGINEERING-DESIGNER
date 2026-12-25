@@ -1,3 +1,4 @@
+import { AC_OUT, AC_SIZES, acHousing, isRoomAc } from '../core/roomAc';
 import { GARAGES, type GarageSize } from '../core/garage';
 import type { ReactNode } from 'react';
 import { roomAt } from '../core/building';
@@ -103,6 +104,7 @@ function FixtureProps({ id }: { id: string }) {
     <Text label={t('Name', 'Name')} value={x.name} onChange={(name) => name.trim() && set({ name: name.trim() })} />
     <Pick label={t('Art', 'Kind')} value={x.kind} options={swaps.map((q) => [q, FIXTURES[q].name[k]] as const)} onChange={(kind) => set({ kind, name: x.name === type.name[k] ? FIXTURES[kind].name[k] : x.name, size: undefined, z: undefined })} />
     {type.mount === 'wall' && <Num label={t('Höhe der Mitte über dem Boden', 'Height of the middle above the floor')} unit="m" value={x.z ?? type.z} min={0} max={s?.height ?? 5} onChange={(z) => set({ z: z ?? undefined })} />}
+    {(isRoomAc(x.kind) || x.kind === 'acOutdoor') && <Pick label={t('Kühlleistung', 'Cooling capacity')} value={String(x.cool ?? '')} options={[...(x.cool ? [] : [['', '–'] as const]), ...[...new Set([...(x.kind === 'acOutdoor' ? AC_OUT : AC_SIZES), ...(x.cool ? [x.cool] : [])])].sort((p, q) => p - q).map((v) => [String(v), `${fmt(lang, v, 1)} kW`] as const)]} onChange={(v) => v && set({ cool: Number(v), size: acHousing(x.kind, Number(v)) })} />}
     <div className="grid3">{[t('Breite', 'Width'), t('Tiefe', 'Depth'), t('Höhe', 'Height')].map((l, i) => <Num key={i} label={l} unit="mm" value={size[i]} min={5} max={8000} onChange={(v) => { const q: [number, number, number] = [...size]; q[i] = v!; set({ size: q }); }} />)}</div>
     <p className="muted">{t('Eigene Startgröße, kein Produkt.', 'Own starting size, not a product.')}</p>
     {type.mount !== 'wall' && <div className="addrow"><button onClick={() => set({ turns: ((x.turns + 3) % 4) as Fixture['turns'] })}>↺ {t('90° links', '90° left')}</button><button onClick={() => set({ turns: ((x.turns + 1) % 4) as Fixture['turns'] })}>↻ {t('90° rechts', '90° right')}</button></div>}

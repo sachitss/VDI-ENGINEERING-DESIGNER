@@ -107,10 +107,19 @@ export const FIXTURES: Record<FixtureKind, FixtureType> = {
   fireDetector: f('fire', 'Brandmelder, Rauch', 'Fire detector, smoke', 'BM', [110, 110, 50], 'ceiling', 'IFCSENSOR', 'SMOKESENSOR', { line: 'fire', signals: ['DI'] }),
   firePanel: f('fire', 'Brandmelderzentrale', 'Fire alarm panel', 'BMZ', [450, 200, 600], 'wall', 'IFCCONTROLLER', 'MULTIPOSITION', { z: 1.5, mains: 'own', amps: 16, line: 'data', object: 'fire' }),
 
+  exitSign: f('fire', 'Rettungszeichenleuchte, Wand', 'Exit sign, wall', 'RZ', [300, 40, 170], 'wall', 'IFCLIGHTFIXTURE', 'SECURITYLIGHTING', { z: 2.27, object: 'escape', mains: 'light' }),
+  exitSignHang: f('fire', 'Rettungszeichenleuchte, Decke', 'Exit sign, ceiling', 'RZ', [300, 40, 200], 'ceiling', 'IFCLIGHTFIXTURE', 'SECURITYLIGHTING', { object: 'escape', mains: 'light' }),
+  escapeLight: f('fire', 'Sicherheitsleuchte', 'Emergency light', 'SL', [120, 120, 50], 'ceiling', 'IFCLIGHTFIXTURE', 'SECURITYLIGHTING', { mains: 'light' }),
+  escapePlan: f('fire', 'Flucht- und Rettungsplan', 'Escape and rescue plan', 'FRP', [420, 15, 300], 'wall', 'IFCFURNITURE', 'USERDEFINED', { z: 1.6, object: 'escape' }),
+
   airSupply: f('air', 'Zuluftauslass', 'Supply air outlet', 'ZU', [400, 400, 60], 'ceiling', 'IFCAIRTERMINAL', 'DIFFUSER', { object: 'airTerminal', look: [[0, 0, 0, 1, 1, 0.3], [0.2, 0.2, 0.3, 0.8, 0.8, 1]] }),
   airExtract: f('air', 'Abluftventil', 'Extract air valve', 'AB', [200, 200, 60], 'ceiling', 'IFCAIRTERMINAL', 'GRILLE', { object: 'airTerminal', look: [[0, 0, 0, 1, 1, 0.3], [0.2, 0.2, 0.3, 0.8, 0.8, 1]] }),
   airUnit: f('air', 'Lüftungszentralgerät', 'Air handling unit', 'RLT', [4200, 1500, 2100], 'floor', 'IFCUNITARYEQUIPMENT', 'AIRHANDLER', { object: 'ahu', mains: 'own', phases: 3, amps: 32, line: 'auto', signals: ['BUS'], look: [[0, 0, 0, 1, 1, 0.05], [0, 0, 0.05, 0.245, 1, 1], [0.25, 0, 0.05, 0.495, 1, 1], [0.5, 0, 0.05, 0.745, 1, 1], [0.75, 0, 0.05, 1, 1, 1]] }),
   airGrille: f('air', 'Wetterschutzgitter', 'Weather louvre', 'WG', [1400, 80, 700], 'wall', 'IFCAIRTERMINAL', 'LOUVRE', { z: 3, outside: true, object: 'airTerminal' }),
+
+  acCassette: f('air', 'Raumklimagerät, Deckenkassette', 'Room AC unit, ceiling cassette', 'KG', [570, 570, 250], 'ceiling', 'IFCUNITARYEQUIPMENT', 'SPLITSYSTEM', { object: 'airTerminal', mains: 'socket', line: 'auto', signals: ['BUS'], look: [[0.06, 0.06, 0.14, 0.94, 0.94, 1], [0, 0, 0, 1, 1, 0.14]] }),
+  acWall: f('air', 'Raumklimagerät, Wandgerät', 'Room AC unit, wall', 'KG', [850, 220, 300], 'wall', 'IFCUNITARYEQUIPMENT', 'SPLITSYSTEM', { z: 2.35, object: 'airTerminal', mains: 'socket', line: 'auto', signals: ['BUS'] }),
+  acOutdoor: f('air', 'Klima-Außeneinheit', 'AC outdoor unit', 'KA', [1240, 770, 1700], 'floor', 'IFCUNITARYEQUIPMENT', 'SPLITSYSTEM', { outside: true, object: 'ahu', mains: 'own', phases: 3, amps: 40, line: 'auto', signals: ['BUS'], look: [[0, 0, 0, 1, 1, 0.92], [0.05, 0.12, 0.92, 0.47, 0.88, 1], [0.53, 0.12, 0.92, 0.95, 0.88, 1]] }),
 
   toilet: f('water', 'WC', 'Toilet', 'WC', [370, 550, 1100], 'floor', 'IFCSANITARYTERMINAL', 'TOILETPAN', { object: 'sanitary', look: [[0, 0.28, 0.15, 1, 1, 0.38], [0, 0, 0, 1, 0.28, 1]] }),
   urinal: f('water', 'Urinal', 'Urinal', 'UR', [320, 350, 600], 'wall', 'IFCSANITARYTERMINAL', 'URINAL', { z: 0.95, object: 'sanitary' }),
@@ -155,10 +164,10 @@ export function seatOf(b: Building, s: Storey, kind: FixtureKind, x: number, y: 
   const t = FIXTURES[kind];
   const room = roomAt(s, x, y);
   if (!room) {
-    if (!t.outside || t.mount !== 'wall' || (x > 0 && y > 0 && x < b.length && y < b.width)) return null;
+    if (!t.outside || (t.mount !== 'wall' && kind !== 'acOutdoor') || (x > 0 && y > 0 && x < b.length && y < b.width)) return null;
     const to = [-y, x - b.length, y - b.width, -x];
     const side = to.indexOf(Math.max(...to));
-    const off = b.outerWall + size[1]! / 2000;
+    const off = b.outerWall + size[1]! / 2000 + (kind === 'acOutdoor' ? 0.3 : 0);
     const along = (v: number, len: number) => r3(Math.max(size[0]! / 2000, Math.min(len - size[0]! / 2000, v)));
     // The back faces the house.
     return side === 0 ? { x: along(x, b.length), y: r3(-off), turns: 2 } : side === 1 ? { x: r3(b.length + off), y: along(y, b.width), turns: 3 } : side === 2 ? { x: along(x, b.length), y: r3(b.width + off), turns: 0 } : { x: r3(-off), y: along(y, b.width), turns: 1 };
@@ -232,9 +241,9 @@ const EQUIP: Record<RoomUse, { every: number; least: number; data?: number; smok
   hvac: { every: 9, least: 2, z: 1.15 }, fire: { every: 9, least: 2, z: 1.15 }, electric: { every: 9, least: 1, z: 1.15 }, packing: { every: 6, least: 4, z: 1.15 }, stairwell: { every: 99, least: 1 }, lift: { every: 99, least: 0 },
   bath: { every: 99, least: 1, z: 1.15 }, hall: { every: 6, least: 1, smoke: true }, laundry: { every: 4, least: 2, z: 1.15 }, plant: { every: 6, least: 2, z: 1.15 }, storage: { every: 8, least: 1, z: 1.15 }, garage: { every: 6, least: 2, z: 1.15 }, other: { every: 4, least: 2 },
 };
-const onEdge = (r: HouseRoom, o: Opening) => (o.dir ? (Math.abs(o.x - r.x) < 0.06 || Math.abs(o.x - r.x - r.l) < 0.06) && o.y > r.y && o.y < r.y + r.w : (Math.abs(o.y - r.y) < 0.06 || Math.abs(o.y - r.y - r.w) < 0.06) && o.x > r.x && o.x < r.x + r.l);
+export const onEdge = (r: HouseRoom, o: Opening) => (o.dir ? (Math.abs(o.x - r.x) < 0.06 || Math.abs(o.x - r.x - r.l) < 0.06) && o.y > r.y && o.y < r.y + r.w : (Math.abs(o.y - r.y) < 0.06 || Math.abs(o.y - r.y - r.w) < 0.06) && o.x > r.x && o.x < r.x + r.l);
 /** Places along the walls of a room, every 0.1 m, clear of openings, corners and what stands at the wall. */
-function wallPlaces(d: Design, s: Storey, r: HouseRoom, from: number, to: number): [number, number][] {
+export function wallPlaces(d: Design, s: Storey, r: HouseRoom, from: number, to: number): [number, number][] {
   const b = d.building!;
   const own = s.openings.filter((o) => onEdge(r, o));
   const bodies = [...b.items.filter((i) => i.storey === s.id).map((i) => ({ x: i.x, y: i.y, size: i.size, turns: i.turns, low: 0, high: i.size[2] / 1000 })),
@@ -283,7 +292,7 @@ export function equip(design: Design, rooms: readonly string[], parts: readonly 
     /** The wished place at the ceiling and those around it, near ones first. Lights stay apart from each other. */
     const around = function* (x: number, y: number): Generator<[number, number]> {
       const here = list.filter((q) => q.storey === s.id && FIXTURES[q.kind].mount === 'ceiling');
-      const clear = (u: number, v: number) => !here.some((q) => Math.hypot(q.x - u, q.y - v) < 0.6);
+      const clear = (u: number, v: number) => !here.some((q) => Math.hypot(q.x - u, q.y - v) < 0.6 || (q.kind === 'acCassette' && Math.max(Math.abs(q.x - u) - sizeOf(q)[0] / 2000, Math.abs(q.y - v) - sizeOf(q)[1] / 2000) < 0.36));
       if (clear(x, y)) yield [x, y];
       const out: [number, number][] = [];
       for (let u = r.x + 0.3; u <= r.x + r.l - 0.3; u += 0.1) for (let v = r.y + 0.3; v <= r.y + r.w - 0.3; v += 0.1) if (clear(u, v)) out.push([r3(u), r3(v)]);

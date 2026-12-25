@@ -1,6 +1,7 @@
 import { frameOf, outdoorOnRoof, ROOF_ID, storeyNo } from './building';
 import { cloneDesign } from './edit';
 import { FIXTURES } from './fixtures';
+import { acOnRoof, acSpace, acSystems, type AcLeft } from './roomAc';
 import type { Design, Fixture, P3 } from './model';
 import { addSolar, editSolar, MODULE, roofOf } from './roof';
 import { planRisers, ROOF_DUCT } from './servicesPlan';
@@ -13,8 +14,8 @@ export const WALK = 0.9;
 const EDGE = 1.3;
 /** Smallest roof for the automatic layout, m. On smaller ones everything can be placed by hand. */
 export const ROOF_LEAST = [24, 12] as const;
-export interface RoofParts { units: boolean; air: boolean; pv: boolean; thermal: boolean }
-export type RoofLeft = 'roofSmall' | 'roofNoUnits' | 'roofNoDucts' | 'roofNoTank' | 'roofFull';
+export interface RoofParts { units: boolean; air: boolean; ac?: boolean; pv: boolean; thermal: boolean }
+export type RoofLeft = 'roofSmall' | 'roofNoUnits' | 'roofNoDucts' | 'roofNoTank' | 'roofFull' | AcLeft;
 
 /**
  * Lays out the equipment of a flat roof: shaft head over the risers, air handling unit beside it, heat pumps in one row, collectors
@@ -37,7 +38,9 @@ export function roofPlant(design: Design, lang: 'de' | 'en', o: RoofParts): { de
   const mains = (sys: string) => (b.services?.runs ?? []).some((x) => x.sys === sys && x.shape === 'duct' && storeyNo(b, x.storey) === top - 1);
   const ducts = o.air && risers.length > 1 && mains('ZUL') && mains('ABL');
   if (o.air && !ducts) left.push('roofNoDucts');
-  const spots = [[shaft.x - 0.2, shaft.y - 0.7], [shaft.x + 0.9, shaft.y + 0.3], ...(ducts ? risers.flatMap((x) => x.pts.slice(0, 1).flatMap((p) => [[p[0] - 0.75, p[1] - 0.5], [p[0] + 0.75, p[1] + 0.5]])) : [])];
+  // Refrigerant pipes come up beside the ducts; without ducts the shaft head has to reach over them.
+  const cold = ducts || o.ac === false ? [] : acOnRoof(d, lang, 0, 0).design.building!.services?.runs.filter((x) => x.hang === false && (x.sys === 'KMS' || x.sys === 'KMF')) ?? [];
+  const spots = [...cold.map((x) => x.pts[0]!).flatMap((p) => [[p[0] - 0.25, p[1] - 0.25], [p[0] + 0.25, p[1] + 0.25]]), [shaft.x - 0.2, shaft.y - 0.7], [shaft.x + 0.9, shaft.y + 0.3], ...(ducts ? risers.flatMap((x) => x.pts.slice(0, 1).flatMap((p) => [[p[0] - 0.75, p[1] - 0.5], [p[0] + 0.75, p[1] + 0.5]])) : [])];
   const [hx0, hy0, hx1, hy1] = [Math.min(...spots.map((p) => p[0]!)), Math.max(0.1, Math.min(...spots.map((p) => p[1]!))), Math.max(...spots.map((p) => p[0]!)), Math.max(...spots.map((p) => p[1]!))];
   if (!b.roof.fittings.some((x) => x.kind === 'shaft')) b.roof.fittings.push({ id: uid('rf'), kind: 'shaft', name: t('Schachtkopf', 'Shaft head'), x: r2((hx0 + hx1) / 2), y: r2((hy0 + hy1) / 2), size: [Math.round((hx1 - hx0) * 1000), Math.round((hy1 - hy0) * 1000)], above: 2100, trim: true });
 
@@ -53,6 +56,18 @@ export function roofPlant(design: Design, lang: 'de' | 'en', o: RoofParts): { de
     b.services!.runs = b.services!.runs.filter((x) => !risers.includes(x));
     d = planRisers(d, lang, 'air')?.design ?? d;
     edge = Math.max(edge, unit.x + 3.55); west = Math.min(west, unit.x - 3.55);
+  }
+
+  // ---- Outdoor units of the room AC south of the air handling unit, their pipes on its west side ----
+  const systems = o.ac === false ? [] : acSystems(d.building!);
+  if (systems.length) {
+    const south = ducts ? hy1 + WALK + 2.1 : hy1;
+    const r = acOnRoof(d, lang, west + 0.1, south);
+    d = r.design;
+    left.push(...r.left);
+    const { w, h } = acSpace(systems.length);
+    edge = Math.max(edge, west + 0.1 + w);
+    if (south + h > W - EDGE + 0.2) left.push('roofFull');
   }
   void levels;
 
