@@ -450,6 +450,64 @@ Tab: **Electrical and automation**. It covers sockets, switches, lights, distrib
 
 > Careful: This is a preliminary design. Short-circuit current, selectivity, shutdown times, earthing and lightning protection are not calculated. A qualified electrician must check it.
 
+# Services: air, sprinklers, trays and hangers {#services}
+Tab: **Services**. It lays air ducts, sprinkler pipes, water pipes and cable trays, hangs them from the slab and tests them against each other. The same tab starts a whole office building.
+
+![The tab Services](rib-services)
+
+## Start an office building
+1. Click **Office building**.
+2. Enter the number of upper floors (1 to 12), the width of one office and the number of heat pumps in the cascade.
+3. Leave **Heating**, **Services** and **Furniture** switched on, or switch off what you want to plan yourself.
+4. If the present project holds an imported drawing, **Keep the imported drawing under the ground floor** takes it along.
+5. Click **Create building**. The present project stays saved.
+
+![The window for a new office building](office)
+
+| Storey | Rooms |
+| Basement | Underground parking, storage, packing area, heating plant, HVAC room, fire safety room, electrical room |
+| Ground floor | Conference hall, reception, offices, technical room, server room, separate restrooms; 24 zones of floor heating |
+| Upper floors | 24 offices each, meeting room, copy room, technical room, separate restrooms; two radiators per floor |
+
+> Careful: The building is a first draft. From about 22 m to the top floor a building counts as a high-rise in Germany and needs its own fire protection concept. The upper offices have no heating in the draft; the checks say so.
+
+A single storey can also be repeated: in the panel **House**, **Copy storey with everything** takes rooms, doors, windows, devices, electrical parts and services from the storey below. The numbers of the rooms follow the storey.
+
+## Lay the services of a storey
+1. Click **Plan services** and choose the storey in the properties.
+2. Tick air, sprinklers, cable trays or water. A trade that is there already is marked **planned**.
+3. Click **Plan storey**, then **Risers** for the shaft. Below the buttons you read what was laid, and why a room was left out.
+4. **Remove** takes one trade of the storey away again, so that you can plan it anew with other rules.
+
+![Automatic layout and its rules](services)
+
+The runs follow the corridor, in layers: ducts on top, crossings below them, cable trays at the bottom. Power and data have separate trays. The server room and the electrical rooms get no sprinklers, because water does harm there.
+
+## Draw a run by hand
+1. Choose shape, size and system. Leave **Height** empty for a run below the ceiling, or enter the height of its axis above the floor.
+2. Click **Draw run**, then click the points in the floor plan. The run turns at right angles.
+3. Double click, **Enter** or the right mouse button creates it. **Esc** ends the tool.
+4. Drag a run in the plan to move it. In the properties you change size, insulation, every point, or move it by a step, also up and down.
+
+Heads, outlets, valves, fittings of the restrooms and furniture come from the lists of the ribbon: choose a part, then click in the plan.
+
+## Hangers and passages
+The program sets the hangers itself and calculates them again after every change.
+
+- A single small pipe hangs on one rod, everything else on a trapeze of a channel and two rods.
+- Every trade has its own trapeze: pipes with pipes, trays with trays, ducts with ducts. **Pipes and trays together on one trapeze** in the rules allows the mixture.
+- A rod never passes through a pipe, a duct or a tray. If no free place is left within 0.6 m, the hanger is marked and listed in the checks.
+- Pipes carry labels with system, size and flow direction in the colour of the system.
+- Where a run passes a wall or a slab, a passage is listed.
+
+![Trapezes in the corridor](hangers)
+
+| List | Content |
+| Services | Storey, system, size, length, height and flow of every run |
+| Hangers | What each hanger carries, width of the trapeze, length of the rods, load per rod |
+
+> Careful: Distances, loads, area per sprinkler and air speeds are starting values of the program. They are neither values of a standard nor a structural or hydraulic proof. The specialist sets them for the project.
+
 # Curves and operation {#curves}
 The tab **Curves** shows how the heating works on a normal day, not only on the coldest one. One window holds the heating curve, the pump, the valves and the relief valve. You can also open it with **Curves and settings** in the right-click menu of a pump or valve, or from its properties. The window can stand beside the project or on the next monitor.
 
@@ -556,6 +614,13 @@ The clash test runs by itself after every change. The tab **Clashes** in the bot
 - Insulation counts for the minimum distance, also as a hard body, or not at all.
 - For each pair, such as pipe and free product, switch the test off or set an own distance.
 
+**Effect of the tolerance** shows how many hard findings remain at 0, 5, 10, 25 and 50 mm. Click **Count findings per tolerance**, then **Use** to take over a value.
+
+- A tolerance of 0 also lists parts that only touch. Such entries are often no real clash.
+- A large tolerance hides real overlaps. A pipe that lies 20 mm inside a duct vanishes from the list at 25 mm, but not from the building.
+
+![Effect of the tolerance](tolerance)
+
 The settings change only the test. They never move a pipe or a product.
 
 > Do: Repeat the test after each change of product. Real products are often larger than the placeholders.
@@ -655,6 +720,7 @@ The bottom panel is calculated again after every change. A click on a row select
 | Sections | Size, flow, temperature, velocity, friction and pressure loss of every pipe section |
 | Controls | Sensors, actuators and controllers with signal and cable |
 | Doors and windows | Numbered list of all openings |
+| Services, Hangers | All ducts, pipes and trays with their lengths, and what holds them |
 | Circuits, Data points, Cables | Results of the electrical planning |
 | Bill of materials | Pipes, insulation, fittings, components and free products |
 | Product changes | Differences between assigned products and the opened database |
@@ -810,6 +876,8 @@ Tab **Import / Export**, group **Presentation**: pictures and a film of the hous
 3. Check the film with **Play**, or pull the slider to any moment.
 4. Choose the film size and click **Record film**. The program draws the film picture by picture. It may take longer than the film lasts, but it never jerks.
 
+In a building with many equal rooms **Visit only one of several equal rooms** keeps the film short, and storeys that repeat another one start switched off.
+
 For a way of your own click **Walk yourself**, then **Record the walk**. Move with **W A S D** or the arrow keys, drag to look round, use **Page up** and **Page down** for the height and **Shift** to go faster. Your walk then is a scene like the others. **Esc** ends walking.
 
 The film is an MP4 file where the computer offers H.264, which is usual for Windows. Otherwise it is a WebM file; PowerPoint cannot embed that one.
@@ -933,6 +1001,25 @@ Click **PowerPoint**, choose the slides and save the file. The recorded film is 
 ## Step 15: summary
 Read the key figures, the points to remember and the possible error sources, and save the state as a revision.
 
+# Example: an office building in fifteen steps {#office}
+The video "Office building in fifteen steps" shows this way with a basement, a ground floor and eight upper floors.
+
+1. **Create and import.** Start a new project, save it, and lay the DWG or DXF plan of the architect under the floor plan (**Import / Export**, **Import drawing**).
+2. **Building.** Open **Services**, **Office building**, with eight upper floors. Each has 24 offices, a technical room, separate restrooms, a meeting room and a copy room.
+3. **Ground floor.** Check conference hall, reception, technical room, server room and offices. The 24 zones of floor heating are in place.
+4. **Basement.** Look through heating plant, HVAC room, fire safety room, storage, packing area and the parking lots.
+5. **Heating plant.** Assign the heat pump from the catalogue, check the number of units in the cascade, and place the outdoor units beside the building. Distributor, floor heating and 16 radiators follow.
+6. **Services.** Lay air ducts, sprinklers, cable trays and water with their hangers, then sensors, controllers and cameras (**Electrical and automation**).
+7. **Clash test.** Work through the list, then look at the effect of the tolerance.
+8. **Bill of materials.** Read the lists for components, services and hangers, and save them as CSV.
+9. **CAD formats.** Export IFC, DXF, DWG, OBJ and STL.
+10. **3D PDF and print layouts.** Choose sheets for floor plans, elevations, sections and the bill of materials.
+11. **Print test.** Print one sheet in true size and measure the scale bar.
+12. **Rendering.** Choose light, viewpoint and scenes.
+13. **Walk-through.** Record the film. Equal rooms and equal storeys are left out.
+14. **Presentation.** Save the PowerPoint file. Equal storeys share one slide.
+15. **Summary.** Read the points to remember and the potential error sources with the client.
+
 # Practical hints {#hints}
 ## Do
 - Enter the real heat load to DIN EN 12831 before you choose the heat pump.
@@ -995,11 +1082,11 @@ Read the key figures, the points to remember and the possible error sources, and
 
 # Limits and troubleshooting {#limits}
 ## Limits of this version
-- It calculates water heating distributors. Ventilation, sanitary and cooling products can be placed, but they are not calculated.
+- It calculates water heating distributors. Air ducts, sprinkler and water pipes are laid out with simple speeds and areas; their pressure loss is not calculated.
 - Losses of bends, tees and parts without a product use generic values, marked as estimates.
 - The databases contain no pump curves. The program shows the required flow and head, but it cannot confirm that a pump reaches them.
 - Shapes that a manufacturer describes only by formulas are drawn as a box or marked as a placeholder.
-- In a house, drinking water, drainage and the refrigerant limits are not planned.
+- Drinking water and drainage are only laid for the restrooms of an office building. Slopes and flushing are not checked, and the refrigerant limits are not planned.
 - The outline of the house is one rectangle, and one roof covers it. Dormers, L-shaped roofs and attached garages are not modelled.
 - Timber sizes and stairs are no structural calculation.
 - The heat yield of solar collectors is not calculated. PV cables are not routed.
@@ -1009,7 +1096,7 @@ Read the key figures, the points to remember and the possible error sources, and
 
 - DWG files are read by a library; very new or damaged files may fail. Save them as DXF then.
 - The 3D PDF needs Adobe Acrobat or Acrobat Reader to turn the model.
-- Renderings have no furniture, no outdoor plants and no calculated light. The walk-through does not test whether a real person fits everywhere.
+- Renderings have no outdoor plants and no calculated light. The walk-through does not test whether a real person fits everywhere.
 
 ## Troubleshooting
 | What you see | What to do |

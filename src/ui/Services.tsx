@@ -187,14 +187,16 @@ function SealProps({ id }: { id: string }) {
 }
 
 /** Starts an office building as a new project. */
-export function OfficeDialog({ onClose, onMake }: { onClose: () => void; onMake: (r: OfficeResult, name: string) => void }) {
-  const { lang, t } = useApp();
+export function OfficeDialog({ onClose, onMake }: { onClose: () => void; onMake: (r: OfficeResult, name: string, keep: boolean) => void }) {
+  const { lang, t, project } = useApp();
+  const drawn = project.design.underlays?.length ?? 0;
+  const [keep, setKeep] = useState(true);
   const [o, setO] = useState<OfficeOptions>(OFFICE);
   const [name, setName] = useState(() => t('Bürogebäude', 'Office building'));
   const [busy, setBusy] = useState(false);
   const set = (p: Partial<OfficeOptions>) => setO({ ...o, ...p });
   const L = OFFICE_LIMITS;
-  const make = () => { setBusy(true); setTimeout(() => { try { onMake(officeBuilding(lang, o), name.trim() || t('Bürogebäude', 'Office building')); } finally { setBusy(false); } }, 60); };
+  const make = () => { setBusy(true); setTimeout(() => { try { onMake(officeBuilding(lang, o), name.trim() || t('Bürogebäude', 'Office building'), keep && drawn > 0); } finally { setBusy(false); } }, 60); };
   const top = 4.35 + (o.floors - 1) * 3.6;
   return <Dialog id="office" cls="backup" title={t('Neues Bürogebäude', 'New office building')} onClose={onClose}>
     <div className="scroll office">
@@ -207,6 +209,7 @@ export function OfficeDialog({ onClose, onMake }: { onClose: () => void; onMake:
       <Check label={t('Heizung: 24 Zonen Fußbodenheizung im Erdgeschoss, Heizkörper in den WCs', 'Heating: 24 zones of floor heating on the ground floor, radiators in the restrooms')} checked={o.heating} onChange={(heating) => set({ heating })} />
       <Check label={t('Trassen: Lüftung, Sprinkler, Kabelrinnen, Wasser, mit Abhängungen', 'Services: air, sprinklers, cable trays, water, with hangers')} checked={o.services} onChange={(services) => set({ services })} />
       <Check label={t('Einrichtung: Tische, Stühle, Regale', 'Furniture: desks, chairs, racks')} checked={o.furniture} onChange={(furniture) => set({ furniture })} />
+      {drawn > 0 && <Check label={t('Importierte Zeichnung unter das Erdgeschoss übernehmen', 'Keep the imported drawing under the ground floor')} checked={keep} onChange={setKeep} />}
       <ul className="muted">
         <li>{t('Untergeschoss: Tiefgarage, Lager, Verpackung, Technikraum Heizung, Lüftungszentrale, Löschanlage, Elektro', 'Basement: underground parking, storage, packing area, heating plant, HVAC room, fire safety room, electrical room')}</li>
         <li>{t('Erdgeschoss: Konferenzsaal, Empfang, Büros, Technikraum, Serverraum, getrennte WCs', 'Ground floor: conference hall, reception, offices, technical room, server room, separate restrooms')}</li>

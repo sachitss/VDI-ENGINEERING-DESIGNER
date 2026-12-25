@@ -923,8 +923,10 @@ export function App() {
         {showing && <DeckDialog film={film} onClose={closeDeck} onFilm={() => { setShowing(false); setFilming('film'); }} save={(name, data) => download(name, data, 'application/vnd.openxmlformats-officedocument.presentationml.presentation')} />}
         {sheets && <SheetsDialog onClose={closeSheets} save={(name, data) => download(name, data as Uint8Array<ArrayBuffer>, 'application/pdf')} onPrint={(list) => setPrinting({ first: 'sheets0', extra: bySize(list).map((x, i) => ({ id: `sheets${i}`, name: `${t('Zeichnungsblätter', 'Drawing sheets')} ${x.size} (${x.list.length})`, html: () => sheetsHtml(x.list, project.name, lang), size: [x.list[0]!.w, x.list[0]!.h] })) })} />}
         {printing && <PrintDialog key={printing.first ?? ''} list={printables()} first={printing.first} onClose={closePrint} save={(name, data) => download(name.replace(/ /g, '_'), data as Uint8Array<ArrayBuffer>, 'application/pdf')} />}
-        {office && <OfficeDialog onClose={closeOffice} onMake={(r, name) => {
-          load({ ...newProject(name, lang), design: r.design }); setStorey(1); setVis({ only: 'house' }); setLeftTab('house'); setView('floor'); setOffice(false);
+        {office && <OfficeDialog onClose={closeOffice} onMake={(r, name, keep) => {
+          const ground = r.design.building!.storeys[1]!.id;
+          const own = keep ? design.underlays?.filter((u) => !u.off).map((u) => ({ ...u, storey: ground })) : undefined;
+          load({ ...newProject(name, lang), design: { ...r.design, ...(own?.length && { underlays: own }) }, ...(own?.length && { drawings: project.drawings?.filter((x) => own.some((u) => u.drawing === x.id)) }) }); setStorey(1); setVis({ only: 'house' }); setLeftTab('house'); setView('floor'); setOffice(false);
           setToast({ text: `${t('Bürogebäude angelegt.', 'Office building created.')}${r.left.length ? ` ${t('Nicht verlegt:', 'Not laid:')} ${leftText(r.left, lang)}` : ''}`, bad: false });
         }} />}
         {cleaning && <PurgeDialog apply={applyPurge} onClose={closeCleaning} />}

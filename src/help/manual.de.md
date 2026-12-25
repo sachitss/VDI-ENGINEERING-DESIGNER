@@ -450,6 +450,64 @@ Register: **Elektro und Automation**. Es umfasst Steckdosen, Schalter, Leuchten,
 
 > Achtung: Das ist eine Vorplanung. Kurzschlussstrom, Selektivität, Abschaltzeiten, Erdung und Blitzschutz werden nicht berechnet. Eine Elektrofachkraft muss sie prüfen.
 
+# Trassen: Lüftung, Sprinkler, Kabelrinnen und Abhängungen {#services}
+Reiter: **Trassen und Lüftung**. Er verlegt Luftkanäle, Sprinklerleitungen, Wasserleitungen und Kabelrinnen, hängt sie von der Decke ab und prüft sie gegeneinander. Derselbe Reiter beginnt ein ganzes Bürogebäude.
+
+![Der Reiter Trassen und Lüftung](rib-services)
+
+## Ein Bürogebäude beginnen
+1. Klicken Sie auf **Bürogebäude**.
+2. Geben Sie die Zahl der Obergeschosse (1 bis 12), die Breite eines Büros und die Zahl der Wärmepumpen in der Kaskade ein.
+3. Lassen Sie **Heizung**, **Trassen** und **Einrichtung** eingeschaltet, oder schalten Sie ab, was Sie selbst planen.
+4. Liegt im jetzigen Projekt eine importierte Zeichnung, nimmt **Importierte Zeichnung unter das Erdgeschoss übernehmen** sie mit.
+5. Klicken Sie auf **Gebäude anlegen**. Das jetzige Projekt bleibt gespeichert.
+
+![Das Fenster für ein neues Bürogebäude](office)
+
+| Geschoss | Räume |
+| Untergeschoss | Tiefgarage, Lager, Verpackung, Technikraum Heizung, Lüftungszentrale, Löschanlage, Elektroraum |
+| Erdgeschoss | Konferenzsaal, Empfang, Büros, Technikraum, Serverraum, getrennte WCs; 24 Zonen Fußbodenheizung |
+| Obergeschosse | je 24 Büros, Besprechung, Kopierraum, Technikraum, getrennte WCs; zwei Heizkörper je Geschoss |
+
+> Achtung: Das Gebäude ist ein Vorentwurf. Ab etwa 22 m bis zum obersten Fußboden gilt ein Gebäude in Deutschland als Hochhaus und braucht ein eigenes Brandschutzkonzept. Die oberen Büros haben im Vorentwurf keine Heizung; die Prüfung weist darauf hin.
+
+Auch ein einzelnes Geschoss lässt sich wiederholen: Im Fenster **Haus** übernimmt **Geschoss mit allem übernehmen** Räume, Türen, Fenster, Geräte, Elektroteile und Trassen vom Geschoss darunter. Die Raumnummern folgen dem Geschoss.
+
+## Trassen eines Geschosses verlegen
+1. Klicken Sie auf **Trassen planen** und wählen Sie rechts das Geschoss.
+2. Kreuzen Sie Lüftung, Sprinkler, Kabelrinnen oder Wasser an. Was schon da ist, trägt den Zusatz **geplant**.
+3. Klicken Sie auf **Geschoss planen**, danach auf **Steigleitungen** für den Schacht. Darunter steht, was verlegt wurde und warum ein Raum ausgelassen ist.
+4. **Entfernen** nimmt ein Gewerk des Geschosses wieder weg. So planen Sie es mit anderen Regeln neu.
+
+![Automatisch verlegen und die Regeln dazu](services)
+
+Die Trassen folgen dem Flur in Schichten: oben die Kanäle, darunter die Querungen, unten die Kabelrinnen. Starkstrom und Daten haben getrennte Rinnen. Serverraum und Elektroräume bekommen keine Sprinkler, weil Wasser dort schadet.
+
+## Eine Leitung von Hand zeichnen
+1. Wählen Sie Art, Größe und System. Lassen Sie **Höhe** leer für eine Leitung unter der Decke, oder geben Sie die Höhe der Achse über dem Fußboden ein.
+2. Klicken Sie auf **Leitung zeichnen** und danach die Punkte im Grundriss an. Die Leitung knickt rechtwinklig ab.
+3. Doppelklick, **Eingabetaste** oder rechte Maustaste legt sie an. **Esc** beendet das Werkzeug.
+4. Zum Verschieben ziehen Sie die Leitung im Grundriss. In den Eigenschaften ändern Sie Größe, Dämmung und jeden Punkt oder verschieben sie um einen Schritt, auch nach oben und unten.
+
+Sprinkler, Auslässe, Ventile, Sanitärteile und Möbel stehen in den Listen des Menübands: Teil wählen, dann im Grundriss klicken.
+
+## Abhängungen und Durchführungen
+Das Programm setzt die Abhängungen selbst und berechnet sie nach jeder Änderung neu.
+
+- Ein einzelnes kleines Rohr hängt an einer Stange, alles andere an einer Traverse aus Schiene und zwei Stangen.
+- Jedes Gewerk hat eine eigene Traverse: Rohre mit Rohren, Rinnen mit Rinnen, Kanäle mit Kanälen. **Rohre und Rinnen gemeinsam an einer Traverse** in den Regeln erlaubt die Mischung.
+- Eine Stange geht nie durch ein Rohr, einen Kanal oder eine Rinne. Ist innerhalb von 0,6 m kein Platz frei, wird die Abhängung markiert und in der Prüfung genannt.
+- Rohre tragen Schilder mit System, Größe und Fließrichtung in der Farbe des Systems.
+- Wo eine Leitung durch eine Wand oder Decke geht, steht eine Durchführung in der Liste.
+
+![Traversen im Flur](hangers)
+
+| Liste | Inhalt |
+| Trassen | Geschoss, System, Größe, Länge, Höhe und Durchfluss jeder Leitung |
+| Abhängungen | Was eine Abhängung trägt, Breite der Traverse, Länge der Stangen, Last je Stange |
+
+> Achtung: Abstände, Lasten, Fläche je Sprinkler und Luftgeschwindigkeiten sind Startwerte des Programms. Sie sind weder Normwerte noch ein statischer oder hydraulischer Nachweis. Die Fachplanung legt sie für das Projekt fest.
+
 # Kennlinien und Betrieb {#curves}
 Das Register **Kennlinien** zeigt, wie die Heizung an einem normalen Tag arbeitet, nicht nur am kältesten. Ein Fenster enthält Heizkurve, Pumpe, Ventile und Überströmventil. Sie öffnen es auch mit **Kennlinien und Einstellung** im Kontextmenü einer Pumpe oder eines Ventils, oder aus deren Eigenschaften. Das Fenster darf neben dem Projekt oder auf dem zweiten Bildschirm stehen.
 
@@ -556,6 +614,13 @@ Die Kollisionsprüfung läuft nach jeder Änderung von selbst. Das Register **Ko
 - Die Dämmung zählt beim Mindestabstand mit, zusätzlich als harter Körper, oder gar nicht.
 - Für jedes Paar, etwa Rohr und freies Produkt, können Sie die Prüfung ausschalten oder einen eigenen Abstand setzen.
 
+**Wirkung der Toleranz** zeigt, wie viele harte Befunde bei 0, 5, 10, 25 und 50 mm bleiben. Klicken Sie auf **Befunde je Toleranz zählen**, danach übernimmt **Übernehmen** einen Wert.
+
+- Eine Toleranz von 0 nennt auch Teile, die sich nur berühren. Das sind oft keine echten Kollisionen.
+- Eine große Toleranz verbirgt echte Überschneidungen. Ein Rohr, das 20 mm in einem Kanal liegt, verschwindet bei 25 mm aus der Liste, aber nicht aus dem Gebäude.
+
+![Wirkung der Toleranz](tolerance)
+
 Die Einstellungen ändern nur die Prüfung. Sie verschieben nie ein Rohr oder ein Produkt.
 
 > Richtig: Wiederholen Sie die Prüfung nach jedem Produktwechsel. Echte Produkte sind oft größer als die Platzhalter.
@@ -655,6 +720,7 @@ Der untere Bereich wird nach jeder Änderung neu berechnet. Ein Klick auf eine Z
 | Teilstrecken | Nennweite, Volumenstrom, Temperatur, Geschwindigkeit, Rohrreibung und Druckverlust jeder Teilstrecke |
 | Regelung | Fühler, Stellantriebe und Regler mit Signal und Leitung |
 | Türen und Fenster | Nummerierte Liste aller Öffnungen |
+| Trassen, Abhängungen | Alle Kanäle, Rohre und Rinnen mit ihren Längen und was sie hält |
 | Stromkreise, Datenpunkte, Leitungen | Ergebnisse der Elektroplanung |
 | Stückliste | Rohre, Dämmung, Formstücke, Bauteile und freie Produkte |
 | Produktänderungen | Unterschiede zwischen zugeordneten Produkten und der geöffneten Datenbank |
@@ -810,6 +876,8 @@ Register **Import / Export**, Gruppe **Präsentation**: Bilder und ein Film des 
 3. Prüfen Sie den Film mit **Abspielen**, oder ziehen Sie den Schieber an eine beliebige Stelle.
 4. Wählen Sie die Filmgröße und klicken Sie auf **Film aufnehmen**. Das Programm zeichnet Bild für Bild. Das kann länger dauern als der Film selbst, aber er ruckelt nie.
 
+Im Gebäude mit vielen gleichen Räumen hält **Von gleichen Räumen nur einen besuchen** den Film kurz, und Geschosse, die ein anderes wiederholen, sind anfangs abgewählt.
+
 Für einen eigenen Weg klicken Sie auf **Selbst gehen** und dann auf **Weg aufzeichnen**. Gehen Sie mit **W A S D** oder den Pfeiltasten, ziehen Sie zum Umsehen, und nehmen Sie **Bild auf** und **Bild ab** für die Höhe und **Umschalt** für mehr Tempo. Ihr Weg ist danach eine Szene wie die anderen. **Esc** beendet das Gehen.
 
 Der Film ist eine MP4-Datei, wenn der Computer H.264 anbietet, was unter Windows üblich ist. Sonst ist er eine WebM-Datei. Diese kann PowerPoint nicht einbetten.
@@ -920,6 +988,25 @@ Geben Sie Grundrisse, Schema, 3D DXF, STL, OBJ und IFC4 aus. Grundrisse, Schema 
 ## Schritt 10: Zusammenfassen
 Lesen Sie Eckdaten, wichtige Punkte und mögliche Fehlerquellen, und sichern Sie den Stand als Revision. Für den Bauherrn ergänzen Sie Rendering, Film und PowerPoint.
 
+# Beispiel: ein Bürogebäude in fünfzehn Schritten {#office}
+Das Video „Office building in fifteen steps“ (Englisch) zeigt diesen Weg mit Untergeschoss, Erdgeschoss und acht Obergeschossen.
+
+1. **Anlegen und importieren.** Neues Projekt beginnen, speichern und den DWG- oder DXF-Plan unter den Grundriss legen (**Import / Export**, **Zeichnung importieren**).
+2. **Gebäude.** **Trassen und Lüftung**, **Bürogebäude** mit acht Obergeschossen öffnen. Jedes hat 24 Büros, Technikraum, getrennte WCs, Besprechung und Kopierraum.
+3. **Erdgeschoss.** Konferenzsaal, Empfang, Technikraum, Serverraum und Büros prüfen. Die 24 Zonen der Fußbodenheizung sind gesetzt.
+4. **Untergeschoss.** Technikraum Heizung, Lüftungszentrale, Löschanlage, Lager, Verpackung und Stellplätze ansehen.
+5. **Heizzentrale.** Die Wärmepumpe aus dem Katalog zuordnen, die Zahl der Geräte in der Kaskade prüfen und die Außeneinheiten neben das Gebäude stellen. Verteiler, Fußbodenheizung und 16 Heizkörper folgen.
+6. **Trassen.** Luftkanäle, Sprinkler, Kabelrinnen und Wasser mit Abhängungen verlegen, danach Fühler, Regler und Kameras (**Elektro und Automation**).
+7. **Kollisionsprüfung.** Die Liste abarbeiten, dann die Wirkung der Toleranz ansehen.
+8. **Stückliste.** Listen für Bauteile, Trassen und Abhängungen lesen und als CSV speichern.
+9. **CAD-Formate.** IFC, DXF, DWG, OBJ und STL ausgeben.
+10. **3D-PDF und Drucklayouts.** Blätter für Grundrisse, Ansichten, Schnitte und Stückliste wählen.
+11. **Drucktest.** Ein Blatt in wahrer Größe drucken und die Maßstabsleiste nachmessen.
+12. **Rendering.** Licht, Standort und Szenen wählen.
+13. **Rundgang.** Den Film aufnehmen. Gleiche Räume und gleiche Geschosse bleiben weg.
+14. **Präsentation.** Die PowerPoint-Datei speichern. Gleiche Geschosse teilen sich eine Folie.
+15. **Zusammenfassung.** Merkpunkte und mögliche Fehlerquellen mit dem Kunden lesen.
+
 # Praktische Hinweise {#hints}
 ## Das sollten Sie tun
 - Geben Sie die echte Heizlast nach DIN EN 12831 ein, bevor Sie die Wärmepumpe wählen.
@@ -982,11 +1069,11 @@ Lesen Sie Eckdaten, wichtige Punkte und mögliche Fehlerquellen, und sichern Sie
 
 # Grenzen und Fehlerbehebung {#limits}
 ## Grenzen dieser Version
-- Berechnet werden Heizungsverteilungen mit Wasser. Produkte für Lüftung, Sanitär und Kühlung lassen sich setzen, werden aber nicht berechnet.
+- Berechnet werden Heizungsverteilungen mit Wasser. Luftkanäle, Sprinkler- und Wasserleitungen werden mit einfachen Geschwindigkeiten und Flächen ausgelegt; ihr Druckverlust wird nicht berechnet.
 - Verluste von Bögen, T-Stücken und Teilen ohne Produkt sind allgemeine Werte, als Schätzung gekennzeichnet.
 - Die Datenbanken enthalten keine Pumpenkennlinien. Das Programm zeigt nötigen Volumenstrom und Förderhöhe, kann aber nicht bestätigen, dass eine Pumpe sie erreicht.
 - Formen, die ein Hersteller nur durch Formeln beschreibt, werden als Quader gezeichnet oder als Platzhalter gekennzeichnet.
-- Im Haus werden Trinkwasser, Abwasser und die Grenzwerte für Kältemittel nicht geplant.
+- Trinkwasser und Abwasser werden nur für die WCs eines Bürogebäudes verlegt. Gefälle und Spülung sind nicht geprüft, Grenzwerte für Kältemittel nicht geplant.
 - Der Umriss des Hauses ist ein Rechteck mit einem Dach. Gauben, L-förmige Dächer und angebaute Garagen werden nicht abgebildet.
 - Holzquerschnitte und Treppen sind kein statischer Nachweis.
 - Der Wärmeertrag der Kollektoren wird nicht berechnet. PV-Leitungen werden nicht verlegt.
@@ -995,7 +1082,7 @@ Lesen Sie Eckdaten, wichtige Punkte und mögliche Fehlerquellen, und sichern Sie
 - Das Rohr vom Überströmventil zum Rücklauf beginnt an einer angenommenen Stelle des Ventils, weil wenige Kataloge die Lage des Abgangs nennen.
 - DWG-Dateien liest eine Programmbibliothek. Sehr neue oder beschädigte Dateien können scheitern. Speichern Sie sie dann als DXF.
 - Zum Drehen des Modells im 3D-PDF ist Adobe Acrobat oder Acrobat Reader nötig.
-- Bilder haben keine Möbel, keine Pflanzen und kein berechnetes Licht. Der Rundgang prüft nicht, ob ein Mensch überall durchpasst.
+- Bilder haben keine Pflanzen und kein berechnetes Licht. Der Rundgang prüft nicht, ob ein Mensch überall durchpasst.
 
 ## Fehlerbehebung
 | Was Sie sehen | Was Sie tun |
