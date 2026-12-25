@@ -6,6 +6,7 @@ import type { Solution } from '../core/engine';
 import { editFree } from '../core/edit';
 import { fmt, nameOf } from '../i18n';
 import { useApp } from './context';
+import { FitLengths } from './House';
 import { BetweenRows, ClearFold, DistanceForm } from './Measure';
 import { Fold } from './ProductData';
 import { Check, Num, Pick, Row, Text } from './fields';
@@ -213,6 +214,7 @@ export function SelectionProps() {
         {b && <Row label={t('Hüllmaß', 'Envelope')}>{b.max.map((v, k) => fmt(lang, (v - b.min[k]!) * 1000, 0)).join(' × ')} mm</Row>}
         {b && <Row label={t('Von', 'From')}>{b.min.map((v) => fmt(lang, v, 2)).join(' / ')} m</Row>}
         {fixed > 0 && <div className="note">{t(`${fixed} Objekte lassen sich hier nicht verschieben: Rohre folgen den Bauteilen, Heizkörper und Geräte eines Hauses stehen im Grundriss.`, `${fixed} objects cannot be moved here: pipes follow the components, heaters and appliances of a house are placed in the floor plan.`)}</div>}
+        <FitLengths ids={picked} />
       </section>
       <ArrangeForm />
       <BetweenRows />

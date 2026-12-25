@@ -39,3 +39,10 @@ export function radiatorOutputs(d: Design): Map<string, { name: string; gives: n
   }
   return out;
 }
+
+/** Shortest length of the range that covers the demand at the temperatures of the circuit; null when none does or the product has no lengths. */
+export function lengthFor(product: ProductSnapshot, needs: number, supplyT: number, returnT: number, roomT: number): number | null {
+  const lengths = (product.data?.find((x) => x.record === '710.01')?.rows ?? []).map((r) => Number(r[0])).filter((x) => x > 0).sort((a, b) => a - b);
+  if (lengths.length < 2) return null;
+  return lengths.find((v) => (radiatorOutput({ ...product, props: { ...product.props, length: { value: v, field: '710.01-F03' } } }, supplyT, returnT, roomT) ?? 0) >= needs - 0.5) ?? null;
+}

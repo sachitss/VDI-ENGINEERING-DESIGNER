@@ -140,7 +140,7 @@ function ProductsTab({ onOpen, onMain }: { onOpen: () => void; onMain: () => voi
   const device = selected ? sol.devices.find((x) => x.id === selected) : undefined;
   const heater = comp?.kind === 'consumer' ? typeOf(comp.circuit) : undefined;
   /** VDI 3805 part of the heaters of a circuit. */
-  const part = heater && { radiator: 6, dhw: 20, floor: 0, ahu: 0, fancoil: 0 }[heater as string];
+  const part = heater ? { radiator: 6, dhw: 20, floor: 0, ahu: 0, fancoil: 0 }[heater as string] : comp?.kind === 'separator' && project.design.plant.decoupling === 'buffer' ? 20 : undefined;
   const all = useMemo(() => db?.products ?? [], [db]);
   const within = useMemo(() => chosen(all, choice), [all, choice]);
   const dns = useMemo(() => [...new Set(all.flatMap((p) => valuesOf(p, 'dn')))].sort((a, b) => a - b), [all]);

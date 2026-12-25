@@ -186,6 +186,8 @@ Assign a product to the radiators. The program converts the output of the manufa
 > Do: Check every radiator again when you lower the supply temperature. With a heat pump this is the most common mistake.
 > Don't: Don't order material as long as the bill of materials still shows placeholders.
 
+**Length by demand** in the properties of a radiator takes the shortest length of the catalogue that covers the heat demand at the temperatures of its circuit. With several radiators selected it works for all of them.
+
 # Plant data and sizing rules {#system}
 The tab **System** in the left panel holds the input for the plant. After each entry, network, pipe sizes, schematic, 3D model and checks are calculated again.
 

@@ -4,7 +4,7 @@ import { billOfMaterials } from '../src/core/bom';
 import { completeDesign } from '../src/core/controls';
 import { solve } from '../src/core/engine';
 import type { ProductSnapshot, Project } from '../src/core/model';
-import { radiatorOutput } from '../src/core/radiator';
+import { lengthFor, radiatorOutput } from '../src/core/radiator';
 import { planDxf } from '../src/io/dxf';
 import { exportIfc } from '../src/io/ifc';
 import { dxf3d, meshes, obj, stl } from '../src/io/mesh';
@@ -118,6 +118,10 @@ describe('radiator output', () => {
     expect(radiatorOutput(product(1600, [['1600']]), 75, 65, 20)).toBeCloseTo(1000);
     expect(radiatorOutput(product(1000, [['400'], ['1000']]), 45, 38, 20)).toBeCloseTo(1000 * (21.30 / 49.83) ** 1.3, -1);
     expect(radiatorOutput(undefined, 75, 65, 20)).toBeNull();
+    // The shortest length that covers the demand, if there is one.
+    const range = product(400, [['400'], ['600'], ['1000'], ['1600']]);
+    expect(lengthFor(range, 800, 75, 65, 20)).toBe(1000);
+    expect(lengthFor(range, 5000, 75, 65, 20)).toBeNull();
   });
 });
 

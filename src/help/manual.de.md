@@ -186,6 +186,8 @@ Ordnen Sie den Heizkörpern ein Produkt zu. Das Programm rechnet die Leistung de
 > Richtig: Prüfen Sie jeden Heizkörper neu, wenn Sie die Vorlauftemperatur senken. Bei einer Wärmepumpe ist das der häufigste Fehler.
 > Falsch: Bestellen Sie kein Material, solange die Stückliste noch Platzhalter zeigt.
 
+**Baulänge nach Bedarf** in den Eigenschaften eines Heizkörpers nimmt die kürzeste Baulänge des Katalogs, die den Wärmebedarf bei den Temperaturen des Heizkreises deckt. Sind mehrere Heizkörper gewählt, gilt es für alle.
+
 # Anlagendaten und Auslegungsregeln {#system}
 Das Register **Anlage** im linken Bereich enthält die Eingaben für die Anlage. Nach jeder Eingabe werden Netz, Nennweiten, Schema, 3D-Modell und Prüfung neu berechnet.
 

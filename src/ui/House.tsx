@@ -1,9 +1,10 @@
+import { useState } from 'react';
 import { DOOR_HEIGHTS, scheduleOf, toModule } from '../core/doors';
 import { OPENINGS, typeOf } from '../core/openings';
 import { copyStorey } from '../core/office';
 import { electricProps, EquipButtons } from './Electric';
 import { addStorey, area, badRooms, copyRooms, editBuilding, editHeater, editItem, editRoom, editStorey, removeHouse, surface } from '../core/building';
-import { radiatorOutputs } from '../core/radiator';
+import { lengthFor, radiatorOutputs } from '../core/radiator';
 import { LOOP, USE_ORDER } from '../core/house';
 import { assignProduct } from '../core/edit';
 import { sameMaker } from '../products/changes';
@@ -100,6 +101,37 @@ export function HouseFields() {
   </Fold>;
 }
 
+/** Gives radiators with a catalogue product the shortest length that covers the demand of the room. */
+export function FitLengths({ ids }: { ids: readonly string[] }) {
+  const { sol, change, t, products } = useApp();
+  const [note, setNote] = useState('');
+  const d = sol.design;
+  const outputs = radiatorOutputs(d);
+  const mine = ids.filter((id) => outputs.has(id) && (d.overrides[id]?.product?.data?.find((x) => x.record === '710.01')?.rows.length ?? 0) > 1);
+  if (!mine.length) return null;
+  const fit = () => {
+    let next = d;
+    let done = 0;
+    for (const id of mine) {
+      const product = d.overrides[id]!.product!;
+      const o = outputs.get(id)!;
+      const source = products?.products.find((x) => x.key === product.key && x.name === product.name && sameMaker(x.manufacturer, product.manufacturer) && x.source.file === product.source.file);
+      const v = lengthFor(product, o.needs, o.supplyT, o.returnT, o.roomT);
+      const size = d.circuits.flatMap((c) => c.consumers.map((u) => ({ id: `${c.id}.${u.id}`, u }))).find((x) => x.id === id)?.u.place?.size;
+      if (!v || !source || !size) continue;
+      next = assignProduct(editHeater(next, id, { size: [v, size[1], size[2]] }) ?? next, id, snapshotOf(source, products!, v));
+      done++;
+    }
+    if (done) change(next);
+    setNote(done === mine.length ? '' : t(`${mine.length - done} ohne passende Länge: Bautiefe, Bauhöhe oder Vorlauftemperatur ändern.`, `${mine.length - done} without a suitable length: change depth, height or supply temperature.`));
+  };
+  return <>
+    <div className="addrow"><button disabled={!products} title={t('Kürzeste Baulänge des Katalogs, die den Wärmebedarf bei den Temperaturen des Heizkreises deckt', 'Shortest length of the catalogue that covers the heat demand at the temperatures of the circuit')} onClick={fit}>{mine.length > 1 ? t(`Baulängen nach Bedarf (${mine.length})`, `Lengths by demand (${mine.length})`) : t('Baulänge nach Bedarf', 'Length by demand')}</button></div>
+    {!products && <p className="muted">{t('Dafür die Produktdatenbank öffnen.', 'Open the product database for this.')}</p>}
+    {note && <div className="note" role="status">{note}</div>}
+  </>;
+}
+
 /** Places a heater, its size and its pipe. */
 export function HeaterFold({ id }: { id: string }) {
   const { sol, change, t, lang, select, products } = useApp();
@@ -132,6 +164,7 @@ export function HeaterFold({ id }: { id: string }) {
     </>}
     {out && <Row label={t(`Leistung bei ${c.supplyT}/${c.returnT}/${out.roomT} °C`, `Output at ${c.supplyT}/${c.returnT}/${out.roomT} °C`)}>{fmt(lang, out.gives, 0)} W <Badge q="calculated" /></Row>}
     {c.type === 'radiator' && <Row label={t('Bedarf', 'Demand')}>{fmt(lang, u.loadKw * 1000, 0)} W</Row>}
+    {c.type === 'radiator' && <FitLengths ids={[id]} />}
     {c.type !== 'dhw' && <>
       <Check label={c.type === 'floor' ? t('Zonenventil mit Stellantrieb', 'Zone valve with actuator') : t('Thermostatventil', 'Thermostatic valve')} checked={!!u.valve} onChange={(valve) => change({ ...d, circuits: d.circuits.map((x) => (x.id === c.id ? { ...x, consumers: x.consumers.map((q) => (q.id === u.id ? { ...q, valve } : q)) } : x)) })} />
       <p className="muted">{t('Die Leistung folgt aus Fläche und Wärmebedarf des Raums.', 'The output follows from the area and the heat demand of the room.')}</p></>}
