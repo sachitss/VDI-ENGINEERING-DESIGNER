@@ -1,3 +1,6 @@
+import { unitsOf } from '../core/cascade';
+import type { FixtureKind } from '../core/model';
+import { lengthOf, tradeOf } from '../core/services';
 import { area } from '../core/building';
 import { billOfMaterials } from '../core/bom';
 import { radiatorOutputs } from '../core/radiator';
@@ -27,6 +30,24 @@ function roofFacts(s: Solution, lang: Lang): [string, string][] {
   ];
 }
 
+/** Air, fire protection, trays, hangers and security of the building. */
+function serviceFacts(s: Solution, lang: Lang): Overview['facts'] {
+  const t = (de: string, en: string) => (lang === 'de' ? de : en);
+  const f = (x: number, d = 0) => fmt(lang, x, d);
+  const b = s.design.building;
+  const runs = b?.services?.runs ?? [];
+  const parts = b?.fixtures ?? [];
+  const of = (...k: FixtureKind[]) => parts.filter((x) => k.includes(x.kind)).length;
+  const metres = (trade: ReturnType<typeof tradeOf>) => runs.filter((x) => tradeOf(x) === trade).reduce((a, x) => a + lengthOf(x), 0);
+  const rows: Overview['facts'] = [];
+  if (metres('air')) rows.push([t('Lüftung', 'Ventilation'), `${f(metres('air'))} m ${t('Kanäle', 'ducts')}, ${of('airSupply', 'airExtract')} ${t('Auslässe', 'outlets')}`]);
+  if (metres('fire') || of('sprinkler')) rows.push([t('Löschanlage', 'Sprinkler system'), `${of('sprinkler')} ${t('Sprinkler', 'heads')}, ${f(metres('fire'))} m ${t('Rohr', 'pipe')}`]);
+  if (metres('tray')) rows.push([t('Kabelrinnen', 'Cable trays'), `${f(metres('tray'))} m`]);
+  if (s.services.hangers.length) rows.push([t('Abhängungen', 'Hangers'), `${s.services.hangers.length}${s.services.hangers.some((h) => h.blocked) ? `, ${s.services.hangers.filter((h) => h.blocked).length} ${t('ohne freien Platz', 'without a free place')}` : ''}`]);
+  if (of('camera')) rows.push([t('Videoüberwachung', 'Video surveillance'), `${of('camera')} ${t('Kameras', 'cameras')}`]);
+  return rows;
+}
+
 /** Summary of a project. Every number and every note comes from the current design. */
 export interface Overview { facts: [string, string][]; storeys: Table | null; remember: string[]; risks: string[]; next: string[] }
 
@@ -47,7 +68,7 @@ export function overview(s: Solution, project: Pick<Project, 'revisions'>, lang:
   const known = [...s.net.components.keys()].filter((id) => d.overrides[id]?.product).length;
   const facts: Overview['facts'] = [
     ...(b ? [[t('Gebäude', 'Building'), `${b.storeys.length} ${t('Geschosse', 'storeys')}, ${b.storeys.reduce((a, x) => a + x.rooms.length, 0)} ${t('Räume', 'rooms')}, ${f(b.storeys.reduce((a, x) => a + x.rooms.reduce((q, r) => q + area(r), 0), 0), 0)} m²`] as [string, string]] : []),
-    [t('Wärmeerzeuger', 'Heat generator'), `${d.overrides.gen?.product ? `${d.overrides.gen.product.manufacturer} ${d.overrides.gen.product.name}` : d.plant.generatorName}, ${f(d.plant.generatorKw)} kW`],
+    [t('Wärmeerzeuger', 'Heat generator'), `${d.overrides.gen?.product ? `${d.overrides.gen.product.manufacturer} ${d.overrides.gen.product.name}` : d.plant.generatorName}, ${unitsOf(d) > 1 ? `${unitsOf(d)} × ` : ''}${f(d.plant.generatorKw)} kW`],
     [t('Bedarf', 'Demand'), `${f(flows.totalKw)} kW${d.plant.dhwPriority ? ` (${t('Vorrang Trinkwarmwasser', 'hot water priority')})` : ''}`],
     [t('Heizflächen', 'Heaters'), `${rads} ${t('Heizkörper', 'radiators')}, ${zones} ${t('Fußbodenzonen', 'floor heating zones')}`],
     [t('Heizkreise', 'Circuits'), d.circuits.map((c) => `${c.name} ${c.supplyT}/${c.returnT} °C`).join('; ')],
@@ -55,6 +76,7 @@ export function overview(s: Solution, project: Pick<Project, 'revisions'>, lang:
     ...(loop ? [[t('Heizrohr im Boden', 'Floor heating pipe'), `${f(loop, 0)} m`] as [string, string]] : []),
     [t('Regelung', 'Controls'), s.devices.length ? `${s.devices.length} ${t('Feldgeräte', 'field devices')}` : t('nicht geplant', 'not planned')],
     ...(passes.length ? [[t('Durchführungen', 'Penetrations'), `${passes.filter((p) => p.through !== 'floor').length} ${t('Wand', 'wall')}, ${passes.filter((p) => p.through === 'floor').length} ${t('Decke', 'floor')}`] as [string, string]] : []),
+    ...serviceFacts(s, lang),
     ...roofFacts(s, lang),
     [t('Kollisionen', 'Clashes'), String(s.clashes.length)],
     [t('Prüfung', 'Checks'), `${count('error')} ${t('Fehler', 'errors')}, ${count('warning')} ${t('Warnungen', 'warnings')}, ${count('info')} ${t('Hinweise', 'notes')}`],
@@ -86,6 +108,12 @@ export function overview(s: Solution, project: Pick<Project, 'revisions'>, lang:
   if (rads > rated.size) risks.push(t('Die Leistung eines Heizkörpers bei der gewählten Temperatur ist nicht nachgerechnet. Datenblatt prüfen, besonders unter 50 °C Vorlauf.', 'The output of a radiator at the chosen temperature is not verified. Check the data sheet, above all below 50 °C supply.'));
   if (b?.roof) risks.push(t('Das Dachtragwerk ist ein geometrisches Modell aus eingegebenen Maßen. Statik, Schnee- und Windlasten, Brandabstände und die Befestigung der Solaranlage sind nicht geprüft.', 'The roof structure is a geometric model of entered sizes. Structural design, snow and wind loads, fire distances and the fixing of the solar panels are not verified.'));
   if (b) risks.push(t('Wände und Decken sind vereinfacht. Tragwerk, Unterzüge und Treppen vor den Kernbohrungen mit den Bauplänen vergleichen.', 'Walls and slabs are simplified. Compare structure, beams and stairs with the building drawings before drilling.'));
+  if (b?.services?.runs.length) {
+    remember.push(t('Jedes Gewerk hat eigene Traversen. Wird eine Leitung verschoben, die Kollisionsprüfung und die Liste der Abhängungen neu ansehen.', 'Each trade has its own trapezes. When a run is moved, look at the clash test and the list of hangers again.'));
+    risks.push(t('Abstände der Abhängungen, Sprinklerflächen und Luftgeschwindigkeiten sind Startwerte des Programms. Löschanlage, Statik der Abhängung und Luftmengen bemisst die Fachplanung.', 'Hanger distances, sprinkler areas and air speeds are starting values of the program. Specialists size the sprinkler system, the structure of the hangers and the air flows.'));
+    if (s.services.seals.length) risks.push(t(`${s.services.seals.length} Durchführungen brauchen eine Abschottung oder ein Futterrohr nach dem Brandschutzkonzept.`, `${s.services.seals.length} passages need a fire seal or a sleeve after the fire protection concept.`));
+  }
+  if (s.issues.some((x) => x.code === 'highRise')) risks.push(t('Das Gebäude ist nach Musterbauordnung ein Hochhaus. Es braucht ein Brandschutzkonzept mit Sicherheitstreppenraum, Feuerwehraufzug und Druckbelüftung nach Landesrecht.', 'Under the German model building code the building is a high-rise. It needs a fire protection concept that covers safety stairs, firefighter lift and pressurisation as the state law requires.'));
   for (const i of s.issues.filter((x) => x.severity === 'error').slice(0, 5)) risks.unshift(`${t('Offener Fehler', 'Open error')}: ${issueText(s, i, lang).title}`);
 
   const next = [

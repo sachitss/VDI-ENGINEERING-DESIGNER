@@ -114,7 +114,7 @@ export async function sheetsPdf(list: Sheet[], o: { title: string; author: strin
       ops.push(x.fill && x.stroke ? fillAndStroke() : x.fill ? fill() : stroke(), popGraphicsState());
     }
     ops.push(popGraphicsState());
-    page.pushOperators(...ops);
+    for (let i = 0; i < ops.length; i += 5000) page.pushOperators(...ops.slice(i, i + 5000));
 
     if (s.model && o.model) {
       const m = o.model;

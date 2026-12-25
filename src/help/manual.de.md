@@ -814,7 +814,7 @@ Für einen eigenen Weg klicken Sie auf **Selbst gehen** und dann auf **Weg aufze
 
 Der Film ist eine MP4-Datei, wenn der Computer H.264 anbietet, was unter Windows üblich ist. Sonst ist er eine WebM-Datei. Diese kann PowerPoint nicht einbetten.
 
-> Achtung: Die Räume sind ohne Möbel dargestellt, und Licht und Farben dienen nur der Anschauung. Das ist keine Lichtberechnung.
+> Achtung: Licht und Farben dienen nur der Anschauung. Das ist keine Lichtberechnung.
 
 ## PowerPoint-Präsentation
 ![Die Präsentation erstellen](deck)

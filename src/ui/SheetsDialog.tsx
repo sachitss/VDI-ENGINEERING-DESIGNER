@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { shownLayers, drawingOf, matrixOf, toPlan } from '../core/drawing';
 import type { TitleBlock } from '../core/model';
-import { usedSystems } from '../core/systems';
+import { systemsIn } from './Library';
 import { CONTENT, partsOf, viewsOf, type Content3 } from '../io/model3';
 import type { Look } from '../io/pdf';
 import { planOf, type P2, type Plan } from '../io/plan';
@@ -51,7 +51,7 @@ export function SheetsDialog({ onClose, onPrint, save }: { onClose: () => void; 
   const house = project.design.building;
   const about: About = {
     lang, project: project.name, brand, title, set,
-    legend: { systems: usedSystems(sol.design, sol.net.pipes.values()).map((x) => ({ name: `${x.code}  ${x.name[lang === 'de' ? 0 : 1]}`, colour: x.colour })), notes: [t('Vorläufige Auslegung. Maße am Bau prüfen.', 'Preliminary design. Check all dimensions on site.')] },
+    legend: { systems: systemsIn(sol).map((x) => ({ name: `${x.code}  ${x.name[lang === 'de' ? 0 : 1]}`, colour: x.colour })), notes: [t('Vorläufige Auslegung. Maße am Bau prüfen.', 'Preliminary design. Check all dimensions on site.')] },
   };
 
   const parts = useMemo(() => partsOf(sol, lang, content), [sol, lang, content]);

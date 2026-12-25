@@ -814,7 +814,7 @@ For a way of your own click **Walk yourself**, then **Record the walk**. Move wi
 
 The film is an MP4 file where the computer offers H.264, which is usual for Windows. Otherwise it is a WebM file; PowerPoint cannot embed that one.
 
-> Careful: Rooms are shown without furniture, and light and colours are an illustration. This is not a lighting calculation.
+> Careful: Light and colours are an illustration. This is not a lighting calculation.
 
 ## PowerPoint presentation
 ![Making the presentation](deck)

@@ -1,3 +1,4 @@
+import type { Solution } from '../core/engine';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { materialType, MATERIALS, OBJECT_GROUP, objectColour, objectOf, objectOfPart, OBJECTS } from '../core/objects';
 import { DIN, layerOf, readLibrary, SCHEMES, system, SYSTEMS, TRADE, usedSystems, type Library, type Scheme, type Shown, type Trade } from '../core/systems';
@@ -9,13 +10,19 @@ export function Swatch({ x }: { x: Pick<Shown, 'colour' | 'stripe'> }) {
   return <i className="swatch" style={{ background: x.stripe ? `repeating-linear-gradient(90deg, ${x.colour} 0 6px, ${x.stripe} 6px 9px)` : x.colour }} />;
 }
 
+/** Systems of the heating plant, then those of all other pipes, ducts and cables. */
+export function systemsIn(sol: Solution): Shown[] {
+  const d = sol.design;
+  const own = usedSystems(d, sol.net.pipes.values());
+  return [...own, ...[...new Set(sol.extras.flatMap((x) => x.line?.sys ?? []))].filter((id) => !own.some((x) => x.id === id)).map((id) => system(d.library, id))];
+}
+
 /** The systems of the project with their colours, in a corner of the drawing. */
 export function SystemLegend({ solid }: { /** In the 3D view, which can show materials instead. */ solid?: boolean }) {
   const { sol, lang, vis } = useApp();
   const k = lang === 'de' ? 0 : 1;
   const d = sol.design;
-  const own = usedSystems(d, sol.net.pipes.values());
-  const list = [...own, ...[...new Set(sol.extras.flatMap((x) => x.line?.sys ?? []))].filter((id) => !own.some((x) => x.id === id)).map((id) => system(d.library, id))];
+  const list = systemsIn(sol);
   if (!list.length) return null;
   if (vis.byMaterial && solid) { const m = materialType(d.library, d.rules.material); return <ul className="legend systems"><li><Swatch x={m} />{m.name[k]}</li></ul>; }
   return <ul className="legend systems">{list.map((x) => <li key={x.id}><Swatch x={x} /><b>{x.code}</b>{x.name[k]}</li>)}</ul>;

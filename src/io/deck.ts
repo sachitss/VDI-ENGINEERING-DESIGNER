@@ -5,6 +5,7 @@ import { billOfMaterials } from '../core/bom';
 import type { Solution } from '../core/engine';
 import type { HouseRoom, Project, Storey } from '../core/model';
 import { fmt, issueText, type Lang } from '../i18n';
+import { kindOf, likeBelow } from '../core/walk';
 import { overview } from './overview';
 import { tables } from './report';
 import { pictureSize, type Branding } from './sheet';
@@ -129,12 +130,19 @@ export async function deck(s: Solution, project: Project, p: Pictures, o: DeckOp
     const gen = v.facts.find(([k]) => k === t('Wärmeerzeuger', 'Heat generator'))?.[1];
     if (gen) q.addText([{ text: `${t('Wärmeerzeuger', 'Heat generator')}: `, options: { color: QUIET } }, { text: gen, options: { bold: true } }], { x: 0.6, y: 5.5, w: W - 1.3, h: 0.5, fontSize: 18, color: INK, margin: 0 });
   }
+  const alike = b ? likeBelow(b) : new Map<number, number>();
   if (on('storeys')) b!.storeys.forEach((st, i) => {
-    if (!st.rooms.length) return;
+    if (!st.rooms.length || alike.has(i)) return;
+    const same = [...alike].filter(([, k]) => k === i).map(([n]) => b!.storeys[n]!.name);
     const q = page(`${st.name}, ${f(st.rooms.reduce((a, r) => a + area(r), 0), 0)} m²`, t(`Räume und Heizflächen im Geschoss „${st.name}“.`, `Rooms and heaters of the storey “${st.name}”.`));
     const plan = p.plans[i];
-    if (plan) place(q, plan, 0.6, 1.2, 6.6, 5.6);
-    q.addTable([head([t('Raum', 'Room'), 'm²', t('Heizung', 'Heating')], [1]), ...rows(st.rooms.map((r) => [r.name, f(area(r)), heatingOf(s, st, r, lang)]), [1])], { ...grid, x: 7.5, y: 1.3, w: 5.3, colW: [1.75, 0.75, 2.8], fontSize: st.rooms.length > 11 ? 10 : 12 });
+    if (plan) place(q, plan, 0.6, 1.2, 6.6, same.length ? 5 : 5.6);
+    if (same.length) q.addText(`${t('Gleiche Räume', 'Same rooms')}: ${same.join(', ')}`, { x: 0.6, y: 6.25, w: 6.6, h: 0.5, fontSize: 12, color: QUIET, margin: 0 });
+    // A long list names equal rooms once.
+    const lines = new Map<string, HouseRoom[]>();
+    for (const r of st.rooms) { const k = st.rooms.length > 14 ? `${kindOf(r)}|${heatingOf(s, st, r, lang)}` : r.id; lines.set(k, [...(lines.get(k) ?? []), r]); }
+    const list = [...lines.values()].map((l) => { const a = l[0]!; const z = l[l.length - 1]!; return l.length === 1 ? [a.name, f(area(a)), heatingOf(s, st, a, lang)] : [`${a.name} … ${z.name.replace(/^\D+/, '')}`, `${l.length} × ${f(area(a))}`, heatingOf(s, st, a, lang)]; });
+    q.addTable([head([t('Raum', 'Room'), 'm²', t('Heizung', 'Heating')], [1]), ...rows(list, [1])], { ...grid, x: 7.5, y: 1.3, w: 5.3, colW: list.length < st.rooms.length ? [2.1, 0.95, 2.25] : [1.75, 0.75, 2.8], fontSize: list.length > 11 ? 10 : 12 });
   });
   if (on('plant')) {
     const q = page(t('Technikraum und Hauptkomponenten', 'Technical room and main components'), t('Genannt sind nur Teile mit einem Produkt aus den Katalogen nach VDI 3805. Alle anderen sind noch herstellerneutral.', 'Only parts with a product from the VDI 3805 catalogues are named. All others are still neutral.'));

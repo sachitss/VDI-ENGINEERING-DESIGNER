@@ -77,7 +77,7 @@ export function DeckDialog({ film, onClose, onFilm, save }: { film: Film | null;
           p.back = around(-Math.PI * 0.68, 0.3, 'outside');
           p.services = around(Math.PI * 0.32, 0.3, 'services');
           const room = sol.design.building?.storeys.flatMap((x) => x.rooms).find((x) => x.use === 'plant');
-          const walk = walkOf(sol, s.box, WALK);
+          const walk = walkOf(sol, s.box, { ...WALK, short: true });
           const take = room && walk.takes.find((x) => x.rooms.some((q) => q.room === room.id));
           if (take) { const i = take.rooms.findIndex((q) => q.room === room.id); const [a, b] = [take.rooms[i]!.from, take.rooms[i + 1]?.from ?? take.seconds]; s.draw(best(sol, take, a, b), take); p.plant = s.canvas.toDataURL('image/jpeg', 0.9); }
           else p.plant = p.services;

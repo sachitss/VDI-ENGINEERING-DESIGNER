@@ -158,7 +158,7 @@ export function netOf(solids: Solid[]): Net {
     });
     const at: number[][] = s.points.map(() => []);
     s.faces.forEach((f, i) => f.forEach((k) => at[k]!.push(i)));
-    out.positions.push(...s.points);
+    for (const x of s.points) out.positions.push(x);
     s.faces.forEach((f, i) => {
       const own = flat[i]!;
       if (!own.some(Boolean)) return; // no area

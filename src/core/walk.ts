@@ -2,7 +2,7 @@ import { boxes } from './arrange';
 import { frameOf } from './building';
 import type { Solution } from './engine';
 import type { Vec3 } from './geometry';
-import type { HouseRoom, Opening } from './model';
+import type { Building, HouseRoom, Opening } from './model';
 import { rangeOf, typeOf } from './openings';
 import type { P2 } from './solid';
 import { stairsOf, type Stairway } from './stairs';
@@ -24,7 +24,18 @@ export interface Take {
   /** Doors that stand open. */
   doors: string[];
 }
-export interface WalkOptions { /** Walking speed, m/s. */ speed: number; eye: number; /** Turn round once in every room. */ look: boolean; /** Seconds of the flight round the house. */ orbit: number }
+export interface WalkOptions { /** Walking speed, m/s. */ speed: number; eye: number; /** Turn round once in every room. */ look: boolean; /** Seconds of the flight round the house. */ orbit: number; /** On storeys with many rooms visit one of several equal rooms. */ short?: boolean }
+/** From this number of rooms a storey is walked in short form. */
+export const MANY_ROOMS = 12;
+/** Rooms of one kind have the same use, the same name without its number and the same size. */
+export const kindOf = (r: HouseRoom) => `${r.use}|${r.name.replace(/[\d.]+/g, '').trim()}|${r.l.toFixed(1)}|${r.w.toFixed(1)}`;
+/** Storeys with the same rooms as one below: index, and the index of that one. */
+export function likeBelow(b: Building): Map<number, number> {
+  const seen = new Map<string, number>();
+  const out = new Map<number, number>();
+  b.storeys.forEach((s, i) => { if (!s.rooms.length) return; const k = s.rooms.map((r) => `${kindOf(r)}|${r.x.toFixed(1)}|${r.y.toFixed(1)}`).sort().join('\n'); const first = seen.get(k); if (first === undefined) seen.set(k, i); else out.set(i, first); });
+  return out;
+}
 export const WALK: WalkOptions = { speed: 1.1, eye: 1.6, look: true, orbit: 14 };
 /** Poses per second. */
 export const RATE = 10;
@@ -269,6 +280,7 @@ export function walkOf(s: Solution, box: { min: Vec3; max: Vec3 }, o: WalkOption
     st.rooms.forEach((r, k) => { if (!spots.has(k)) missed.push({ storey: i, room: r.id }); });
     const path = (to: number) => { const { back } = spread(f, here); const line: P2[] = []; for (let c = to; c >= 0; c = c === here ? -1 : back[c]!) line.push(middle(f, c)); return straight(f, line.reverse()).map((p): Vec3 => [p[0], p[1], eye]); };
     const left = new Set(spots.keys());
+    if (o.short && st.rooms.length >= MANY_ROOMS) { const seen = new Set<string>(); st.rooms.forEach((r, k) => { if (left.has(k) && (seen.size === seen.add(kindOf(r)).size)) left.delete(k); }); }
     while (left.size) {
       const { far } = spread(f, here);
       // The technical room comes last in the cellar: it is what the visit leads to.
@@ -314,5 +326,17 @@ export function poseAt(t: Take, second: number): Pose {
   const [a, b] = [t.poses[i]!, t.poses[Math.min(i + 1, t.poses.length - 1)]!];
   const mix = (p: number, q: number) => p + (q - p) * k;
   return { eye: a.eye.map((v, j) => mix(v, b.eye[j]!)) as Vec3, yaw: mix(a.yaw, b.yaw), pitch: mix(a.pitch, b.pitch) };
+}
+/** Second of a stay in a room at which the camera looks along the longest free way inside it. */
+export function bestSecond(t: Take, r: HouseRoom, ox: number, oy: number, from: number, to: number): number {
+  let [best, at] = [-1, (from + to) / 2];
+  for (let q = from + 0.3; q < to - 0.3; q += 0.2) {
+    const { eye, yaw } = poseAt(t, q);
+    const [x, y, c, s] = [eye[0] + ox - r.x, eye[1] + oy - r.y, Math.cos(yaw), Math.sin(yaw)];
+    if (x < 0 || y < 0 || x > r.l || y > r.w) continue;
+    const far = Math.min(c > 1e-6 ? (r.l - x) / c : c < -1e-6 ? -x / c : Infinity, s > 1e-6 ? (r.w - y) / s : s < -1e-6 ? -y / s : Infinity);
+    if (far > best) [best, at] = [far, q];
+  }
+  return at;
 }
 export const roomIn = (t: Take, second: number): string | null => [...t.rooms].reverse().find((r) => r.from <= second)?.room ?? null;

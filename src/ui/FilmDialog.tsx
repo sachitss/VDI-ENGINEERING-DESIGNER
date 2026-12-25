@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Vec3 } from '../core/geometry';
-import { outsidePose, poseAt, RATE, roomIn, WALK, walkOf, type Pose, type Take, type Walk } from '../core/walk';
+import { frameOf } from '../core/building';
+import { likeBelow, bestSecond, MANY_ROOMS, outsidePose, poseAt, RATE, roomIn, WALK, walkOf, type Pose, type Take, type Walk } from '../core/walk';
 import { BRANDING, type Branding } from '../io/sheet';
 import { fmt } from '../i18n';
 import { Dialog } from './Dialog';
@@ -13,10 +14,10 @@ import { Stage, STAGE, type Light } from './stage';
 interface FilmSet {
   light: Light; ground: boolean;
   /** Size of a still picture and of the film: height in points. */
-  still: string; size: string; fps: string; speed: string;
+  still: string; size: string; fps: string; speed: string; short: boolean;
   look: boolean; captions: boolean; cards: boolean; logo: boolean;
 }
-const FILM: FilmSet = { ...STAGE, still: '2160', size: '1080', fps: '30', speed: '1.1', look: true, captions: true, cards: true, logo: true };
+const FILM: FilmSet = { ...STAGE, still: '2160', size: '1080', fps: '30', speed: '1.1', look: true, short: true, captions: true, cards: true, logo: true };
 const [CARD, END, FADE] = [3, 2.5, 0.5];
 type Scene = { kind: 'card' | 'end'; seconds: number } | { kind: 'take'; take: Take; seconds: number };
 
@@ -29,7 +30,10 @@ export function FilmDialog({ start, onClose, save, keepFilm }: { start: 'picture
   const brand = useMemo(() => kept<Branding>('ved-branding', BRANDING), []);
   const [stage, setStage] = useState<Stage | null>(null);
   const [failed, setFailed] = useState(false);
-  const [off, setOff] = useState<string[]>([]);
+  const house = sol.design.building;
+  // Storeys that repeat another one start switched off, or the film of an office building lasts hours.
+  const [off, setOff] = useState<string[]>(() => (house ? [...likeBelow(house).keys()].map((i) => `storey${i}`) : []));
+  const many = !!house?.storeys.some((s) => s.rooms.length >= MANY_ROOMS);
   const [own, setOwn] = useState<Take | null>(null);
   const [now, setNow] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -42,7 +46,6 @@ export function FilmDialog({ start, onClose, save, keepFilm }: { start: 'picture
   const stop = useRef<AbortController | null>(null);
   const logo = useRef<HTMLImageElement | null>(null);
 
-  const house = sol.design.building;
   const roomName = (id: string | null) => house?.storeys.flatMap((s) => s.rooms).find((r) => r.id === id);
 
   useEffect(() => {
@@ -55,7 +58,7 @@ export function FilmDialog({ start, onClose, save, keepFilm }: { start: 'picture
   useEffect(() => { const h = Number(set.size); void wayFor((h * 16) / 9, h, Number(set.fps)).then((w) => setType(w?.type ?? null)); }, [set.size, set.fps]);
   useEffect(() => () => stop.current?.abort(), []);
 
-  const walk = useMemo((): Walk => (stage ? walkOf(sol, stage.box, { ...WALK, speed: Number(set.speed), look: set.look }) : { takes: [], missed: [] }), [stage, sol, set.speed, set.look]);
+  const walk = useMemo((): Walk => (stage ? walkOf(sol, stage.box, { ...WALK, speed: Number(set.speed), look: set.look, short: set.short }) : { takes: [], missed: [] }), [stage, sol, set.speed, set.look, set.short]);
   const takeName = (x: Take) => (x.id === 'own' ? t('Eigener Weg', 'Own walk') : x.kind === 'outside' ? t('Flug um das Haus', 'Flight round the house') : x.kind === 'services' ? t('Technik im durchsichtigen Haus', 'Services in the see-through house') : `${t('Rundgang', 'Walk')} ${house!.storeys[x.storey!]!.name}`);
   const offered = own ? [...walk.takes, own] : walk.takes;
   const takes = offered.filter((x) => !off.includes(x.id));
@@ -65,6 +68,7 @@ export function FilmDialog({ start, onClose, save, keepFilm }: { start: 'picture
   // ---- Still pictures ----
   const poses = useMemo(() => {
     if (!stage) return [];
+    const frame = house && frameOf(house);
     // The front lies towards larger y, the right side towards larger x.
     const around = (id: string, name: string, a: number, up: number, kind: Take['kind'] = 'outside') => ({ id, name, kind, doors: [] as string[], pose: outsidePose(stage.box, a, up) });
     return [
@@ -72,7 +76,7 @@ export function FilmDialog({ start, onClose, save, keepFilm }: { start: 'picture
       around('top', t('Von oben', 'From above'), Math.PI * 0.4, 1.05), around('eye', t('Von der Straße', 'From the street'), Math.PI * 0.4, 0.06), around('sv', t('Technik im durchsichtigen Haus', 'Services in the see-through house'), Math.PI * 0.32, 0.3, 'services'),
       ...walk.takes.filter((x) => x.kind === 'storey').flatMap((x) => {
         const seen = new Set<string>();
-        return x.rooms.flatMap((q, i) => { const end = x.rooms[i + 1]?.from ?? x.seconds; if (seen.has(q.room) || end - q.from < 3) return []; seen.add(q.room); return [{ id: `r${q.room}`, name: `${roomName(q.room)?.name ?? ''} (${house!.storeys[x.storey!]!.name})`, kind: x.kind, doors: x.doors, pose: poseAt(x, q.from + (end - q.from) * 0.55) }]; });
+        return x.rooms.flatMap((q, i) => { const end = x.rooms[i + 1]?.from ?? x.seconds; if (seen.has(q.room) || end - q.from < 3) return []; seen.add(q.room); return [{ id: `r${q.room}`, name: `${roomName(q.room)?.name ?? ''} (${house!.storeys[x.storey!]!.name})`, kind: x.kind, doors: x.doors, pose: poseAt(x, roomName(q.room) ? bestSecond(x, roomName(q.room)!, frame!.ox, frame!.oy, q.from, end) : q.from + (end - q.from) * 0.55) }]; });
       }),
     ];
   }, [stage, walk, lang]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -318,6 +322,7 @@ export function FilmDialog({ start, onClose, save, keepFilm }: { start: 'picture
             {offered.map((x) => <Check key={x.id} label={`${takeName(x)}, ${clockOf(x.seconds)}`} checked={!off.includes(x.id)} onChange={(on) => { setOff(on ? off.filter((k) => k !== x.id) : [...off, x.id]); setNow(0); }} />)}
             {missed.length > 0 && <p className="quiet">{t('Ohne freien Weg und daher nicht im Rundgang', 'Without a free way and therefore not in the walk')}: {missed.join(', ')}</p>}
             <Pick label={t('Gehgeschwindigkeit', 'Walking speed')} value={set.speed} options={[['0.7', t('langsam', 'slow')], ['1.1', t('normal', 'normal')], ['1.8', t('schnell', 'fast')]]} onChange={(speed) => { change({ speed }); setNow(0); }} />
+            {many && <Check label={t('Von gleichen Räumen nur einen besuchen', 'Visit only one of several equal rooms')} checked={set.short} onChange={(short) => { change({ short }); setNow(0); }} />}
             <Check label={t('In jedem Raum einmal umsehen', 'Look round once in every room')} checked={set.look} onChange={(look) => { change({ look }); setNow(0); }} />
             <Check label={t('Raumname, Fläche und Heizung einblenden', 'Show room name, area and heating')} checked={set.captions} onChange={(captions) => change({ captions })} />
             <Check label={t('Titel am Anfang und am Ende', 'Title at the start and at the end')} checked={set.cards} onChange={(cards) => { change({ cards }); setNow(0); }} />
@@ -349,7 +354,7 @@ export function FilmDialog({ start, onClose, save, keepFilm }: { start: 'picture
       {note && <div className={`note${note.bad ? ' warning' : ''}`} role="status">{note.text}</div>}
       <footer className="sheets-foot">
         {busy !== null ? <><progress value={busy} max={1} /><small>{t('Der Film wird Bild für Bild aufgenommen', 'The film is recorded picture by picture')}: {Math.round(busy * 100)} %</small><button onClick={() => stop.current?.abort()}>{t('Abbrechen', 'Cancel')}</button></>
-          : <><small>{t('Räume ohne Möbel. Farben und Licht sind eine Darstellung, keine Lichtberechnung.', 'Rooms without furniture. Colours and light are an illustration, not a lighting calculation.')}</small>
+          : <><small>{t('Farben und Licht sind eine Darstellung, keine Lichtberechnung.', 'Colours and light are an illustration, not a lighting calculation.')}</small>
             {tab === 'picture' ? <button className="primary" disabled={!stage || !shot} onClick={() => void snap()}>{t('Bild speichern', 'Save picture')}</button>
               : <button className="primary" disabled={!stage || !takes.length || !type || free} onClick={() => void make()}>{t('Film aufnehmen', 'Record film')}</button>}</>}
       </footer>
