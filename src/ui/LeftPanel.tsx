@@ -53,6 +53,7 @@ function SystemTab() {
           <Num label={t('Vorlauf', 'Supply')} unit="°C" value={d.plant.generatorSupplyT} min={20} max={105} onChange={(v) => plant({ generatorSupplyT: v! })} />
           <Num label={t('Spreizung', 'Spread')} unit="K" value={d.plant.generatorSpread} min={1} max={60} onChange={(v) => plant({ generatorSpread: v! })} />
           <Num label={t('Druckverlust', 'Pressure loss')} unit="kPa" nullable placeholder={t('fehlt', 'missing')} value={d.plant.generatorDpKpa} max={500} onChange={(v) => plant({ generatorDpKpa: v })} />
+          {d.building?.outdoor && <Num label={t('Geräte in Kaskade', 'Units in cascade')} value={d.plant.units ?? 1} min={1} max={10} onChange={(v) => plant({ units: Math.round(v!) })} />}
         </div>
         <Pick label={t('Entkopplung', 'Decoupling')} value={d.plant.decoupling} options={[['separator', t('Hydraulische Weiche', 'Hydraulic separator')], ['buffer', t('Pufferspeicher', 'Buffer tank')]]} onChange={(v) => plant({ decoupling: v })} />
         {d.plant.decoupling === 'buffer' && <Num label={t('Speicherinhalt', 'Tank volume')} unit="l" value={d.plant.bufferLitres} min={50} max={20000} onChange={(v) => plant({ bufferLitres: v! })} />}

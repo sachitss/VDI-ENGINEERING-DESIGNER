@@ -30,7 +30,8 @@ import { DetailSwitch } from './DetailSwitch';
 import { SystemLegend } from './Library';
 import { materialType, objectColour, objectOf, objectOfPart, objectType, pipeMaterial, type MaterialId, type ObjectType } from '../core/objects';
 import { intOf, lighter, onPaper, system, systemOf } from '../core/systems';
-import { bodyMaterial, inlineMatrix, linesOf, lineStyle, levelGeometry, pickLevel, portMarks, UPRIGHT } from './solids';
+import { boundsOf, idOf, MANY, marksOf, mergeParts } from './merge';
+import { bodyMaterial, inlineMatrix, linesOf as shadeLines, lineStyle, levelGeometry, pickLevel, portMarks, UPRIGHT } from './solids';
 
 /** Engine coordinates are z-up; three.js is y-up. */
 const V = (p: Vec3) => new THREE.Vector3(p[0], p[2], p[1]);
@@ -166,6 +167,9 @@ function hull(g: THREE.Group, b: Box, colour: THREE.ColorRepresentation, opacity
 /** Everything the 3D view shows. `film` is for pictures and films: solid walls and floors, no signs, and these doors stand open. */
 export function buildScene(sol: Solution, vis: Vis, ink: string, drawings?: Drawing[], film?: Set<string>): THREE.Group {
   const g = new THREE.Group();
+  // The contour lines of round bodies take too long for a large building; the other edges stay.
+  const large = sol.extras.length > MANY;
+  const linesOf = (q: THREE.BufferGeometry, shade: Vis['shade'], colour: THREE.ColorRepresentation, opacity = 1) => shadeLines(q, large && lineStyle(shade) ? 'edges' : shade, colour, opacity);
   const drawn = lineStyle(vis.shade);
   const lib = sol.design.library;
   const shade = (id: MaterialId) => intOf(materialType(lib, id).colour);
@@ -381,7 +385,7 @@ export function buildScene(sol: Solution, vis: Vis, ink: string, drawings?: Draw
     s.position.copy(V(c.at)); s.renderOrder = 10; s.userData.id = c.a;
     g.add(s);
   }
-  return g;
+  return mergeParts(g);
 }
 
 export function View3D({ preset, fit, focus }: { preset: Camera; fit: number; focus: number }) {
@@ -496,8 +500,7 @@ export function View3D({ preset, fit, focus }: { preset: Camera; fit: number; fo
       resize();
     };
     const focusOn = (ids: string[]) => {
-      const box = new THREE.Box3();
-      api.current?.group?.traverse((o) => { if (ids.includes(o.userData.id as string)) box.expandByObject(o); });
+      const box = api.current?.group ? boundsOf(api.current.group, new Set(ids)) : new THREE.Box3();
       if (box.isEmpty()) return;
       const ball = box.getBoundingSphere(new THREE.Sphere());
       const dir = camera.position.clone().sub(controls.target).normalize();
@@ -539,14 +542,14 @@ export function View3D({ preset, fit, focus }: { preset: Camera; fit: number; fo
       return r;
     };
     const hitsAt = (e: MouseEvent) => { aim(e); return ray.intersectObjects(api.current!.group?.children ?? []).filter((h) => h.object instanceof THREE.Mesh); };
-    const idAt = (e: MouseEvent) => hitsAt(e).find((h) => h.object.userData.id && !h.object.userData.ghost)?.object.userData.id as string | undefined;
+    const idAt = (e: MouseEvent) => { const h = hitsAt(e).find((x) => !x.object.userData.ghost && idOf(x)); return h && idOf(h); };
     const screen = (v: THREE.Vector3) => { const q = v.clone().project(camera); return [((q.x + 1) * canvas.clientWidth) / 2, ((1 - q.y) * canvas.clientHeight) / 2] as const; };
     /** Size of n pixels at a place, m. */
     const pixels = (n: number, v: THREE.Vector3) => n / canvas.clientHeight * (camera instanceof THREE.PerspectiveCamera ? 2 * camera.position.distanceTo(v) * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) : (camera.top - camera.bottom) / camera.zoom);
     /** Point of a surface under the pointer. Corners, edge centres and face centres of the hit triangle within 10 pixels are taken instead. */
     const pointAt = (e: MouseEvent): { at: THREE.Vector3; held: boolean } | null => {
       const hits = hitsAt(e);
-      const h = hits.find((x) => !x.object.userData.ghost || x.object.userData.id) ?? hits[0];
+      const h = hits.find((x) => !x.object.userData.ghost || idOf(x)) ?? hits[0];
       if (!h) return null;
       const pos = (h.object as THREE.Mesh).geometry.getAttribute('position');
       const [a, b, c] = [h.face!.a, h.face!.b, h.face!.c].map((i) => new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(h.object.matrixWorld)) as [THREE.Vector3, THREE.Vector3, THREE.Vector3];
@@ -581,8 +584,8 @@ export function View3D({ preset, fit, focus }: { preset: Camera; fit: number; fo
         const r = canvas.getBoundingClientRect();
         frame = { x: e.clientX - r.left, y: e.clientY - r.top, add: e.ctrlKey || e.metaKey };
       } else if (s.snap.drag && !s.orbit && !s.tool && !s.spot && !s.measure && !e.ctrlKey && !e.metaKey) {
-        const hit = hitsAt(e).find((h) => h.object.userData.id && !h.object.userData.ghost);
-        const id = hit?.object.userData.id as string | undefined;
+        const hit = hitsAt(e).find((h) => !h.object.userData.ghost && idOf(h));
+        const id = hit && idOf(hit);
         const { design, geo } = s.sol;
         if (!hit || !id || !isMovable(design, geo, id)) return;
         // Something that is not selected yet is taken alone, or with its group.
@@ -720,7 +723,7 @@ export function View3D({ preset, fit, focus }: { preset: Camera; fit: number; fo
     const thingAt = (e: MouseEvent): { id: string; box: Box } | null => {
       const { sol: s } = live.current;
       const all = withRoom(s.design, boxes(s.design, s.geo));
-      for (const h of hitsAt(e)) { const id = (h.object.userData.id ?? h.object.userData.face) as string | undefined; const box = id && all.get(id); if (box) return { id: id!, box }; }
+      for (const h of hitsAt(e)) { const id = idOf(h) ?? (h.object.userData.face as string | undefined); const box = id && all.get(id); if (box) return { id: id!, box }; }
       return null;
     };
     let last: PointerEvent | null = null;
@@ -932,7 +935,11 @@ export function View3D({ preset, fit, focus }: { preset: Camera; fit: number; fo
         // Bodies without colour show up while they are selected.
         if (m.userData.lines) { const on = picked.includes(id); m.colorWrite = on; m.transparent = on; m.opacity = on ? 0.35 : 1; m.needsUpdate = true; } }
     });
+    // In a large building the parts are merged; the selected ones are drawn on top.
+    const marks = a?.group ? marksOf(a.group, (id) => (!picked.includes(id) ? null : ref?.includes(id) ? 0xd98a2b : 0x1fae96)) : null;
+    if (marks?.children.length) a!.scene.add(marks);
     a?.render();
+    return () => { if (!marks?.children.length) return; marks.removeFromParent(); marks.traverse((o) => { if (o instanceof THREE.Mesh) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); } }); };
   }, [picked, sol, vis, ink]);
 
   const refit = () => { api.current?.view(preset); if (vis.spin) { setVis({ spin: false }); } };

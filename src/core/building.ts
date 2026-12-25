@@ -348,6 +348,7 @@ export function removeHouse(d: Design, id: string): Design | null {
   if (without) return without;
   if (d.building?.stairs?.some((s) => s.id === id)) return removeStair(d, id);
   if (d.building?.fixtures?.some((s) => s.id === id)) return removeFixtures(d, [id]);
+  if (d.building?.services?.runs.some((s) => s.id === id)) return edit(d, (b) => { b.services!.runs = b.services!.runs.filter((x) => x.id !== id); if (!b.services!.runs.length && !b.services!.rules) delete b.services; });
   return edit(d, (b, next) => {
     const heaters = (keep: (u: ConsumerInput, cid: string) => boolean) => {
       for (const c of next.circuits) c.consumers = c.consumers.filter((u) => keep(u, c.id));

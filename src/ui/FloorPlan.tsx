@@ -5,6 +5,8 @@ import type { Vec3 } from '../core/geometry';
 import { addFixture, FIXTURES, isFixture, seatOf, sizeOf } from '../core/fixtures';
 import type { Design, FixtureKind, HouseRoom, ItemKind, OpeningType, StairType, Storey, Underlay } from '../core/model';
 import { addStair, canStair, stairsOf } from '../core/stairs';
+import { addRun, shiftRuns } from '../core/services';
+import { heightFor } from './Services';
 import { TRADES } from './trades';
 import { addFitting, addSolar, FITTING, MODULE, onRoofId, roofOf } from '../core/roof';
 import { fmt, nameOf, ROOF_PART } from '../i18n';
@@ -52,7 +54,7 @@ export function FloorPlan({ fit }: { fit: number }) {
   const below = useUnderlays(st.id);
   /** Points picked on an imported drawing. */
   const [ends, setEnds] = useState<P2[]>([]);
-  useEffect(() => setEnds([]), [trace, at]);
+  useEffect(() => setEnds([]), [trace, at, draw]);
   const whole = useMemo(() => {
     const [min, max] = [[...plan.min], [...plan.max]];
     // Imported drawings count too, but a very large site must not shrink the house to a dot.
@@ -115,8 +117,34 @@ export function FloorPlan({ fit }: { fit: number }) {
     else if (trace.tool === 'level') put(levelled(u, a, spot(p)));
     else end(sizeFrom(design, a, spot(p)), t('So passt das Haus nicht: Räume lägen außerhalb, oder das Maß ist unter 2 m.', 'The house does not fit this way: rooms would lie outside, or the size is below 2 m.'));
   };
+  /** Next point of a run: at a right angle to the last one, on a grid of 5 cm. */
+  const corner = (p: P2): P2 => {
+    const [x, y] = [Math.round(p[0] * 20) / 20, Math.round(p[1] * 20) / 20];
+    const last = ends[ends.length - 1];
+    return !last ? [x, y] : Math.abs(x - last[0]) >= Math.abs(y - last[1]) ? [x, last[1]] : [last[0], y];
+  };
+  const lay = () => {
+    if (st === ROOF || ends.length < 2) return;
+    const spec = drawing.run;
+    const z = heightFor(st, spec);
+    const r = addRun(design, { name: '', storey: st.id, shape: spec.shape, sys: spec.sys, size: spec.size, ...(spec.shape === 'pipe' && { dn: spec.dn }), pts: ends.map((q) => [q[0], q[1], z]) });
+    setEnds([]);
+    if (r) { change(r.design); select(r.id); }
+  };
+  useEffect(() => {
+    if (draw !== 'run') return;
+    const key = (e: KeyboardEvent) => { if (e.key === 'Enter' && !(e.target as Element).closest?.('input, select, textarea, button')) lay(); };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  });
   const place = (p: P2) => {
     if (!draw) return;
+    if (draw === 'run') {
+      const q = corner(p);
+      const last = ends[ends.length - 1];
+      if (last && Math.hypot(q[0] - last[0], q[1] - last[1]) < 0.05) lay(); else setEnds([...ends, q]);
+      return;
+    }
     const [x, y] = p;
     const done = (r: { design: Design; id: string } | null, why: string) => { setNote(r ? '' : why); if (r) { change(r.design); select(r.id); } };
     const k = lang === 'de' ? 0 : 1;
@@ -206,8 +234,11 @@ export function FloorPlan({ fit }: { fit: number }) {
     if (side === 2) return { x: r.x, y: r.y, l: r.l, w: q[1] - r.y };
     return { x: q[0], y: r.y, l: r.x + r.l - q[0], w: r.w };
   };
-  const movable = (id: string) => st === ROOF ? onRoofId(b, id) : id === 'shaft' || id === 'outdoor' || (id === 'gen' && !!b.outdoor) || id.startsWith('manifold:') || b.items.some((i) => i.id === id) || !!b.fixtures?.some((i) => i.id === id && i.storey === st.id) || !!b.stairs?.some((q) => q.id === id && q.storey === st.id) || st.openings.some((o) => o.id === id) || sol.geo.spots.has(id) || design.circuits.some((c) => c.type !== 'floor' && c.consumers.some((u) => `${c.id}.${u.id}` === id));
+  const runOf = (id?: string) => b.services?.runs.find((x) => x.id === id && x.storey === st.id);
+  const movable = (id: string) => st === ROOF ? onRoofId(b, id) : !!runOf(id) || id === 'shaft' || id === 'outdoor' || (id === 'gen' && !!b.outdoor) || id.startsWith('manifold:') || b.items.some((i) => i.id === id) || !!b.fixtures?.some((i) => i.id === id && i.storey === st.id) || !!b.stairs?.some((q) => q.id === id && q.storey === st.id) || st.openings.some((o) => o.id === id) || sol.geo.spots.has(id) || design.circuits.some((c) => c.type !== 'floor' && c.consumers.some((u) => `${c.id}.${u.id}` === id));
 
+  /** The run that is being dragged, at its new place. */
+  const dragged = ((): P2[] | null => { const a = act.current; const x = a?.mode === 'move' && a.moved && mouse ? runOf(a.id) : undefined; return x ? x.pts.map((q): P2 => [q[0] + mouse![0] - a!.from[0], q[1] + mouse![1] - a!.from[1]]) : null; })();
   /** The object under the pointer. A radiator below a window or a part in a doorway wins over the opening. */
   const under = (e: React.MouseEvent) => {
     const el = (e.target as Element).closest<SVGElement>('[data-id],[data-edge]');
@@ -253,7 +284,7 @@ export function FloorPlan({ fit }: { fit: number }) {
       // A component of the technical room moves by the same way as the pointer, everything else goes to the wall or place next to it.
       const by: Vec3 = [Math.round((p[0] - a.from[0]) * 100) / 100, Math.round((p[1] - a.from[1]) * 100) / 100, 0];
       const ids = picked.includes(a.id!) ? movables.filter((x) => sol.geo.spots.has(x)) : [a.id!];
-      const d = sol.geo.spots.has(a.id!) ? arranged(design, sol.geo, ids, (x) => moveBy(x, ids, by)) : moveTo(design, st.id, a.id!, p[0], p[1]);
+      const d = runOf(a.id) ? shiftRuns(design, picked.includes(a.id!) ? picked : [a.id!], by) : sol.geo.spots.has(a.id!) ? arranged(design, sol.geo, ids, (x) => moveBy(x, ids, by)) : moveTo(design, st.id, a.id!, p[0], p[1]);
       setNote(d ? '' : refuse.none);
       if (d) { change(d); if (!picked.includes(a.id!)) select(a.id!); }
     }
@@ -272,6 +303,7 @@ export function FloorPlan({ fit }: { fit: number }) {
     level: ends.length ? t('Zweiten Punkt derselben Wand anklicken.', 'Click the second point of the same wall.') : t('Ersten Punkt einer geraden Wand anklicken.', 'Click the first point of a straight wall.'),
     size: ends.length ? t('Gegenüberliegende innere Ecke anklicken.', 'Click the opposite inner corner.') : t('Eine innere Ecke der Außenwände anklicken.', 'Click one inner corner of the outer walls.'),
   })[trace.tool] : draw && (draw === 'room' ? t(`${drawing.name.trim() || drawing.fallback}: Raum aufziehen. Kanten rasten an Wänden ein. Esc beendet.`, `${drawing.name.trim() || drawing.fallback}: drag the room. Edges snap to walls. Esc ends.`)
+    : draw === 'run' ? (ends.length ? t('Nächsten Punkt anklicken. Doppelklick, Eingabetaste oder Rechtsklick legt die Leitung an.', 'Click the next point. Double click, Enter or right click creates the run.') : t('Anfang der Leitung anklicken. Esc beendet.', 'Click the start of the run. Esc ends.'))
     : draw === 'floor' ? t('Räume anklicken, die eine Fußbodenheizung bekommen. Esc beendet.', 'Click the rooms that get floor heating. Esc ends.')
       : draw === 'shaft' ? t('Stelle für die Steigleitungen anklicken. Sie gilt für alle Geschosse.', 'Click the place of the risers. It is the same on all storeys.')
         : draw === 'pv' || draw === 'thermal' || draw === 'roofWindow' || draw === 'chimney' || draw === 'vent' ? t('Stelle auf dem Dach anklicken. Esc beendet.', 'Click a place on the roof. Esc ends.')
@@ -283,7 +315,7 @@ export function FloorPlan({ fit }: { fit: number }) {
   return (
     <div className="canvas-wrap">
       <svg ref={svg} className={`schematic floorplan${draw || trace ? ' placing' : ''}`} viewBox={`${v.x} ${v.y} ${v.w} ${v.h}`} role="img" aria-label={`${t('Grundriss', 'Floor plan')} ${st === ROOF ? t('Dach', 'Roof') : st.name}`}
-        onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerLeave={() => setMouse(null)} onContextMenu={(e) => { e.preventDefault(); if (trace) setTrace(null); else if (draw) setDraw(null); else menuAt(e.clientX, e.clientY, under(e)?.dataset.id ?? null, e.ctrlKey && e.button === 2); }}>
+        onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerLeave={() => setMouse(null)} onContextMenu={(e) => { e.preventDefault(); if (trace) setTrace(null); else if (draw === 'run' && ends.length) { if (ends.length > 1) lay(); else setEnds([]); } else if (draw) setDraw(null); else menuAt(e.clientX, e.clientY, under(e)?.dataset.id ?? null, e.ctrlKey && e.button === 2); }}>
         {st !== ROOF && <rect x={-b.outerWall} y={-b.outerWall} width={b.length + 2 * b.outerWall} height={b.width + 2 * b.outerWall} className={st.rooms.length ? 'site' : 'site empty-site'} />}
         {st !== ROOF && (draw === 'room' || !st.rooms.length) && <g className="metres">{Array.from({ length: Math.floor(b.length) + 1 }, (_, i) => <line key={`x${i}`} x1={i} x2={i} y1={0} y2={b.width} />)}{Array.from({ length: Math.floor(b.width) + 1 }, (_, i) => <line key={`y${i}`} y1={i} y2={i} x1={0} x2={b.length} />)}</g>}
         {plan.shapes.map((x, i) => (
@@ -295,6 +327,8 @@ export function FloorPlan({ fit }: { fit: number }) {
         {!draw && !trace && st.openings.map((o) => <g key={o.id} data-id={o.id} className="grip"><rect x={o.x - (o.dir ? 0.2 : o.width / 2)} y={o.y - (o.dir ? o.width / 2 : 0.2)} width={o.dir ? 0.4 : o.width} height={o.dir ? o.width : 0.4}><title>{name(o.id)}</title></rect></g>)}
         {areas.map((z, i) => <rect key={i} x={z.min[0] + frame.ox} y={z.min[1] + frame.oy} width={z.max[0] - z.min[0]} height={z.max[1] - z.min[1]} fill={SPACE_COLOUR[z.kind]} fillOpacity={z.kind === 'stair' ? 0.1 : 0.18} stroke={SPACE_COLOUR[z.kind]} strokeWidth={(z.kind === 'stair' ? 0.6 : 1.2) * u} pointerEvents="none" />)}
         {(rect ?? null) && <><rect x={rect!.x} y={rect!.y} width={Math.max(0, rect!.l)} height={Math.max(0, rect!.w)} className="draft" /><text x={rect!.x + rect!.l / 2} y={rect!.y + rect!.w / 2} fontSize={16 * u} textAnchor="middle" className="draft-text">{fmt(lang, rect!.l, 1)} × {fmt(lang, rect!.w, 1)} m</text></>}
+        {draw === 'run' && ends.length > 0 && <polyline className="draft" style={{ fill: 'none' }} points={[...ends, ...(mouse ? [corner(mouse)] : [])].join(' ')} strokeWidth={2 * u} />}
+        {dragged && <polyline className="draft" style={{ fill: 'none' }} points={dragged.join(' ')} strokeWidth={2 * u} />}
         {ghost && ghost.t === 'poly' && <polygon points={ghost.pts.join(' ')} className="draft" />}
         {!draw && !trace && edges.map(([p, side]) => <circle key={side} cx={p[0]} cy={p[1]} r={6 * u} data-edge={side} className="edge" style={{ cursor: side % 2 ? 'ew-resize' : 'ns-resize' }}><title>{t('Wand ziehen', 'Drag the wall')}</title></circle>)}
         {st !== ROOF && !st.rooms.length && !rect && !below.list.length && <text x={b.length / 2} y={b.width / 2} fontSize={16 * u} textAnchor="middle" className="draft-text">{t('Raum wählen und hier aufziehen', 'Choose a room and drag it here')}</text>}

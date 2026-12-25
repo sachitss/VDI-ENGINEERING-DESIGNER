@@ -3,7 +3,7 @@ import type { SpaceKind } from '../core/space';
 import type { Choice, Options } from '../products/choice';
 import { createContext, useContext } from 'react';
 import type { Solution } from '../core/engine';
-import type { Design, Drawing as CadDrawing, FixtureKind, FreeProduct, ItemKind, Kind, Mount, OpeningType, Project, RoomUse, StairType } from '../core/model';
+import type { Design, Drawing as CadDrawing, FixtureKind, FreeProduct, ItemKind, Kind, Mount, OpeningType, Project, RoomUse, RunShape, StairType } from '../core/model';
 import type { Trade } from '../core/extra';
 import type { Lang } from '../i18n';
 import type { ProductSnapshot } from '../core/model';
@@ -66,8 +66,10 @@ export type Placing =
 /** window = drag a selection window, points = move from one picked point to another, mirror = pick the mirror line, objects = measure between two objects. */
 export type Tool = 'window' | 'points' | 'mirror' | 'objects' | null;
 /** What the pointer draws or places in the floor plan. */
-export type DrawTool = 'room' | 'door' | 'window' | 'radiator' | 'floor' | 'dhw' | 'manifold' | 'shaft' | 'outdoor' | 'pv' | 'thermal' | 'roofWindow' | 'chimney' | 'vent' | `stair:${StairType}` | ItemKind | FixtureKind | `open:${OpeningType}`;
-export interface Drawing { use: RoomUse; name: string; /** Name used while the field is empty. */ fallback: string; /** Radiator, mm. */ length: number; height: number; /** 0 = usual spacing of the room. */ spacing: number; door: number; window: number; /** Solar field. */ rows: number; cols: number; upright: boolean }
+export type DrawTool = 'run' | 'room' | 'door' | 'window' | 'radiator' | 'floor' | 'dhw' | 'manifold' | 'shaft' | 'outdoor' | 'pv' | 'thermal' | 'roofWindow' | 'chimney' | 'vent' | `stair:${StairType}` | ItemKind | FixtureKind | `open:${OpeningType}`;
+export interface Drawing { use: RoomUse; name: string; /** Name used while the field is empty. */ fallback: string; /** Radiator, mm. */ length: number; height: number; /** 0 = usual spacing of the room. */ spacing: number; door: number; window: number; /** Solar field. */ rows: number; cols: number; upright: boolean; /** Pipe, duct or tray that is drawn next. */ run: RunSpec }
+/** size in mm; z = height of the axis above the floor, m; 0 = the usual layer of the shape. */
+export interface RunSpec { shape: RunShape; sys: string; size: [number, number]; dn: number; z: number }
 export interface PlanShow { loops: boolean; pipes: boolean; devices: boolean; dims: boolean; items: boolean; /** Structure in the roof plan. */ frame: boolean; /** Other trades by name; absent = shown. */ trades: Partial<Record<Trade, boolean>> }
 /** zero = this point becomes the inner corner of the house, move = from one point to another, measure = known length, level = wall that runs level or upright, size = two opposite inner corners of the house. */
 export interface Trace { id: string; tool: 'zero' | 'move' | 'measure' | 'level' | 'size' }

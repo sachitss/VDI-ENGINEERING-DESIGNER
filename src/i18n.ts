@@ -74,6 +74,7 @@ export function stairFault(p: { code: StairProblem; have: number; need: number }
 export function nameOf(s: Solution, id: string, lang: Lang): string {
   const L = (p: Pair) => p[lang === 'de' ? 0 : 1];
   if (id === 'solar') return lang === 'de' ? 'Solarplanung' : 'Solar planning';
+  if (id === 'services') return lang === 'de' ? 'Trassen und Lüftung' : 'Services';
   if (id === 'electric') return lang === 'de' ? 'Elektroplanung' : 'Electrical planning';
   if (id === 'solar:loop') return lang === 'de' ? 'Solarkreis' : 'Solar circuit';
   if (id === 'stairs') return lang === 'de' ? 'Treppenplanung' : 'Stair manager';

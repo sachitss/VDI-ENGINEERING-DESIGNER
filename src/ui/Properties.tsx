@@ -19,6 +19,7 @@ import { LOOP_ID } from '../core/solarLoop';
 import { LoopProps } from './SolarLoop';
 import { BypassProps, LinkProps } from './Links';
 import { reliefOfBypass } from '../core/links';
+import { RunProps, serviceProps } from './Services';
 import { HeaterFold, HouseFields, houseProps } from './House';
 import { ClearFold, DimList } from './Measure';
 import { Fold, ProductData } from './ProductData';
@@ -38,12 +39,14 @@ export function Properties({ children, onHide }: { children?: React.ReactNode; o
 
 function Content() {
   const { selected, picked, sol, t, lang } = useApp();
-  if (picked.length > 1) return <SelectionProps />;
+  if (picked.length > 1) { const runs = sol.design.building?.services?.runs ?? []; return picked.every((id) => runs.some((x) => x.id === id)) ? <RunProps ids={picked} /> : <SelectionProps />; }
   if (selected?.startsWith('circuit:')) return <CircuitProps id={selected.slice(8)} />;
   if (selected && sol.net.pipes.has(selected)) return <PipeProps id={selected} />;
   if (selected && sol.design.links?.some((l) => l.id === selected)) return <LinkProps id={selected} />;
   if (selected && reliefOfBypass(selected)) return <BypassProps id={selected} />;
   if (selected === LOOP_ID && sol.design.building?.solarLoop) return <LoopProps />;
+  const service = selected && serviceProps(sol, selected);
+  if (service) return service();
   const inHouse = selected && houseProps(sol.design, selected);
   if (inHouse) return inHouse();
   if (selected && sol.net.components.has(selected)) return <CompProps id={selected} />;

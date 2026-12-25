@@ -1,5 +1,6 @@
 import { DOOR_HEIGHTS, scheduleOf, toModule } from '../core/doors';
 import { OPENINGS, typeOf } from '../core/openings';
+import { copyStorey } from '../core/office';
 import { electricProps, EquipButtons } from './Electric';
 import { addStorey, area, badRooms, copyRooms, editBuilding, editHeater, editItem, editRoom, editStorey, removeHouse, surface } from '../core/building';
 import { radiatorOutputs } from '../core/radiator';
@@ -64,6 +65,7 @@ export function HouseTab() {
       <Fold key={s.id} id={`storey-${i}`} title={s.name} note={`${fmt(lang, s.rooms.reduce((a, r) => a + area(r), 0), 0)} m²`} open>
         <div className="addrow"><button className={storey === i ? 'primary' : ''} onClick={() => { setStorey(i); goPlan(); }}>{t('Grundriss', 'Floor plan')}</button>
           {i > 0 && !s.rooms.length && b.storeys[i - 1]!.rooms.length > 0 && <button onClick={() => change(copyRooms(d, b.storeys[i - 1]!.id, s.id))}>{t('Räume von unten übernehmen', 'Copy rooms from below')}</button>}
+          {i > 0 && !s.rooms.length && b.storeys[i - 1]!.rooms.length > 0 && <button title={t('Räume, Türen, Fenster, Geräte, Elektro und Trassen', 'Rooms, doors, windows, devices, electrical parts and services')} onClick={() => change(copyStorey(d, b.storeys[i - 1]!.id, s.id))}>{t('Geschoss mit allem übernehmen', 'Copy storey with everything')}</button>}
           <button className={selected === s.id ? 'on' : ''} onClick={() => select(s.id)}>{t('Höhen', 'Heights')}</button></div>
         <ul className="tree">{s.rooms.map((r) => { const own = heaters(r.id); return <li key={r.id}><button className={selected === r.id ? 'on' : ''} onClick={() => { setStorey(i); select(r.id); goPlan(); }}><b>{r.name}</b><span>{fmt(lang, area(r), 1)} m²{own.length > 0 && ` · ${fmt(lang, own.reduce((a, x) => a + (x.c.type === 'dhw' ? 0 : x.u.loadKw * 1000), 0), 0)} W`}{own.some((x) => x.c.type === 'floor') && ` · ${t('Fußboden', 'floor')}`}{own.filter((x) => x.c.type === 'radiator').length > 0 && ` · ${own.filter((x) => x.c.type === 'radiator').length} ${t('HK', 'rad.')}`}</span></button></li>; })}
           {b.stairs?.filter((x) => x.storey === s.id).map((x) => <li key={x.id}><button className={selected === x.id ? 'on' : ''} onClick={() => { setStorey(i); select(x.id); goPlan(); }}><b>{x.name}</b><span>{STAIR[x.type][lang === 'de' ? 0 : 1]}</span></button></li>)}</ul>
@@ -196,6 +198,7 @@ function StoreyProps({ id }: { id: string }) {
       <Num label={t('Raumhöhe', 'Room height')} unit="m" value={s.height} min={1.8} max={10} onChange={(v) => set({ height: v! })} />
       <Num label={t('Fußbodenaufbau', 'Floor build-up')} unit="m" value={s.buildUp} min={0.05} max={0.6} onChange={(v) => set({ buildUp: v! })} />
       <Num label={t('Rohdecke darunter', 'Slab below')} unit="m" value={s.slab} min={0.1} max={1} onChange={(v) => set({ slab: v! })} />
+      <Num label={t('Abgehängte Decke', 'Suspended ceiling')} unit="m" nullable placeholder={t('keine', 'none')} value={s.ceiling ?? null} min={1.8} max={s.height} onChange={(v) => set({ ceiling: v ?? undefined })} />
     </div>
     <p className="muted">{t('Im Fußbodenaufbau liegen die Verteilleitungen und das Heizrohr.', 'The distribution pipes and the floor heating pipe lie in the floor build-up.')}</p>
   </section></div>;

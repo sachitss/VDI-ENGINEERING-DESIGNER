@@ -3,7 +3,7 @@ import { cloneDesign } from './edit';
 import type { Extra, Mark, Trade } from './extra';
 import { bodyOf } from './fixtures';
 import type { Geometry, Vec3 } from './geometry';
-import type { Building, Design, Network, P3, RunShape, ServiceRules, ServiceRun } from './model';
+import type { Building, Design, FixtureKind, Network, P3, RunShape, ServiceRules, ServiceRun } from './model';
 import { PIPE_SIZES, sizeByDn } from './pipes';
 import type { Sizes } from './sizing';
 import type { AnyShape, Convex, P2 } from './solid';
@@ -80,6 +80,15 @@ export const removeRuns = (d: Design, ids: readonly string[]): Design | null => 
   return (b.services?.runs.length ?? 0) < n;
 });
 export const editServiceRules = (d: Design, patch: Partial<ServiceRules>): Design | null => edit(d, (b) => { const s = (b.services ??= { runs: [] }); s.rules = { ...s.rules, ...patch }; });
+
+/** Every run, part and valve of one trade on a storey. Risers that begin there go too. */
+export const removeTrade = (d: Design, storey: string, trade: ReturnType<typeof tradeOf>): Design | null => edit(d, (b) => {
+  const before = (b.services?.runs.length ?? 0) + (b.fixtures?.length ?? 0);
+  if (b.services) b.services.runs = b.services.runs.filter((x) => x.storey !== storey || tradeOf(x) !== trade);
+  const own: FixtureKind[] = trade === 'fire' ? ['sprinkler'] : trade === 'air' ? ['airSupply', 'airExtract'] : [];
+  if (b.fixtures && own.length) b.fixtures = b.fixtures.filter((x) => x.storey !== storey || !own.includes(x.kind));
+  return (b.services?.runs.length ?? 0) + (b.fixtures?.length ?? 0) < before;
+});
 
 /** Without repeated points and points on a straight way. */
 export function tidy(pts: readonly P3[]): P3[] {

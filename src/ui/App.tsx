@@ -37,6 +37,7 @@ import { db } from '../store/db';
 import { backups, folders } from '../store/backup';
 import { AreasDialog } from './AreasDialog';
 import { CurvesDialog, curveTabFor, type CurveTab, type CurveView } from './CurvesDialog';
+import { leftText, OfficeDialog, RUN_START, RunFields } from './Services';
 import { PurgeDialog } from './PurgeDialog';
 import { BackupDialog, INTERVALS } from './BackupDialog';
 import { groupOf, GROUPS, PARTS, PRODUCT_GROUPS } from '../products/registry';
@@ -122,6 +123,7 @@ export function App() {
   const [savedAt, setSavedAt] = useState<Date | null>(null);
   const [saving, setSaving] = useState(false);
   const [cleaning, setCleaning] = useState(false);
+  const [office, setOffice] = useState(false);
   const [areaEntry, setAreaEntry] = useState(false);
   const [curveView, setCurveView] = useState<CurveView | null>(null);
   /** Drawing sheets and 3D PDF; the print window with what it starts with. */
@@ -190,7 +192,7 @@ export function App() {
   const [dropped, setDropped] = useState<File[]>([]);
   const openDrawings = useCallback((id?: string) => setLayout((x) => ({ id: id ?? x?.id ?? null, ask: 0 })), []);
   const closeDrawings = useCallback(() => { setLayout(null); setTraceState(null); setDropped([]); }, []);
-  const [drawing, setDrawingState] = useState<Omit<Drawing, 'fallback'>>({ use: 'living', name: '', length: 1000, height: 600, spacing: 0, door: 0.9, window: 1.2, rows: 2, cols: 5, upright: true });
+  const [drawing, setDrawingState] = useState<Omit<Drawing, 'fallback'>>({ use: 'living', name: '', length: 1000, height: 600, spacing: 0, door: 0.9, window: 1.2, rows: 2, cols: 5, upright: true, run: RUN_START });
   const setDrawing = useCallback((p: Partial<Drawing>) => setDrawingState((x) => ({ ...x, ...p })), []);
   const [planShow, setPlanShow] = useState<PlanShow>({ loops: true, pipes: true, devices: true, dims: true, items: true, frame: true, trades: {} });
   const goPlan = useCallback(() => setView('floor'), []);
@@ -402,6 +404,8 @@ export function App() {
     [t('Teilstrecken CSV', 'Sections CSV'), 'sections', () => download('_sections.csv', csv(tables(sol, lang).sections, lang), 'text/csv')],
     [t('Türen- und Fensterliste CSV', 'Door and window list CSV'), 'openings', () => download('_openings.csv', csv(tables(sol, lang).openings, lang), 'text/csv')],
     [t('Stromkreise CSV', 'Circuits CSV'), 'circuits', () => download('_circuits.csv', csv(tables(sol, lang).circuits, lang), 'text/csv')],
+    [t('Trassen CSV', 'Services CSV'), 'runs', () => download('_services.csv', csv(tables(sol, lang).runs, lang), 'text/csv')],
+    [t('Abhängungen CSV', 'Hangers CSV'), 'hangers', () => download('_hangers.csv', csv(tables(sol, lang).hangers, lang), 'text/csv')],
     [t('Datenpunkte CSV', 'Data points CSV'), 'points', () => download('_points.csv', csv(tables(sol, lang).points, lang), 'text/csv')],
     [t('Regelung CSV', 'Controls CSV'), 'controls', () => download('_controls.csv', csv(tables(sol, lang).controls, lang), 'text/csv')],
     [t('Grundrisse DXF', 'Floor plans DXF'), 'plans', () => download('_plans.dxf', plansOf(), 'image/vnd.dxf')],
@@ -581,6 +585,18 @@ export function App() {
     { label: t('Sicherheit und Daten', 'Security and data'), fields: house && <FixturePick trades={['safe', 'data']} />, items: [] },
     { label: t('Auswertung', 'Lists'), items: [sheet('efuse', t('Stromkreise', 'Circuits'), 'circuits'), sheet('epoints', t('Datenpunkte', 'Data points'), 'points'), sheet('enet', t('Leitungen', 'Cables'), 'cables')] },
   ] };
+  const noRuns = !house?.services?.runs.length && t('Noch keine Leitung im Projekt', 'No run in the project yet');
+  const services: RibbonTab = { id: 'services', label: t('Trassen und Lüftung', 'Services'), groups: [
+    { label: t('Planung', 'Planning'), items: [
+      { icon: 'tower', label: t('Bürogebäude', 'Office building'), big: true, hint: t('Neues Projekt: Tiefgarage, Erdgeschoss, bis zu zwölf Obergeschosse mit je 24 Räumen, Heizung und Trassen', 'New project: underground parking, ground floor, up to twelve upper floors with 24 rooms each, heating and services'), run: () => setOffice(true) },
+      { icon: 'ducts', label: t('Trassen planen', 'Plan services'), big: true, off: noHouse || anyRoom, on: selected === 'services', hint: t('Lüftung, Sprinkler, Kabelrinnen und Wasser automatisch verlegen, Regeln und Längen', 'Lay air ducts, sprinklers, cable trays and water automatically, rules and lengths'), run: () => { select('services'); setPanels((p) => ({ ...p, right: true })); } }] },
+    { label: t('Von Hand zeichnen', 'Draw by hand'), fields: house && <RunFields />, items: [draws('run', 'runline', t('Leitung zeichnen', 'Draw run'), t('Punkte im Grundriss anklicken, Doppelklick beendet', 'Click points in the floor plan, double click ends'), true, anyRoom)] },
+    { label: t('Teile', 'Parts'), fields: house && <FixturePick trades={['air', 'fire']} />, items: [] },
+    { label: t('Sanitär und Einrichtung', 'Plumbing and furniture'), fields: house && <FixturePick trades={['water', 'office']} />, items: [] },
+    { label: t('Prüfung und Listen', 'Test and lists'), items: [
+      { icon: 'params', label: t('Kollisionen', 'Clashes'), on: panels.bottom && bottomTab === 'clashes', run: () => { setBottomTab('clashes'); setPanels((p) => ({ ...p, bottom: true })); } },
+      { ...sheet('schedule', t('Trassen', 'Services'), 'runs'), off: noRuns }, { ...sheet('schedule', t('Abhängungen', 'Hangers'), 'hangers'), off: noRuns }] },
+  ] };
   const curveOpen = (tab: CurveTab, icon: string, label: string, kinds?: string[]): Command => ({
     icon, label, big: true, on: curveView?.tab === tab, off: kinds && ![...sol.net.components.values()].some((x) => kinds.includes(x.kind)) && t('Kein passendes Bauteil im Projekt', 'No matching component in the project'),
     run: () => setCurveView({ tab, id: selected?.replace(/^circuit:/, '') ?? null }),
@@ -712,7 +728,7 @@ export function App() {
       ...(other.length ? [{ label: t('Weitere Blätter', 'Other parts'), items: other.map((no) => ({ ...partButton(no, ''), icon: 'product' })) }] : []),
     ] },
     building,
-    roofing, electrical, curves,
+    roofing, services, electrical, curves,
     modify,
     { id: 'vdi', label: 'VDI 3805', groups: [
       { label: t('Daten', 'Data'), items: [c.main, c.data,
@@ -732,7 +748,7 @@ export function App() {
       { label: t('Präsentation', 'Presentation'), items: [render, walker, slides] },
       { label: t('CAD, 3D-Modell', 'CAD, 3D model'), items: [exporter('dxf3d', true), exporter('dwg3d'), exporter('stl'), exporter('obj')] },
       ...(house ? [{ label: t('CAD, Grundrisse', 'CAD, floor plans'), items: [exporter('plansdwg', true), exporter('plans'), exporter('plansvg')] }] : []),
-      { label: t('Auswertung', 'Reports'), items: [{ ...exporter('report', true), label: t('Bericht', 'Report') }, exporter('bom'), exporter('sections'), ...(sol.devices.length ? [exporter('controls')] : []), ...(house?.storeys.some((s) => s.openings.length) ? [exporter('openings')] : []), ...(house?.fixtures?.length ? [exporter('circuits'), exporter('points')] : []),
+      { label: t('Auswertung', 'Reports'), items: [{ ...exporter('report', true), label: t('Bericht', 'Report') }, exporter('bom'), exporter('sections'), ...(sol.devices.length ? [exporter('controls')] : []), ...(house?.services?.runs.length ? [exporter('runs'), exporter('hangers')] : []), ...(house?.storeys.some((s) => s.openings.length) ? [exporter('openings')] : []), ...(house?.fixtures?.length ? [exporter('circuits'), exporter('points')] : []),
         { icon: 'info', label: t('Zusammenfassung', 'Summary'), big: true, run: () => { setBottomTab('summary'); setPanels((p) => ({ ...p, bottom: true })); } }] },
     ] },
     { id: 'measure', label: t('Messen', 'Measure'), groups: [
@@ -836,7 +852,7 @@ export function App() {
     if (mod && (k === 'z' || k === 'y') && !beside && (!help || help === 'manual') && !saving && !cleaning && !catalogue && (e.target as HTMLElement).closest('input[data-clean=true],select')) { e.preventDefault(); run(k === 'y' || e.shiftKey ? c.redo : c.undo); return; }
     if (e.altKey || (e.target as HTMLElement).closest('input:not([type=checkbox]):not([type=range]),select,textarea')) return;
     if (!mod && (k === 'g' || k === 'd')) { run(k === 'g' ? c.coarse : c.fine); return; }
-    if (beside || (help && help !== 'manual') || saving || cleaning || catalogue) return;
+    if (beside || (help && help !== 'manual') || saving || cleaning || office || catalogue) return;
     if (!mod && (k === '+' || k === '-')) { e.preventDefault(); run(k === '+' ? c.zoomIn : c.zoomOut); return; }
     if (menu) setMenu(null);
     if (!mod && k === 'r' && placing?.mode === 'room') { setPlacing({ ...placing, turns: ((placing.turns + (e.shiftKey ? 3 : 1)) % 4) as 0 | 1 | 2 | 3 }); return; }
@@ -862,6 +878,7 @@ export function App() {
   const keyRef = useRef(onKey);
   keyRef.current = onKey;
   useEffect(() => { const h = (e: KeyboardEvent) => keyRef.current(e); addEventListener('keydown', h); return () => removeEventListener('keydown', h); }, []);
+  const closeOffice = useCallback(() => setOffice(false), []);
   const closeCleaning = useCallback(() => setCleaning(false), []);
   const closeSaving = useCallback(() => { setSaving(false); void folders.state().then((f) => setFolderOk(!f || f.ready)).catch(() => undefined); }, []);
   const closeInsert = useCallback(() => { setInsert(null); setTargets([]); }, []);
@@ -906,6 +923,10 @@ export function App() {
         {showing && <DeckDialog film={film} onClose={closeDeck} onFilm={() => { setShowing(false); setFilming('film'); }} save={(name, data) => download(name, data, 'application/vnd.openxmlformats-officedocument.presentationml.presentation')} />}
         {sheets && <SheetsDialog onClose={closeSheets} save={(name, data) => download(name, data as Uint8Array<ArrayBuffer>, 'application/pdf')} onPrint={(list) => setPrinting({ first: 'sheets0', extra: bySize(list).map((x, i) => ({ id: `sheets${i}`, name: `${t('Zeichnungsblätter', 'Drawing sheets')} ${x.size} (${x.list.length})`, html: () => sheetsHtml(x.list, project.name, lang), size: [x.list[0]!.w, x.list[0]!.h] })) })} />}
         {printing && <PrintDialog key={printing.first ?? ''} list={printables()} first={printing.first} onClose={closePrint} save={(name, data) => download(name.replace(/ /g, '_'), data as Uint8Array<ArrayBuffer>, 'application/pdf')} />}
+        {office && <OfficeDialog onClose={closeOffice} onMake={(r, name) => {
+          load({ ...newProject(name, lang), design: r.design }); setStorey(1); setVis({ only: 'house' }); setLeftTab('house'); setView('floor'); setOffice(false);
+          setToast({ text: `${t('Bürogebäude angelegt.', 'Office building created.')}${r.left.length ? ` ${t('Nicht verlegt:', 'Not laid:')} ${leftText(r.left, lang)}` : ''}`, bad: false });
+        }} />}
         {cleaning && <PurgeDialog apply={applyPurge} onClose={closeCleaning} />}
         {saving && <BackupDialog stored={stored === 'yes'} every={every} setEvery={setEvery} backUp={backUp} load={load} download={save} onClose={closeSaving} />}
         {shown && <ProductView product={shown} onClose={closeProduct} />}

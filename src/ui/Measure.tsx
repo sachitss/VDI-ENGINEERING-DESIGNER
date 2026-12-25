@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
 import { boxes, setClear, union, unitsOf, type Axis, type Box } from '../core/arrange';
-import { PAIRS } from '../core/clash';
+import { findClashes, PAIRS } from '../core/clash';
 import { between, dimensionOf, layAt, removeDimensions, withRoom, type DimMode, type Measured } from '../core/measure';
-import { CLASH, clashRules, type ClashGroup, type ClashPair, type ClashRules, type Clear, type ClearUse } from '../core/model';
+import { CLASH, clashRules, type ClashGroup, type ClashPair, type ClashRules, type Clear, type ClearUse, type Design } from '../core/model';
 import { anyClear, clearsOf, DEVICE_SPACES, NO_CLEAR, spaces, type Space, type SpaceKind } from '../core/space';
 import { fmt, nameOf, type Lang } from '../i18n';
 import { useApp, type DimOptions } from './context';
@@ -76,6 +76,21 @@ export function ClashFields() {
 }
 
 /** Settings and results of the clash test. */
+/** How many hard clashes remain at which tolerance. One run without tolerance gives all counts. */
+function Tolerance() {
+  const { sol, lang, t } = useApp();
+  const { d, r, set } = useRules();
+  const [all, setAll] = useState<{ d: Design; depth: number[] } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const count = () => { setBusy(true); setTimeout(() => { setAll({ d, depth: findClashes({ ...d, rules: { ...d.rules, clash: { ...r, hard: true, soft: false, space: false, toleranceMm: 0 } } }, sol.net, sol.geo, sol.sizes, sol.extras).filter((c) => c.kind === 'hard').map((c) => -c.distance * 1000) }); setBusy(false); }, 30); };
+  const steps = [...new Set([0, 5, 10, 25, 50, r.toleranceMm])].sort((x, y) => x - y);
+  return <div className="note" style={{ marginTop: 8 }}><b>{t('Wirkung der Toleranz', 'Effect of the tolerance')}</b>
+    {all && all.d === d ? <table className="pairs"><thead><tr><th>{t('Toleranz', 'Tolerance')}</th><th>{t('Harte Befunde', 'Hard findings')}</th><th /></tr></thead><tbody>{steps.map((mm) => <tr key={mm}><td>{fmt(lang, mm, 0)} mm</td><td>{all.depth.filter((x) => x > mm + 1e-6).length}</td><td>{mm === r.toleranceMm ? t('eingestellt', 'in use') : <button className="link" onClick={() => set({ toleranceMm: mm })}>{t('Übernehmen', 'Use')}</button>}</td></tr>)}</tbody></table>
+      : <button disabled={busy} onClick={count}>{busy ? t('Wird geprüft …', 'Testing …') : t('Befunde je Toleranz zählen', 'Count findings per tolerance')}</button>}
+    <p className="muted">{t('Zu klein: Berührungen und Rundungsfehler erscheinen als Kollision. Zu groß: Echte Überschneidungen verschwinden aus der Liste, bleiben aber im Modell.', 'Too small: contacts and rounding errors appear as clashes. Too large: real overlaps vanish from the list but stay in the model.')}</p>
+  </div>;
+}
+
 export function ClashTab() {
   const { sol, lang, t, look } = useApp();
   const { d, r, set } = useRules();
@@ -115,6 +130,7 @@ export function ClashTab() {
           return <tr key={p}><td>{name}</td><td><input type="checkbox" aria-label={`${name}: ${t('prüfen', 'test')}`} checked={!r.pairs[p]?.off} onChange={(e) => pair(p, { off: !e.target.checked })} /></td><td><Num label={`${name}: mm`} unit="mm" nullable placeholder={String(r.distanceMm ?? d.rules.clearanceMm)} value={r.pairs[p]?.mm ?? null} max={1000} onChange={(v) => pair(p, { mm: v ?? undefined })} /></td></tr>;
         })}</tbody></table>
         <button onClick={() => set(CLASH)}>{t('Voreinstellung', 'Defaults')}</button>
+        <Tolerance />
       </div>
       <div className="cres">
         <p className="muted">{(Object.keys(kinds) as (keyof typeof kinds)[]).map((k) => `${kinds[k]}: ${count(k)}`).join(' · ')}. {t('Anklicken zeigt die Stelle in 3D. Stehende Produkte werden mit ihren gezeichneten Teilen geprüft, alles andere mit dem Hüllkörper; Sparren und Pfetten mit ihrer schrägen Form.', 'Click a row to see it in 3D. Standing products are tested with their drawn parts, everything else with its envelope; rafters and purlins with their sloped shape.')}</p>
