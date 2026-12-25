@@ -241,6 +241,8 @@ const INK: Record<Layer, [stroke: string, fill: string, width: number, colour: n
   ROOF: ['#7a4a3a', '#f3e4dc', 0.03, 14], RAFTER: ['#b08a55', 'none', 0.012, 42], PURLIN: ['#8a5a20', '#e6d3b5', 0.02, 32], FITTING: ['#37474f', '#cfe6f2', 0.025, 4], SOLAR: ['#8fb3dc', '#1d3557', 0.02, 150], DIM: ['#607d8b', 'none', 0.01, 8],
   STAIR: ['#6d5a45', '#efe7db', 0.012, TRADE_ACI.STAIR], SOLAR_CIRCUIT: ['#c2570c', '#f7d9bf', 0.02, TRADE_ACI.SOLAR_CIRCUIT], POWER: ['#a86a00', '#ffefc2', 0.016, TRADE_ACI.POWER], AUTOMATION: ['#6a3fa0', '#e6daf5', 0.016, TRADE_ACI.AUTOMATION],
   SECURITY: ['#b3261e', '#f9d5d2', 0.016, TRADE_ACI.SECURITY], DATA: ['#1b7a4b', '#cfeedd', 0.016, TRADE_ACI.DATA], GARAGE: ['#5b6b52', '#e3eadd', 0.016, TRADE_ACI.GARAGE], CONNECTION: ['#c8402f', '#c8402f', 0.03, TRADE_ACI.CONNECTION],
+  FIRE: ['#c1121f', '#f9d5d2', 0.02, TRADE_ACI.FIRE], AIR: ['#2f7de0', '#dbe9fb', 0.016, TRADE_ACI.AIR], WATER: ['#1f7f46', '#dff2e5', 0.018, TRADE_ACI.WATER], CABLE_TRAY: ['#c25a10', '#fbe3cf', 0.014, TRADE_ACI.CABLE_TRAY],
+  HANGER: ['#5f6d74', '#5f6d74', 0.012, TRADE_ACI.HANGER], FURNITURE: ['#a08a6a', '#f6efe4', 0.01, TRADE_ACI.FURNITURE],
 };
 export const LAYERS = Object.keys(INK) as Layer[];
 export const colourOf = (l: Layer): number => INK[l][3];

@@ -79,7 +79,7 @@ export function ClashFields() {
 export function ClashTab() {
   const { sol, lang, t, look } = useApp();
   const { d, r, set } = useRules();
-  const group: Record<ClashGroup, string> = { pipe: t('Rohr', 'Pipe'), comp: t('Bauteil', 'Component'), free: t('Freies Produkt', 'Free product'), beam: t('Unterzug', 'Beam'), roof: t('Dachtragwerk', 'Roof structure'), top: t('Solar, Dachfenster, Schornstein', 'Solar, roof window, chimney') };
+  const group: Record<ClashGroup, string> = { pipe: t('Rohr', 'Pipe'), comp: t('Bauteil', 'Component'), free: t('Freies Produkt', 'Free product'), beam: t('Unterzug', 'Beam'), roof: t('Dachtragwerk', 'Roof structure'), top: t('Solar, Dachfenster, Schornstein', 'Solar, roof window, chimney'), duct: t('Luftkanal', 'Air duct'), tray: t('Kabeltrasse', 'Cable tray'), hanger: t('Halterung', 'Hanger') };
   const pair = (p: ClashPair, v: { off?: boolean; mm?: number }) => {
     const pairs = { ...r.pairs };
     const next = { ...pairs[p], ...v };

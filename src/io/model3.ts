@@ -1,6 +1,6 @@
 import type { Solution } from '../core/engine';
 import type { Vec3 } from '../core/geometry';
-import { layerOf, usedSystems } from '../core/systems';
+import { layerOf, system as systemById, usedSystems } from '../core/systems';
 import { nameOf, type Lang } from '../i18n';
 import { meshes, type MeshLayer } from './mesh';
 import type { Look, View3 } from './pdf';
@@ -15,6 +15,7 @@ const GROUP: Record<MeshLayer, [de: string, en: string]> = {
   WALL: ['Wände', 'Walls'], SLAB: ['Decken', 'Slabs'], GLASS: ['Verglasung', 'Glazing'], PRODUCT: ['Produkte im Raum', 'Placed products'], ROOF: ['Dachdeckung', 'Roof covering'], ROOF_FRAME: ['Dachtragwerk', 'Roof structure'],
   SOLAR: ['Solaranlage', 'Solar system'], OPENING: ['Türen und Fenster', 'Doors and windows'], STAIR: ['Treppen', 'Stairs'], SOLAR_CIRCUIT: ['Solarkreis', 'Solar circuit'], POWER: ['Elektro', 'Electrical'],
   AUTOMATION: ['Gebäudeautomation', 'Building automation'], SECURITY: ['Sicherheitstechnik', 'Security'], DATA: ['Datentechnik', 'Data network'], GARAGE: ['Garage', 'Garage'], CONNECTION: ['Verbindungsleitungen', 'Connections'],
+  FIRE: ['Brandschutz', 'Fire protection'], AIR: ['Lüftung', 'Ventilation'], WATER: ['Sanitär', 'Plumbing'], CABLE_TRAY: ['Kabeltrassen', 'Cable trays'], HANGER: ['Halterungen', 'Hangers'], FURNITURE: ['Einrichtung', 'Furniture'],
 };
 const CLEAR: Partial<Record<MeshLayer, number>> = { WALL: 0.25, SLAB: 0.25, ROOF: 0.3, GLASS: 0.35, INSULATION: 0.3 };
 const HOUSE: MeshLayer[] = ['WALL', 'SLAB', 'GLASS', 'ROOF', 'ROOF_FRAME', 'OPENING', 'STAIR', 'SOLAR'];
@@ -22,7 +23,8 @@ const HOUSE: MeshLayer[] = ['WALL', 'SLAB', 'GLASS', 'ROOF', 'ROOF_FRAME', 'OPEN
 /** The project as parts of a 3D PDF: one group per system or trade, one part per component. Millimetres. */
 export function partsOf(s: Solution, lang: Lang, c: Content3): (Part3 & { layer: string })[] {
   const k = lang === 'de' ? 0 : 1;
-  const system = new Map(usedSystems(s.design, s.net.pipes.values()).map((x) => [layerOf(x), `${x.code} ${x.name[k]}`]));
+  const runs = [...new Set((s.design.building?.services?.runs ?? []).map((x) => x.sys))].map((id) => systemById(s.design.library, id));
+  const system = new Map([...usedSystems(s.design, s.net.pipes.values()), ...runs].map((x) => [layerOf(x), `${x.code} ${x.name[k]}`]));
   const out = new Map<string, Part3 & { layer: string }>();
   for (const m of meshes(s, (id) => nameOf(s, id, lang), { shell: c.shell, loops: c.loops, insulation: c.insulation, pair: k })) {
     const layer = m.layer as MeshLayer;

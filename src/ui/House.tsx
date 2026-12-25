@@ -21,6 +21,8 @@ import { Fold, ProductData } from './ProductData';
 export const USE: Record<RoomUse, [string, string]> = {
   plant: ['Technikraum', 'Plant room'], storage: ['Lager', 'Storage'], laundry: ['Waschküche', 'Wash room'], living: ['Wohnzimmer', 'Living room'], dining: ['Esszimmer', 'Dining room'], kitchen: ['Küche', 'Kitchen'],
   study: ['Arbeitszimmer', 'Study'], bedroom: ['Schlafzimmer', 'Bedroom'], bath: ['Bad', 'Bathroom'], hall: ['Flur', 'Hall'], garage: ['Garage', 'Garage'], other: ['Raum', 'Room'],
+  office: ['Büro', 'Office'], meeting: ['Besprechung', 'Meeting room'], conference: ['Konferenzsaal', 'Conference hall'], reception: ['Empfang', 'Reception'], server: ['Serverraum', 'Server room'], wc: ['WC', 'Restroom'],
+  hvac: ['Lüftungszentrale', 'HVAC room'], fire: ['Löschanlagenraum', 'Fire safety room'], electric: ['Elektroraum', 'Electrical room'], packing: ['Verpackung', 'Packing area'], stairwell: ['Treppenraum', 'Stairwell'], lift: ['Aufzug', 'Lift'],
 };
 export const ITEM_NAME: Record<ItemKind, [string, string]> = { washer: ['Waschmaschine', 'Washing machine'], dryer: ['Trockner', 'Dryer'], sink: ['Waschbecken', 'Sink'], freezer: ['Gefrierschrank', 'Freezer'], shelf: ['Regal', 'Shelf'] };
 /** Names a new room and counts up when the name is taken. */

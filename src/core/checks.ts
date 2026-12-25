@@ -1,3 +1,4 @@
+import { outputOf } from './cascade';
 import { curveFindings } from './curves';
 import { heatingJoints } from './joints';
 import type { Clash } from './clash';
@@ -22,6 +23,8 @@ import { OPENINGS, overlap, rangeOf, typeOf } from './openings';
 import { roomAt, wallsOf, area, badRooms, frameOf, plantRoom } from './building';
 import { isPlaced } from './house';
 import { radiatorOutputs } from './radiator';
+import { serviceRules, type ServicePlan } from './services';
+import { airOf } from './servicesPlan';
 
 export type Severity = 'error' | 'warning' | 'info';
 export interface Issue {
@@ -40,12 +43,12 @@ const HIGH_LOSS_KPA = 25;
 const f = (x: number, d = 1) => Number(x.toFixed(d));
 
 /** Evaluation engine. It only reports; it never changes the design. */
-export function evaluate(design: Design, net: Network, flows: FlowResult, sizes: Sizes, hyd: Hydraulics, geo: Geometry, clashes: Clash[]): Issue[] {
+export function evaluate(design: Design, net: Network, flows: FlowResult, sizes: Sizes, hyd: Hydraulics, geo: Geometry, clashes: Clash[], services?: ServicePlan): Issue[] {
   const out: Issue[] = [];
   const add = (severity: Severity, area: Issue['area'], code: string, target: string, args: Issue['args'] = {}) => out.push({ severity, area, code, target, args });
   const { plant, circuits, rules, overrides, room } = design;
 
-  if (plant.generatorKw < flows.totalKw) add('error', 'thermal', 'generatorTooSmall', 'gen', { have: f(plant.generatorKw), need: f(flows.totalKw) });
+  if (outputOf(design) < flows.totalKw) add('error', 'thermal', 'generatorTooSmall', 'gen', { have: f(outputOf(design)), need: f(flows.totalKw) });
   if (flows.secondaryMass > flows.generatorMass * 1.02) add('warning', 'hydraulics', 'secondaryAbovePrimary', 'sep', { sec: f(flows.secondaryMass, 0), prim: f(flows.generatorMass, 0), t: f(flows.headerSupplyT) });
   if (heatingJoints(design.overrides.gen)?.sure === false) add('warning', 'data', 'generatorJoints', 'gen');
   if (!plant.supply.concat(plant.ret).some((x) => x.kind === 'safety')) add('error', 'assembly', 'noSafetyValve', 'gen');
@@ -137,7 +140,7 @@ export function evaluate(design: Design, net: Network, flows: FlowResult, sizes:
     if (qa === 'RED') add('warning', 'data', 'productQa', x.id);
     if (!supportOf(room, x)) add('warning', 'geometry', 'unsupported', x.id);
   }
-  if (design.building) house(design, geo, sizes, add);
+  if (design.building) { house(design, geo, sizes, add); if (services) serviceChecks(design, services, add); }
   if (design.links?.length) {
     const made = linksOf(design, net, geo, sizes);
     for (const l of design.links) { const r = made.find((x) => x.link.id === l.id); if (!r) add('error', 'geometry', 'linkLost', l.id, { name: l.name }); else if (r.assumed || r.guessed) add('warning', 'data', 'linkAssumed', l.id, { name: l.name }); }
@@ -154,6 +157,53 @@ export function evaluate(design: Design, net: Network, flows: FlowResult, sizes:
 /** Above this the floor surface gets warmer than people accept; common limit for occupied areas. */
 const FLOOR_MAX_W = 100;
 
+/** Floor of the top storey above the ground from which a building counts as a high-rise in Germany, model building code § 2 (4). */
+const HIGH_RISE = 22;
+
+type Add = (severity: Severity, area: Issue['area'], code: string, target: string, args?: Issue['args']) => void;
+/** Air, sprinkler and water pipes, trays and their hangers. */
+function serviceChecks(d: Design, plan: ServicePlan, add: Add): void {
+  const b = d.building!;
+  const { levels, ground } = frameOf(b);
+  const top = b.storeys.reduce((m, s, i) => (s.rooms.some((r) => !['shaft', 'storage'].includes(r.use)) ? i : m), 0);
+  const high = levels[top]! - ground;
+  if (high > HIGH_RISE) add('info', 'geometry', 'highRise', b.storeys[top]!.id, { h: f(high, 1), max: HIGH_RISE });
+  const runs = b.services?.runs ?? [];
+  if (!runs.length) return;
+  const rules = serviceRules(b);
+  const stuck = plan.hangers.filter((x) => x.blocked);
+  if (stuck.length) add('warning', 'geometry', 'hangerBlocked', stuck[0]!.id, { n: stuck.length });
+  const heavy = plan.hangers.filter((x) => x.kg > rules.rodKg);
+  if (heavy.length) { const worst = heavy.reduce((p, q) => (q.kg > p.kg ? q : p)); add('warning', 'geometry', 'hangerHeavy', worst.id, { n: heavy.length, kg: f(worst.kg, 0), max: rules.rodKg }); }
+  const shared = plan.hangers.filter((x) => x.family === 'mixed');
+  if (shared.length) add('warning', 'geometry', 'hangerMixed', shared[0]!.id, { n: shared.length });
+  // Air speed from flow and section.
+  let fast: { id: string; v: number } | null = null; let many = 0;
+  for (const x of runs) {
+    if (!x.flow || (x.shape !== 'duct' && x.shape !== 'round')) continue;
+    const v = x.flow / 3600 / (x.shape === 'round' ? Math.PI * (x.size[0] / 2000) ** 2 : (x.size[0] * x.size[1]) / 1e6);
+    if (v <= rules.mainSpeed * 1.35) continue;
+    many++;
+    if (!fast || v > fast.v) fast = { id: x.id, v };
+  }
+  if (fast) add('warning', 'hydraulics', 'airFast', fast.id, { n: many, v: f(fast.v, 1), max: f(rules.mainSpeed * 1.35, 1) });
+  // Rooms without a sprinkler where the storey has some, and rooms that need air but have no outlet.
+  const at = (s: string, kinds: string[]) => new Set((b.fixtures ?? []).filter((x) => x.storey === s && kinds.includes(x.kind)).map((x) => roomAt(b.storeys.find((q) => q.id === s)!, x.x, x.y)?.id));
+  const dry: string[] = []; const stale: string[] = []; let dryId = ''; let staleId = '';
+  for (const s of b.storeys) {
+    const wet = at(s.id, ['sprinkler']);
+    const air = at(s.id, ['airSupply', 'airExtract']);
+    for (const r of s.rooms) {
+      if (wet.size && !wet.has(r.id)) { dryId ||= r.id; dry.push(r.name); }
+      if (air.size && !air.has(r.id) && airOf(r, rules).extract > 0) { staleId ||= r.id; stale.push(r.name); }
+    }
+  }
+  if (dry.length) add('info', 'geometry', 'roomsDry', dryId, { n: dry.length, name: dry[0]! });
+  if (stale.length) add('warning', 'geometry', 'roomsStale', staleId, { n: stale.length, name: stale[0]! });
+  if (plan.seals.length) add('info', 'geometry', 'sealsOpen', plan.seals[0]!.id, { n: plan.seals.length });
+  add('info', 'geometry', 'serviceLimits', runs[0]!.id);
+}
+
 /** Free products in a building have to stand in one of its rooms or outside. */
 function inside(d: Design, min: readonly number[], max: readonly number[]): boolean {
   const b = d.building!;
@@ -169,16 +219,21 @@ function house(d: Design, geo: Geometry, sizes: Sizes, add: (severity: Severity,
   const placed = d.circuits.flatMap((c) => c.consumers.filter((u) => u.place).map((u) => ({ c, u, id: `${c.id}.${u.id}` })));
   if (!plantRoom(b)) add(placed.length ? 'error' : 'info', 'geometry', 'noPlantRoom', 'gen');
   const home = plantRoom(b);
+  const cold: { id: string; name: string; kw: number }[] = [];
   for (const s of b.storeys) {
     for (const id of badRooms(b, s)) add('error', 'geometry', 'roomOverlap', id, { name: s.rooms.find((r) => r.id === id)!.name });
-    for (const r of s.rooms) if (r.demand > 0 && !placed.some((x) => x.u.place!.room === r.id)) add('warning', 'thermal', 'roomCold', r.id, { name: r.name, kw: f(area(r) * r.demand / 1000, 2) });
+    for (const r of s.rooms) if (r.demand > 0 && !placed.some((x) => x.u.place!.room === r.id)) cold.push({ id: r.id, name: r.name, kw: area(r) * r.demand / 1000 });
   }
+  // Many rooms of a large building become one message with the sum.
+  if (cold.length > 8) add('warning', 'thermal', 'roomsCold', cold[0]!.id, { n: cold.length, kw: f(cold.reduce((s, x) => s + x.kw, 0), 1) });
+  else for (const x of cold) add('warning', 'thermal', 'roomCold', x.id, { name: x.name, kw: f(x.kw, 2) });
   if (!b.shaft && home && placed.some((x) => x.u.place!.storey !== b.storeys[home.storey]!.id)) add('error', 'geometry', 'noShaft', 'gen');
   for (const c of d.circuits) {
     if (c.type !== 'floor' || !isPlaced(d, c)) continue;
     if (!c.manifold) add('error', 'geometry', 'noManifold', `circuit:${c.id}`, { name: c.name });
     if (!c.supply.some((x) => x.kind === 'limiter')) add('warning', 'assembly', 'noLimiter', `${c.id}.${c.consumers[0]!.id}`, { name: c.name });
   }
+  const split: { id: string; name: string; m: number; k: number }[] = [];
   for (const { c, u, id } of placed) {
     const p = u.place!;
     const s = b.storeys.find((x) => x.id === p.storey);
@@ -188,7 +243,7 @@ function house(d: Design, geo: Geometry, sizes: Sizes, add: (severity: Severity,
       const q = (u.loadKw * 1000) / area(r);
       if (q > FLOOR_MAX_W) add('warning', 'thermal', 'floorDense', id, { name: u.name, q: f(q, 0), max: FLOOR_MAX_W });
       const loop = geo.house?.loops.get(id);
-      if (loop && loop.count > 1) add('info', 'hydraulics', 'loopSplit', id, { name: u.name, m: f(loop.length, 0), k: loop.count });
+      if (loop && loop.count > 1) split.push({ id, name: u.name, m: loop.length, k: loop.count });
     }
     if (c.type === 'radiator') {
       const len = p.size[0] / 1000;
@@ -196,6 +251,8 @@ function house(d: Design, geo: Geometry, sizes: Sizes, add: (severity: Severity,
       if (s.openings.some((o) => o.kind === 'door' && (o.dir === 1) === (p.turns % 2 === 1) && Math.abs((o.dir ? o.x - p.x : o.y - p.y)) < 0.3 && Math.abs(o.dir ? o.y - p.y : o.x - p.x) < (len + o.width) / 2)) add('error', 'geometry', 'heaterAtDoor', id, { name: u.name });
     }
   }
+  if (split.length > 8) add('info', 'hydraulics', 'loopsSplit', split[0]!.id, { n: split.length, k: split.reduce((s, x) => s + x.k, 0) });
+  else for (const x of split) add('info', 'hydraulics', 'loopSplit', x.id, { name: x.name, m: f(x.m, 0), k: x.k });
   for (const [id, r] of radiatorOutputs(d)) if (r.gives < r.needs * 0.97) add('warning', 'thermal', 'radiatorWeak', id, { name: r.name, q: f(r.gives, 0), need: f(r.needs, 0), s: r.supplyT, r: r.returnT });
   const bare = placed.filter((x) => (x.c.type === 'radiator' || x.c.type === 'floor') && !x.u.valve);
   if (bare.length) add('warning', 'assembly', 'noZoneValve', bare[0]!.id, { k: bare.length });
@@ -240,7 +297,7 @@ function house(d: Design, geo: Geometry, sizes: Sizes, add: (severity: Severity,
     const poe = poeOf(d);
     const budget = electricOf(b).poe;
     if (budget !== null && poe.watts > budget) add('error', 'data', 'poeShort', all.find((x) => x.kind === 'rack')?.id ?? 'electric', { need: f(poe.watts, 0), has: budget });
-    const bare = b.storeys.flatMap((s) => s.rooms.filter((r) => (r.use === 'bedroom' || r.use === 'hall') && !all.some((x) => x.kind === 'smoke' && x.storey === s.id && roomAt(s, x.x, x.y)?.id === r.id)));
+    const bare = b.storeys.flatMap((s) => s.rooms.filter((r) => (r.use === 'bedroom' || r.use === 'hall') && !all.some((x) => (x.kind === 'smoke' || x.kind === 'fireDetector') && x.storey === s.id && roomAt(s, x.x, x.y)?.id === r.id)));
     if (bare.length) add('info', 'data', 'smokeMissing', bare[0]!.id, { n: bare.length });
     if (el.circuits.length) add('info', 'data', 'electricLimits', 'electric');
   }

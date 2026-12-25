@@ -10,7 +10,7 @@ import { uid } from './template';
 
 /** Electrical, automation, security, data and garage parts: what each kind is, how it is mounted and what it needs. */
 export interface FixtureType {
-  trade: Extract<Trade, 'power' | 'auto' | 'safe' | 'data' | 'garage'>;
+  trade: Extract<Trade, 'power' | 'auto' | 'safe' | 'data' | 'garage' | 'fire' | 'air' | 'water' | 'office'>;
   name: Pair;
   /** Letters in the plan symbol. */
   code: string;
@@ -27,7 +27,9 @@ export interface FixtureType {
   /** Usual fuse, A. */
   amps?: number;
   /** Line to the network cabinet, the automation station or the alarm panel. */
-  line?: 'data' | 'auto' | 'alarm';
+  line?: 'data' | 'auto' | 'alarm' | 'fire';
+  /** Boxes that make up its simplified picture, as shares of width, depth from the back, and height. Absent = one box. */
+  look?: readonly (readonly [x0: number, y0: number, z0: number, x1: number, y1: number, z1: number])[];
   /** Fed through the data line. */
   poe?: boolean;
   signals?: readonly Signal[];
@@ -96,6 +98,35 @@ export const FIXTURES: Record<FixtureKind, FixtureType> = {
   bikes: f('garage', 'Fahrradständer', 'Bicycle stand', 'FR', [1200, 1850, 1100], 'floor', 'IFCFURNITURE', 'USERDEFINED', { object: 'appliance' }),
   drain: f('garage', 'Bodenablauf', 'Floor drain', 'BA', [200, 200, 60], 'floor', 'IFCWASTETERMINAL', 'FLOORTRAP', { object: 'sanitary' }),
   garageVent: f('garage', 'Lüftungsöffnung', 'Ventilation opening', 'LÜ', [300, 40, 200], 'wall', 'IFCAIRTERMINAL', 'GRILLE', { z: 0.3, outside: true, object: 'airTerminal' }),
+  sprinkler: f('fire', 'Sprinkler', 'Sprinkler head', 'SP', [60, 60, 60], 'ceiling', 'IFCFIRESUPPRESSIONTERMINAL', 'SPRINKLER', { object: 'sprinkler', look: [[0, 0, 0.75, 1, 1, 1], [0.35, 0.35, 0.15, 0.65, 0.65, 0.75], [0.15, 0.15, 0, 0.85, 0.85, 0.15]] }),
+  fireTank: f('fire', 'Löschwasserbehälter', 'Fire water tank', 'LWB', [4000, 2000, 2400], 'floor', 'IFCTANK', 'STORAGE', { object: 'fire' }),
+  firePumps: f('fire', 'Sprinklerpumpen mit Schaltschrank', 'Sprinkler pumps with control panel', 'SPP', [1800, 900, 1500], 'floor', 'IFCPUMP', 'NOTDEFINED', { object: 'fire', mains: 'own', phases: 3, amps: 63, line: 'fire', signals: ['DI', 'DI'], look: [[0, 0, 0, 1, 1, 0.1], [0.05, 0.2, 0.1, 0.4, 0.8, 0.5], [0.45, 0.2, 0.1, 0.65, 0.8, 0.4], [0.72, 0.1, 0.1, 1, 0.5, 1]] }),
+  alarmValve: f('fire', 'Alarmventilstation', 'Alarm valve station', 'AVS', [500, 400, 1500], 'floor', 'IFCVALVE', 'USERDEFINED', { object: 'fire', line: 'fire', signals: ['DI'], look: [[0.35, 0.35, 0, 0.65, 0.65, 1], [0.15, 0.15, 0.4, 0.85, 0.85, 0.65], [0, 0.4, 0.75, 0.35, 0.6, 0.9]] }),
+  hoseCabinet: f('fire', 'Wandhydrant', 'Hose cabinet', 'WH', [700, 200, 800], 'wall', 'IFCFIRESUPPRESSIONTERMINAL', 'HOSEREEL', { z: 1.2, object: 'fire' }),
+  extinguisher: f('fire', 'Feuerlöscher', 'Fire extinguisher', 'FL', [180, 180, 550], 'wall', 'IFCFIRESUPPRESSIONTERMINAL', 'USERDEFINED', { z: 0.8, object: 'fire', look: [[0.05, 0.05, 0, 0.95, 0.95, 0.8], [0.35, 0.35, 0.8, 0.65, 0.65, 1]] }),
+  fireDetector: f('fire', 'Brandmelder, Rauch', 'Fire detector, smoke', 'BM', [110, 110, 50], 'ceiling', 'IFCSENSOR', 'SMOKESENSOR', { line: 'fire', signals: ['DI'] }),
+  firePanel: f('fire', 'Brandmelderzentrale', 'Fire alarm panel', 'BMZ', [450, 200, 600], 'wall', 'IFCCONTROLLER', 'MULTIPOSITION', { z: 1.5, mains: 'own', amps: 16, line: 'data', object: 'fire' }),
+
+  airSupply: f('air', 'Zuluftauslass', 'Supply air outlet', 'ZU', [400, 400, 60], 'ceiling', 'IFCAIRTERMINAL', 'DIFFUSER', { object: 'airTerminal', look: [[0, 0, 0, 1, 1, 0.3], [0.2, 0.2, 0.3, 0.8, 0.8, 1]] }),
+  airExtract: f('air', 'Abluftventil', 'Extract air valve', 'AB', [200, 200, 60], 'ceiling', 'IFCAIRTERMINAL', 'GRILLE', { object: 'airTerminal', look: [[0, 0, 0, 1, 1, 0.3], [0.2, 0.2, 0.3, 0.8, 0.8, 1]] }),
+  airUnit: f('air', 'Lüftungszentralgerät', 'Air handling unit', 'RLT', [4200, 1500, 2100], 'floor', 'IFCUNITARYEQUIPMENT', 'AIRHANDLER', { object: 'ahu', mains: 'own', phases: 3, amps: 32, line: 'auto', signals: ['BUS'], look: [[0, 0, 0, 1, 1, 0.05], [0, 0, 0.05, 0.245, 1, 1], [0.25, 0, 0.05, 0.495, 1, 1], [0.5, 0, 0.05, 0.745, 1, 1], [0.75, 0, 0.05, 1, 1, 1]] }),
+  airGrille: f('air', 'Wetterschutzgitter', 'Weather louvre', 'WG', [1400, 80, 700], 'wall', 'IFCAIRTERMINAL', 'LOUVRE', { z: 3, outside: true, object: 'airTerminal' }),
+
+  toilet: f('water', 'WC', 'Toilet', 'WC', [370, 550, 1100], 'floor', 'IFCSANITARYTERMINAL', 'TOILETPAN', { object: 'sanitary', look: [[0, 0.28, 0.15, 1, 1, 0.38], [0, 0, 0, 1, 0.28, 1]] }),
+  urinal: f('water', 'Urinal', 'Urinal', 'UR', [320, 350, 600], 'wall', 'IFCSANITARYTERMINAL', 'URINAL', { z: 0.95, object: 'sanitary' }),
+  basin: f('water', 'Waschtisch', 'Wash basin', 'WT', [550, 450, 180], 'wall', 'IFCSANITARYTERMINAL', 'WASHHANDBASIN', { z: 0.76, object: 'sanitary', look: [[0, 0, 0.35, 1, 1, 1], [0.35, 0.15, 0, 0.65, 0.6, 0.35]] }),
+  waterHeater: f('water', 'Kleindurchlauferhitzer', 'Small instantaneous water heater', 'DLE', [190, 90, 140], 'wall', 'IFCELECTRICAPPLIANCE', 'TANKLESSWATERHEATER', { z: 0.45, mains: 'own', amps: 16, object: 'appliance' }),
+  lifting: f('water', 'Hebeanlage Schmutzwasser', 'Waste water lifting station', 'HA', [800, 600, 700], 'floor', 'IFCPUMP', 'SUMPPUMP', { object: 'sanitary', mains: 'own', phases: 3, amps: 16, line: 'auto', signals: ['DI'] }),
+  waterEntry: f('water', 'Hausanschluss Trinkwasser mit Filter', 'Drinking water entry with filter', 'HAE', [800, 250, 500], 'wall', 'IFCVALVE', 'USERDEFINED', { z: 1.2, object: 'sanitaryValve', look: [[0, 0.4, 0.45, 1, 0.6, 0.6], [0.1, 0.2, 0.4, 0.25, 0.8, 0.9], [0.45, 0.2, 0, 0.6, 0.8, 0.75], [0.78, 0.2, 0.4, 0.92, 0.8, 0.9]] }),
+
+  desk: f('office', 'Schreibtisch mit Stuhl', 'Desk with chair', 'AP', [1600, 1500, 1100], 'floor', 'IFCFURNITURE', 'DESK', { object: 'furniture', look: [[0, 0, 0.64, 1, 0.53, 0.67], [0, 0.02, 0, 0.03, 0.51, 0.64], [0.97, 0.02, 0, 1, 0.51, 0.64], [0.35, 0.1, 0.7, 0.65, 0.14, 1], [0.35, 0.62, 0.38, 0.65, 0.92, 0.45], [0.35, 0.92, 0.38, 0.65, 0.97, 0.95], [0.47, 0.74, 0, 0.53, 0.8, 0.38]] }),
+  meetingTable: f('office', 'Besprechungstisch mit Stühlen', 'Meeting table with chairs', 'BT', [2600, 2200, 950], 'floor', 'IFCFURNITURE', 'TABLE', { object: 'furniture', look: [[0, 0.25, 0.74, 1, 0.75, 0.79], [0.1, 0.45, 0, 0.16, 0.55, 0.74], [0.84, 0.45, 0, 0.9, 0.55, 0.74], ...[0.08, 0.4, 0.72].flatMap((x): [number, number, number, number, number, number][] => [[x, 0.03, 0, x + 0.18, 0.2, 0.48], [x, 0, 0.48, x + 0.18, 0.03, 1], [x, 0.8, 0, x + 0.18, 0.97, 0.48], [x, 0.97, 0.48, x + 0.18, 1, 1]])] }),
+  chairs: f('office', 'Stuhlreihe', 'Row of chairs', 'ST', [3300, 550, 850], 'floor', 'IFCFURNITURE', 'CHAIR', { object: 'furniture', look: [0, 1, 2, 3, 4, 5].flatMap((i): [number, number, number, number, number, number][] => [[i / 6 + 0.01, 0.1, 0, i / 6 + 0.15, 1, 0.52], [i / 6 + 0.01, 0, 0, i / 6 + 0.15, 0.1, 1]]) }),
+  counter: f('office', 'Empfangstheke', 'Reception desk', 'EM', [3200, 1000, 1100], 'floor', 'IFCFURNITURE', 'DESK', { object: 'furniture', look: [[0, 0.8, 0, 1, 1, 1], [0, 0, 0.62, 1, 0.8, 0.67], [0, 0, 0, 0.03, 0.8, 0.62], [0.97, 0, 0, 1, 0.8, 0.62]] }),
+  serverRack: f('office', 'Serverschrank', 'Server rack', 'SR', [600, 1000, 2000], 'floor', 'IFCCOMMUNICATIONSAPPLIANCE', 'COMPUTER', { object: 'controller', mains: 'own', amps: 16, line: 'data' }),
+  packTable: f('office', 'Packtisch', 'Packing table', 'PT', [2000, 800, 1700], 'floor', 'IFCFURNITURE', 'TABLE', { object: 'furniture', look: [[0, 0, 0.48, 1, 1, 0.53], [0, 0, 0, 0.04, 1, 0.48], [0.96, 0, 0, 1, 1, 0.48], [0, 0, 0.53, 0.04, 0.08, 1], [0.96, 0, 0.53, 1, 0.08, 1], [0, 0, 0.92, 1, 0.35, 0.95]] }),
+  palletRack: f('office', 'Palettenregal', 'Pallet rack', 'PR', [2800, 1100, 2400], 'floor', 'IFCFURNITURE', 'SHELF', { object: 'shelf', look: [[0, 0, 0, 0.03, 0.08, 1], [0.97, 0, 0, 1, 0.08, 1], [0, 0.92, 0, 0.03, 1, 1], [0.97, 0.92, 0, 1, 1, 1], [0, 0, 0.05, 1, 1, 0.09], [0, 0, 0.45, 1, 1, 0.5], [0, 0, 0.82, 1, 1, 0.87], [0.06, 0.08, 0.09, 0.47, 0.92, 0.38], [0.53, 0.08, 0.5, 0.94, 0.92, 0.75]] }),
+  liftCar: f('office', 'Aufzug', 'Lift', 'AZ', [1400, 1700, 2300], 'floor', 'IFCTRANSPORTELEMENT', 'ELEVATOR', { object: 'controller', mains: 'own', phases: 3, amps: 32 }),
   bollard: f('garage', 'Anfahrschutz', 'Impact guard', 'AS', [120, 120, 600], 'floor', 'IFCRAILING', 'GUARDRAIL', { object: 'field' }),
 };
 export const FIXTURE_KINDS = Object.keys(FIXTURES) as FixtureKind[];
@@ -112,7 +143,7 @@ export function heightOf(x: Fixture, storey: Storey): [number, number] {
   // A drain lies in the floor.
   if (x.kind === 'drain') return [-h, 0];
   if (mount === 'floor') return [0, h];
-  if (mount === 'ceiling') return [storey.height - h, storey.height];
+  if (mount === 'ceiling') { const top = x.z ?? storey.ceiling ?? storey.height; return [top - h, top]; }
   const m = Math.max(h / 2, Math.min(storey.height - h / 2, x.z ?? z ?? 1));
   return [m - h / 2, m + h / 2];
 }
@@ -195,6 +226,8 @@ export const editElectric = (d: Design, patch: Partial<Electric>): Design | null
 /** Own planning values per use of the room: wall length per socket, least number, data outlets, smoke alarm. The engineer adds or removes. */
 const EQUIP: Record<RoomUse, { every: number; least: number; data?: number; smoke?: boolean; z?: number }> = {
   living: { every: 3, least: 4, data: 2 }, dining: { every: 4, least: 2 }, kitchen: { every: 2, least: 4, z: 1.15 }, study: { every: 2.5, least: 4, data: 2 }, bedroom: { every: 3.5, least: 3, data: 1, smoke: true },
+  office: { every: 6, least: 3, data: 1 }, meeting: { every: 7, least: 2, data: 1 }, conference: { every: 7, least: 6, data: 4 }, reception: { every: 8, least: 4, data: 2 }, server: { every: 3, least: 4, data: 2, z: 1.15 }, wc: { every: 99, least: 1, z: 1.15 },
+  hvac: { every: 9, least: 2, z: 1.15 }, fire: { every: 9, least: 2, z: 1.15 }, electric: { every: 9, least: 1, z: 1.15 }, packing: { every: 6, least: 4, z: 1.15 }, stairwell: { every: 99, least: 1 }, lift: { every: 99, least: 0 },
   bath: { every: 99, least: 1, z: 1.15 }, hall: { every: 6, least: 1, smoke: true }, laundry: { every: 4, least: 2, z: 1.15 }, plant: { every: 6, least: 2, z: 1.15 }, storage: { every: 8, least: 1, z: 1.15 }, garage: { every: 6, least: 2, z: 1.15 }, other: { every: 4, least: 2 },
 };
 const onEdge = (r: HouseRoom, o: Opening) => (o.dir ? (Math.abs(o.x - r.x) < 0.06 || Math.abs(o.x - r.x - r.l) < 0.06) && o.y > r.y && o.y < r.y + r.w : (Math.abs(o.y - r.y) < 0.06 || Math.abs(o.y - r.y - r.w) < 0.06) && o.x > r.x && o.x < r.x + r.l);
@@ -234,18 +267,25 @@ export function equip(design: Design, rooms: readonly string[], parts: readonly 
   const list = (b.fixtures ??= []);
   const before = list.length;
   const zones = keepFree(d);
-  const hits = (x: Fixture) => { const q = bodyOf(d, x); return !!q && zones.some((z) => [0, 1, 2].every((k) => q.min[k]! < z.max[k]! - 0.005 && q.max[k]! > z.min[k]! + 0.005)); };
-  for (const s of b.storeys) for (const r of s.rooms) {
-    if (!rooms.includes(r.id)) continue;
+  const levels = frameOf(b).levels;
+  const wanted = new Set(rooms);
+  for (const [n, s] of b.storeys.entries()) for (const r of s.rooms) {
+    if (!wanted.has(r.id)) continue;
+    // Only what reaches into this room matters.
+    const near = zones.filter((z) => z.max[2]! > levels[n]! && z.min[2]! < levels[n]! + s.height && z.max[0]! > r.x - 0.2 && z.min[0]! < r.x + r.l + 0.2 && z.max[1]! > r.y - 0.2 && z.min[1]! < r.y + r.w + 0.2);
+    const hits = (x: Fixture) => { const q = bodyOf(d, x); return !!q && near.some((z) => [0, 1, 2].every((k) => q.min[k]! < z.max[k]! - 0.005 && q.max[k]! > z.min[k]! + 0.005)); };
     const has = (...k: FixtureKind[]) => list.some((q) => q.storey === s.id && k.includes(q.kind) && roomAt(s, q.x, q.y)?.id === r.id);
     const made = (kind: FixtureKind, x: number, y: number, z?: number): Fixture | null => { const seat = seatOf(b, s, kind, x, y); return seat && { id: uid('fx'), kind, name: name(kind), storey: s.id, ...seat, ...(z !== undefined && { z }) }; };
     /** The first place without a conflict; the wished one if there is none, so that the clash test names it. */
-    const add = (kind: FixtureKind, places: readonly (readonly [number, number])[], z?: number) => { const all = places.flatMap(([x, y]) => made(kind, x, y, z) ?? []); const x = all.find((q) => !hits(q)) ?? all[0]; if (x) list.push(x); };
+    const add = (kind: FixtureKind, places: Iterable<readonly [number, number]>, z?: number) => { let first: Fixture | null = null; for (const [x, y] of places) { const q = made(kind, x, y, z); if (!q) continue; first ??= q; if (!hits(q)) { list.push(q); return; } } if (first) list.push(first); };
     /** The wished place at the ceiling and those around it, near ones first. Lights stay apart from each other. */
-    const around = (x: number, y: number): [number, number][] => {
+    const around = function* (x: number, y: number): Generator<[number, number]> {
+      const here = list.filter((q) => q.storey === s.id && FIXTURES[q.kind].mount === 'ceiling');
+      const clear = (u: number, v: number) => !here.some((q) => Math.hypot(q.x - u, q.y - v) < 0.6);
+      if (clear(x, y)) yield [x, y];
       const out: [number, number][] = [];
-      for (let u = r.x + 0.3; u <= r.x + r.l - 0.3; u += 0.1) for (let v = r.y + 0.3; v <= r.y + r.w - 0.3; v += 0.1) if (!list.some((q) => q.storey === s.id && FIXTURES[q.kind].mount === 'ceiling' && Math.hypot(q.x - u, q.y - v) < 0.6)) out.push([r3(u), r3(v)]);
-      return [[x, y], ...out.sort((p, q) => Math.hypot(p[0] - x, p[1] - y) - Math.hypot(q[0] - x, q[1] - y))];
+      for (let u = r.x + 0.3; u <= r.x + r.l - 0.3; u += 0.1) for (let v = r.y + 0.3; v <= r.y + r.w - 0.3; v += 0.1) if (clear(u, v)) out.push([r3(u), r3(v)]);
+      yield* out.sort((p, q) => Math.hypot(p[0] - x, p[1] - y) - Math.hypot(q[0] - x, q[1] - y));
     };
     const want = EQUIP[r.use];
     const spread = (kind: FixtureKind, n: number, z: number) => {

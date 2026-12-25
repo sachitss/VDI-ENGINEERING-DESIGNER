@@ -28,8 +28,8 @@ const UPPER = 0.3;
 /** Longest fixed data cable between cabinet and outlet, m. */
 export const LINK_MAX = 90;
 
-type Net = 'power' | 'data' | 'auto' | 'alarm';
-const SYS: Record<Net, string> = { power: 'ELT', data: 'IT', auto: 'GA', alarm: 'BMA' };
+type Net = 'power' | 'data' | 'auto' | 'alarm' | 'fire';
+const SYS: Record<Net, string> = { power: 'ELT', data: 'IT', auto: 'GA', alarm: 'BMA', fire: 'BMA' };
 
 export interface Run { storey: number; pts: Vec3[] }
 export interface Circuit {
@@ -57,15 +57,21 @@ export interface ElectricResult {
   rules: Electric;
   circuits: Circuit[]; links: Link[];
   /** Parts that need a board, a cabinet, a station or an alarm panel that is not there. */
-  orphans: { hub: 'board' | 'rack' | 'station' | 'alarmPanel'; parts: Fixture[] }[];
+  orphans: { hub: 'board' | 'rack' | 'station' | 'alarmPanel' | 'firePanel'; parts: Fixture[] }[];
 }
 
 const cache = new WeakMap<Building, ElectricResult>();
+const recent = new Map<string, ElectricResult>();
 export function electricPlan(d: Design): ElectricResult | null {
   const b = d.building;
   if (!b?.fixtures?.length) return null;
   let r = cache.get(b);
-  if (!r) cache.set(b, (r = plan(d, b)));
+  if (r) return r;
+  // A change elsewhere in the building leaves the cables as they are.
+  const key = JSON.stringify([b.fixtures, b.electric, b.shaft, b.length, b.width, b.outerWall, b.innerWall, b.storeys.map((s) => [s.id, s.height, s.buildUp, s.slab, s.ceiling, s.rooms.map((q) => [q.id, q.x, q.y, q.l, q.w, q.use])])]);
+  r = recent.get(key);
+  if (!r) { r = plan(d, b); if (recent.size > 3) recent.delete(recent.keys().next().value!); recent.set(key, r); }
+  cache.set(b, r);
   return r;
 }
 
@@ -84,20 +90,30 @@ class Walls {
   }
   private node(p: P2): string { const k = key(...p); if (!this.nodes.has(k)) this.nodes.set(k, { at: p, to: [] }); return k; }
   private join(p: P2, q: P2) { const [a, b] = [this.node(p), this.node(q)]; if (a === b) return; const l = Math.hypot(p[0] - q[0], p[1] - q[1]); this.nodes.get(a)!.to.push([b, l]); this.nodes.get(b)!.to.push([a, l]); }
-  /** Shortest ways from any of the given nodes. */
+  private known = new Map<string, { dist: Map<string, number>; back: Map<string, string> }>();
+  /** Shortest ways from any of the given nodes. Many cables start at the same cabinet, so ways from a single node are kept. */
   from(start: Iterable<string>): { dist: Map<string, number>; back: Map<string, string> } {
+    const list = [...start].filter((s) => this.nodes.has(s));
+    const one = list.length === 1 ? list[0]! : '';
+    const old = this.known.get(one);
+    if (old) return old;
     const dist = new Map<string, number>();
     const back = new Map<string, string>();
-    const open = new Map<string, number>();
-    for (const s of start) if (this.nodes.has(s)) open.set(s, 0);
-    while (open.size) {
-      let [k, best] = ['', Infinity];
-      for (const [q, v] of open) if (v < best) [k, best] = [q, v];
-      open.delete(k);
-      dist.set(k, best);
-      for (const [q, l] of this.nodes.get(k)!.to) if (!dist.has(q) && best + l < (open.get(q) ?? Infinity)) { open.set(q, best + l); back.set(q, k); }
+    const best = new Map<string, number>(list.map((s) => [s, 0]));
+    // Binary heap; entries that were improved later are skipped when they come up.
+    const heap: [number, string][] = [];
+    const push = (e: [number, string]) => { let i = heap.push(e) - 1; while (i && heap[(i - 1) >> 1]![0] > e[0]) { heap[i] = heap[(i - 1) >> 1]!; i = (i - 1) >> 1; } heap[i] = e; };
+    const pop = () => { const top = heap[0]!; const e = heap.pop()!; if (heap.length) { let i = 0; for (;;) { let c = 2 * i + 1; if (c >= heap.length) break; if (c + 1 < heap.length && heap[c + 1]![0] < heap[c]![0]) c++; if (heap[c]![0] >= e[0]) break; heap[i] = heap[c]!; i = c; } heap[i] = e; } return top; };
+    for (const s of list) push([0, s]);
+    while (heap.length) {
+      const [v, k] = pop();
+      if (dist.has(k)) continue;
+      dist.set(k, v);
+      for (const [q, l] of this.nodes.get(k)!.to) if (!dist.has(q) && v + l < (best.get(q) ?? Infinity)) { best.set(q, v + l); back.set(q, k); push([v + l, q]); }
     }
-    return { dist, back };
+    const r = { dist, back };
+    if (one) this.known.set(one, r);
+    return r;
   }
 }
 
@@ -278,7 +294,7 @@ function plan(d: Design, b: Building): ElectricResult {
 
   // ---- Data, bus and alarm lines ----
   const links: Link[] = [];
-  for (const [net, hub] of [['data', 'rack'], ['auto', 'station'], ['alarm', 'alarmPanel']] as const) {
+  for (const [net, hub] of [['data', 'rack'], ['auto', 'station'], ['alarm', 'alarmPanel'], ['fire', 'firePanel']] as const) {
     const parts = all.filter((s) => FIXTURES[s.x.kind].line === net);
     const hubs = of(hub);
     if (!parts.length) continue;
@@ -352,11 +368,12 @@ export function poeOf(d: Design): { watts: number; unknown: number; parts: numbe
 }
 
 // ---- Model entries ----
-const TITLE: Record<Net, Pair> = { power: ['Stromkreis', 'Circuit'], data: ['Datenleitung', 'Data cable'], auto: ['Steuerleitung', 'Control cable'], alarm: ['Meldeleitung', 'Alarm cable'] };
-export const CABLE: Record<Exclude<Net, 'power'>, string> = { data: 'Cat 7 S/FTP', auto: 'J-Y(St)Y 2 × 2 × 0,8', alarm: 'J-Y(St)Y 2 × 2 × 0,8' };
-const TRADE_OF = { power: 'power', data: 'data', auto: 'auto', alarm: 'safe' } as const;
+const TITLE: Record<Net, Pair> = { power: ['Stromkreis', 'Circuit'], data: ['Datenleitung', 'Data cable'], auto: ['Steuerleitung', 'Control cable'], alarm: ['Meldeleitung', 'Alarm cable'], fire: ['Brandmeldeleitung', 'Fire alarm cable'] };
+export const CABLE: Record<Exclude<Net, 'power'>, string> = { data: 'Cat 7 S/FTP', auto: 'J-Y(St)Y 2 × 2 × 0,8', alarm: 'J-Y(St)Y 2 × 2 × 0,8', fire: 'J-Y(St)Y 2 × 2 × 0,8 BMK' };
+const TRADE_OF = { power: 'power', data: 'data', auto: 'auto', alarm: 'safe', fire: 'fire' } as const;
 const DN = 0.005;
 
+const WHOLE = [[0, 0, 0, 1, 1, 1]] as const;
 export function fixtureExtras(d: Design): Extra[] {
   const b = d.building;
   const r = electricPlan(d);
@@ -376,18 +393,25 @@ export function fixtureExtras(d: Design): Extra[] {
     const n: P2 = [[0, 1], [-1, 0], [0, -1], [1, 0]][x.turns] as P2;
     const wall = t.mount === 'wall';
     const c: P2 = wall && !big ? [mx + n[0] * 0.13, my + n[1] * 0.13] : [mx, my];
-    const marks: Mark[] = x.kind === 'light' ? [{ t: 'circle', c, r: 0.14 }, { t: 'poly', pts: [[c[0] - 0.1, c[1] - 0.1], [c[0] + 0.1, c[1] + 0.1]] }, { t: 'poly', pts: [[c[0] - 0.1, c[1] + 0.1], [c[0] + 0.1, c[1] - 0.1]] }]
+    const shapes = (t.look ?? WHOLE).map((q) => {
+      // Shares count along the back and from the back into the room.
+      const [u0, u1, v0, v1] = [q[0], q[3], q[1], q[4]];
+      const [ax, bx, ay, by] = x.turns === 0 ? [u0, u1, v0, v1] : x.turns === 1 ? [1 - v1, 1 - v0, u0, u1] : x.turns === 2 ? [1 - u1, 1 - u0, 1 - v1, 1 - v0] : [v0, v1, 1 - u1, 1 - u0];
+      const at = (k: 0 | 1 | 2, s: number) => min[k] + (max[k] - min[k]) * s - (k === 0 ? fr.ox : k === 1 ? fr.oy : 0);
+      return { type: 'box' as const, min: [at(0, ax), at(1, ay), at(2, q[2])] as Vec3, max: [at(0, bx), at(1, by), at(2, q[5])] as Vec3 };
+    });
+    const marks: Mark[] = x.kind === 'sprinkler' ? [{ t: 'circle', c, r: 0.07, fill: true }, { t: 'poly', pts: [[c[0] - 0.14, c[1]], [c[0] + 0.14, c[1]]] }, { t: 'poly', pts: [[c[0], c[1] - 0.14], [c[0], c[1] + 0.14]] }]
+      : x.kind === 'light' ? [{ t: 'circle', c, r: 0.14 }, { t: 'poly', pts: [[c[0] - 0.1, c[1] - 0.1], [c[0] + 0.1, c[1] + 0.1]] }, { t: 'poly', pts: [[c[0] - 0.1, c[1] + 0.1], [c[0] + 0.1, c[1] - 0.1]] }]
       : x.kind === 'wallLight' ? [{ t: 'circle', c, r: 0.1 }, { t: 'poly', pts: [[c[0] - 0.07, c[1] - 0.07], [c[0] + 0.07, c[1] + 0.07]] }, { t: 'poly', pts: [[c[0] - 0.07, c[1] + 0.07], [c[0] + 0.07, c[1] - 0.07]] }]
-        : big || size[0] >= 350 ? [box, { t: 'text', at: [mx, my], text: t.code, size: Math.min(0.2, Math.max(0.09, Math.min(max[0] - min[0], max[1] - min[1]) * 0.5)) }]
+        : big || size[0] >= 350 ? [box, ...(t.look && x.kind !== 'airUnit' && t.trade !== 'air' ? shapes.map((q): Mark => ({ t: 'poly', close: true, pts: ([[0, 0], [1, 0], [1, 1], [0, 1]] as const).map(([p, r]): P2 => [(p ? q.max[0] : q.min[0]) + fr.ox, (r ? q.max[1] : q.min[1]) + fr.oy]) })) : []), { t: 'text', at: [mx, my], text: t.code, size: Math.min(0.2, Math.max(0.09, Math.min(max[0] - min[0], max[1] - min[1]) * 0.5)) }]
           : [box, { t: 'circle', c, r: 0.095, fill: true }, ...(t.code ? [{ t: 'text' as const, at: c, text: t.code, size: t.code.length > 2 ? 0.06 : 0.09 }] : [])];
     if (x.kind === 'camera' && x.angle && x.range) {
       const mid = Math.atan2(n[1], n[0]) + ((x.aim ?? 0) * Math.PI) / 180;
       const half = (x.angle * Math.PI) / 360;
       marks.push({ t: 'poly', close: true, dash: true, pts: [[mx, my], ...Array.from({ length: 13 }, (_, k): P2 => { const a = mid - half + (k * half) / 6; return [mx + Math.cos(a) * x.range!, my + Math.sin(a) * x.range!]; })] });
     }
-    const shape = { type: 'box' as const, min: [min[0] - fr.ox, min[1] - fr.oy, min[2]] as Vec3, max: [max[0] - fr.ox, max[1] - fr.oy, max[2]] as Vec3 };
     out.push({
-      id: x.id, key: x.id, trade: t.trade, tag: x.kind, name: [x.name, x.name], storey: body.storey, shapes: [shape], object: t.object ?? 'field', ifc: t.ifc, clash: x.kind === 'drain' ? 'none' : 'body', marks,
+      id: x.id, key: x.id, trade: t.trade, tag: x.kind, name: [x.name, x.name], storey: body.storey, shapes, object: t.object ?? 'field', ifc: t.ifc, clash: x.kind === 'drain' || x.kind === 'liftCar' ? 'none' : 'body', marks,
       list: { name: t.name, spec: `${size.join(' × ')} mm`, qty: 1, unit: 'pcs' },
       props: [['Kind', x.kind], ['Load_W', x.watts ?? null], ['HeightMiddle_m', Math.round(((min[2] + max[2]) / 2 - fr.levels[body.storey]!) * 100) / 100]],
     });

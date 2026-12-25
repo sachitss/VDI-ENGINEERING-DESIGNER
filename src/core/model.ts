@@ -59,6 +59,8 @@ export interface Placement {
   size: P3;
   /** Floor heating: distance between the pipes in mm. */
   spacing?: number;
+  /** Floor heating: this zone is the k-th of n equal strips of a large room, counted from 0 along its longer side. */
+  strip?: [k: number, n: number];
 }
 
 /** Heating curve. Every value left out has a starting value; see curves.ts. */
@@ -95,7 +97,10 @@ export interface CircuitInput {
 export interface PlantInput {
   generatorName: string;
   generatorType: 'heatpump' | 'boiler' | 'districtHx';
+  /** Output of one unit. */
   generatorKw: number;
+  /** Units of the same kind that work as a cascade. Absent = one. */
+  units?: number;
   generatorSupplyT: number;
   /** Design temperature spread of the generator circuit in K. */
   generatorSpread: number;
@@ -129,7 +134,7 @@ export interface Rules {
 }
 
 /** roof = roof structure and covering, top = solar panels, roof windows, chimneys and vents. */
-export type ClashGroup = 'pipe' | 'comp' | 'free' | 'beam' | 'roof' | 'top';
+export type ClashGroup = 'pipe' | 'comp' | 'free' | 'beam' | 'roof' | 'top' | 'duct' | 'tray' | 'hanger';
 /** Two groups in the order of `ClashGroup`, e.g. "pipe-free". */
 export type ClashPair = `${ClashGroup}-${ClashGroup}`;
 export interface ClashRules {
@@ -327,7 +332,8 @@ export interface Group {
   parts?: string[];
 }
 
-export type RoomUse = 'plant' | 'storage' | 'laundry' | 'living' | 'dining' | 'kitchen' | 'study' | 'bedroom' | 'bath' | 'hall' | 'garage' | 'other';
+export type RoomUse = 'plant' | 'storage' | 'laundry' | 'living' | 'dining' | 'kitchen' | 'study' | 'bedroom' | 'bath' | 'hall' | 'garage' | 'other'
+  | 'office' | 'meeting' | 'conference' | 'reception' | 'server' | 'wc' | 'hvac' | 'fire' | 'electric' | 'packing' | 'stairwell' | 'lift';
 /** Rectangular room between wall axes. The corner x, y is the one next to the origin of the building. */
 export interface HouseRoom {
   id: string; name: string; use: RoomUse; x: number; y: number; l: number; w: number;
@@ -357,6 +363,8 @@ export interface Storey {
   height: number;
   /** Floor build-up that holds pipes, and load-bearing slab under it, m. */
   buildUp: number; slab: number;
+  /** Underside of a suspended ceiling above the finished floor, m. Lights, air outlets and sprinklers sit in it; ducts and trays run above it. Absent = no such ceiling. */
+  ceiling?: number;
   rooms: HouseRoom[]; openings: Opening[];
 }
 /** One end of a pipe: `p2` = third connection of the product, `n:out` = plant port, `t:0.4` = branch on a pipe, `f1:0.75` = side of the envelope and height share. */
@@ -416,6 +424,8 @@ export interface Building {
   solarLoop?: SolarLoop;
   /** Electrical, automation, security, data and garage parts. Absent while there are none. */
   fixtures?: Fixture[];
+  /** Pipes, ducts and trays beside the heating. Absent while there are none. */
+  services?: Services;
   /** Values that differ from the usual ones. */
   electric?: Partial<Electric>;
   /** Where the house stands. Absent until it is entered. */
@@ -496,7 +506,52 @@ export type AutoKind = 'station' | 'roomController' | 'presence' | 'windowContac
 export type SafeKind = 'alarmPanel' | 'smoke' | 'heatDetector' | 'coDetector' | 'callPoint' | 'siren' | 'motion' | 'doorContact' | 'camera' | 'intercom' | 'reader';
 export type DataKind = 'rack' | 'outlet' | 'tv' | 'accessPoint' | 'recorder';
 export type GarageKind = 'car' | 'gateDrive' | 'workbench' | 'cabinet' | 'heavyRack' | 'tyreRack' | 'ceilingRack' | 'bikes' | 'drain' | 'garageVent' | 'bollard';
-export type FixtureKind = PowerKind | AutoKind | SafeKind | DataKind | GarageKind;
+export type FireKind = 'sprinkler' | 'fireTank' | 'firePumps' | 'alarmValve' | 'hoseCabinet' | 'extinguisher' | 'fireDetector' | 'firePanel';
+export type AirKind = 'airSupply' | 'airExtract' | 'airUnit' | 'airGrille';
+export type WaterKind = 'toilet' | 'urinal' | 'basin' | 'waterHeater' | 'lifting' | 'waterEntry';
+export type OfficeKind = 'desk' | 'meetingTable' | 'chairs' | 'counter' | 'serverRack' | 'packTable' | 'palletRack' | 'liftCar';
+export type FixtureKind = PowerKind | AutoKind | SafeKind | DataKind | GarageKind | FireKind | AirKind | WaterKind | OfficeKind;
+export type RunShape = 'pipe' | 'round' | 'duct' | 'tray' | 'busway';
+/** One line of the building services beside the heating pipes: a pipe, an air duct, a cable tray or a busway. */
+export interface ServiceRun {
+  id: string; name: string;
+  /** System of the library: SPR, PWC, SW, ZUL, ABL, ELT, IT ... */
+  sys: string; shape: RunShape;
+  /** Storey whose finished floor is height 0. A riser passes further storeys. */
+  storey: string;
+  /** Pipe and round duct: outer diameter. Otherwise width and height. mm */
+  size: [number, number];
+  /** Nominal size of a pipe. */
+  dn?: number;
+  /** Axis in building coordinates, m; height above the floor of the storey. */
+  pts: P3[];
+  /** mm around the run. */
+  insulation?: number;
+  /** false = no hangers, e.g. a pipe in a shaft or on the floor. */
+  hang?: false;
+  /** What flows here and why this size, as numbers. */
+  flow?: number; unit?: 'm³/h' | 'l/min' | 'A';
+}
+/** Rules for hangers, sprinklers, air and trays. All of them are own starting values of the project, not standard values. */
+export interface ServiceRules {
+  /** Largest distance between two hangers in m: pipes, ducts, trays. */
+  pipeSpan: number; ductSpan: number; traySpan: number;
+  /** Widest trapeze, m. Runs of one kind next to each other share one. */
+  trapeze: number;
+  /** Highest load per rod, kg. */
+  rodKg: number;
+  /** Pipes and trays may share a rod. The check warns when this is on. */
+  mixed: boolean;
+  /** Area per sprinkler in m², largest distance between two and to a wall in m. */
+  headArea: number; headGap: number; headWall: number;
+  /** Highest air speed in m/s in mains and branches; outdoor air per person in m³/h. */
+  mainSpeed: number; branchSpeed: number; airPerson: number;
+  /** Clear distance between power and data tray, m. */
+  trayGap: number;
+  /** Hangers, pipe labels and fire stops are planned. */
+  hangers: boolean; labels: boolean;
+}
+export interface Services { runs: ServiceRun[]; rules?: Partial<ServiceRules> }
 /** One device or part in the house. Absent values are the usual ones of its kind or not known. */
 export interface Fixture {
   id: string; kind: FixtureKind; name: string; storey: string;

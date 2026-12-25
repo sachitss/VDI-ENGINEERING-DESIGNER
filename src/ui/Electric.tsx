@@ -14,7 +14,7 @@ export function FixturePick({ trades }: { trades: FixtureType['trade'][] }) {
   const { t, lang, draw, setDraw } = useApp();
   const k = lang === 'de' ? 0 : 1;
   return <div className="rfields two">{trades.map((tr) => {
-    const title = { power: t('Elektro', 'Electrical'), auto: t('Automation', 'Automation'), safe: t('Sicherheit', 'Security'), data: t('Daten', 'Data'), garage: t('Garage', 'Garage') }[tr];
+    const title = { power: t('Elektro', 'Electrical'), auto: t('Automation', 'Automation'), safe: t('Sicherheit', 'Security'), data: t('Daten', 'Data'), garage: t('Garage', 'Garage'), fire: t('Brandschutz', 'Fire protection'), air: t('Lüftung', 'Ventilation'), water: t('Sanitär', 'Plumbing'), office: t('Einrichtung', 'Furniture') }[tr];
     const list = FIXTURE_KINDS.filter((x) => FIXTURES[x].trade === tr);
     return <label key={tr}><span style={{ minWidth: 72 }}>{title}</span><select aria-label={title} style={{ width: 210 }} value={list.includes(draw as FixtureKind) ? (draw as string) : ''} onChange={(e) => setDraw((e.target.value || null) as FixtureKind | null)}>
       <option value="">{t('Teil wählen, dann klicken', 'Choose a part, then click')}</option>{list.map((x) => <option key={x} value={x}>{FIXTURES[x].name[k]}</option>)}

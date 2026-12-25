@@ -13,11 +13,18 @@ const round = (v: number) => Math.round(v * 1000) / 1000 || 0;
 export const area = (r: HouseRoom): number => r.l * r.w;
 
 /** Usual heat demand in W/m² for a first estimate, to be replaced by a heat load calculation. */
-export const DEMAND: Record<RoomUse, number> = { living: 45, dining: 45, kitchen: 45, study: 45, bedroom: 40, bath: 70, hall: 30, laundry: 30, plant: 0, storage: 0, garage: 0, other: 40 };
+export const DEMAND: Record<RoomUse, number> = { living: 45, dining: 45, kitchen: 45, study: 45, bedroom: 40, bath: 70, hall: 30, laundry: 30, plant: 0, storage: 0, garage: 0, other: 40, office: 45, meeting: 45, conference: 45, reception: 45, server: 0, wc: 40, hvac: 0, fire: 0, electric: 0, packing: 0, stairwell: 0, lift: 0 };
 export const ITEM_SIZE: Record<ItemKind, [number, number, number]> = { washer: [600, 600, 850], dryer: [600, 600, 850], sink: [600, 500, 900], freezer: [600, 650, 1800], shelf: [1200, 400, 2000] };
 /** Direction into the room and along the back of something with the given turns. */
 export const FACE: [number, number][] = [[0, 1], [-1, 0], [0, -1], [1, 0]];
 export const ALONG: [number, number][] = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+
+/** Part of the room that a floor heating zone covers. */
+export function zoneBox(r: HouseRoom, p: Pick<Placement, 'strip'>): { x: number; y: number; l: number; w: number } {
+  const [k, n] = p.strip ?? [0, 1];
+  return r.l >= r.w ? { x: r.x + (r.l * k) / n, y: r.y, l: r.l / n, w: r.w } : { x: r.x, y: r.y + (r.w * k) / n, l: r.l, w: r.w / n };
+}
+const middle = (z: { x: number; y: number; l: number; w: number }) => ({ x: round(z.x + z.l / 2), y: round(z.y + z.w / 2) });
 
 export const plantRoom = (b: Building): { storey: number; room: HouseRoom } | null => {
   for (let i = 0; i < b.storeys.length; i++) { const room = b.storeys[i]!.rooms.find((r) => r.use === 'plant'); if (room) return { storey: i, room }; }
@@ -114,14 +121,14 @@ export function editRoom(d: Design, id: string, patch: Partial<Omit<HouseRoom, '
         const p = u.place;
         if (p?.room !== id) continue;
         const [x, y] = at(p);
-        Object.assign(p, c.type === 'floor' ? { x: round(r.x + r.l / 2), y: round(r.y + r.w / 2) } : c.type === 'dhw' ? inRoom(b, r, x, y, p.size) : onRoomWall(b, r, x, y, p.size, GAP));
+        Object.assign(p, c.type === 'floor' ? middle(zoneBox(r, p)) : c.type === 'dhw' ? inRoom(b, r, x, y, p.size) : onRoomWall(b, r, x, y, p.size, GAP));
       }
       for (const i of b.items) if (i.storey === s.id && roomAt({ ...s, rooms: [old] }, i.x, i.y)) Object.assign(i, onRoomWall(b, r, ...at(i), i.size, 0.02));
     }
     return true;
   });
 }
-export const editStorey = (d: Design, id: string, patch: Partial<Pick<Storey, 'name' | 'height' | 'buildUp' | 'slab'>>) => edit(d, (b) => { Object.assign(storeyOf(b, id), patch); });
+export const editStorey = (d: Design, id: string, patch: Partial<Pick<Storey, 'name' | 'height' | 'buildUp' | 'slab' | 'ceiling'>>) => edit(d, (b) => { const s = storeyOf(b, id); Object.assign(s, patch); if (!s.ceiling) delete s.ceiling; });
 export const editBuilding = (d: Design, patch: Partial<Building>) => edit(d, (b) => { Object.assign(b, patch); });
 export const addStorey = (d: Design, name: string) => edit(d, (b) => { b.storeys.push({ id: uid('st'), name, height: 2.6, buildUp: 0.22, slab: 0.2, rooms: [], openings: [] }); });
 /** Copies the rooms of the storey below, as a start. */
@@ -205,19 +212,19 @@ function sortConsumers(d: Design, c: CircuitInput) {
 }
 
 /** A radiator on the wall next to the point, a floor heating zone in the whole room, or a hot water tank. */
-export function addHeater(d: Design, storey: string, kind: PlaceKind, x: number, y: number, lang: 'de' | 'en', o: { circuit?: string; size?: [number, number, number]; spacing?: number } = {}): { design: Design; id: string } | null {
+export function addHeater(d: Design, storey: string, kind: PlaceKind, x: number, y: number, lang: 'de' | 'en', o: { circuit?: string; size?: [number, number, number]; spacing?: number; /** The k-th of n zones in a large room. */ strip?: [k: number, n: number] } = {}): { design: Design; id: string } | null {
   let id = '';
   const design = edit(d, (b, next) => {
     const r = roomAt(storeyOf(b, storey), x, y);
     if (!r) return false;
-    if (kind === 'floor' && next.circuits.some((c) => c.type === 'floor' && c.consumers.some((u) => u.place?.room === r.id))) return false;
+    if (kind === 'floor' && next.circuits.some((c) => c.type === 'floor' && c.consumers.some((u) => u.place?.room === r.id && (!o.strip || !u.place.strip || u.place.strip[1] !== o.strip[1] || u.place.strip[0] === o.strip[0])))) return false;
     const c = circuitFor(next, storey, kind, lang, o.circuit);
     const size = o.size ?? (kind === 'dhw' ? TANK : RADIATOR);
-    const spot = kind === 'radiator' ? onRoomWall(b, r, x, y, size, GAP) : kind === 'dhw' ? inRoom(b, r, x, y, size) : { x: round(r.x + r.l / 2), y: round(r.y + r.w / 2), turns: 0 as const };
-    const n = c.consumers.filter((u) => u.place?.room === r.id).length;
+    const spot = kind === 'radiator' ? onRoomWall(b, r, x, y, size, GAP) : kind === 'dhw' ? inRoom(b, r, x, y, size) : { ...middle(zoneBox(r, o)), turns: 0 as const };
+    const n = next.circuits.reduce((m, q) => m + (q.type === c.type ? q.consumers.filter((u) => u.place?.room === r.id).length : 0), 0);
     const u: ConsumerInput = {
       id: uid('u'), name: kind === 'dhw' ? (lang === 'de' ? 'Speicher' : 'Hot water tank') : `${r.name}${n ? ` (${n + 1})` : ''}`, loadKw: kind === 'dhw' ? 9 : 0.5, dpKpa: null, mainLength: 0, branchLength: 0, balancing: kind !== 'dhw',
-      place: { storey, room: r.id, ...spot, size, ...(kind === 'floor' && { spacing: o.spacing ?? (r.use === 'bath' ? 100 : 150) }) },
+      place: { storey, room: r.id, ...spot, size, ...(kind === 'floor' && { spacing: o.spacing ?? (r.use === 'bath' ? 100 : 150), ...(o.strip && { strip: o.strip }) }) },
     };
     c.consumers.push(u);
     sortConsumers(next, c);

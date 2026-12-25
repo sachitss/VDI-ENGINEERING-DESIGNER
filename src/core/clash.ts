@@ -136,8 +136,8 @@ export function findClashes(design: Design, net: Network, geo: Geometry, sizes: 
   for (const x of extras) {
     if (x.clash === 'none') continue;
     const near = new Set(x.near ?? []);
-    for (const shape of x.shapes) solids.push({ owner: x.id, group: x.clash === 'structure' ? 'beam' : 'free', near, insulated: 0, shape, ...(x.clash === 'structure' && { structure: true }) });
-    if (x.line && x.clash === 'pipe') for (let i = 1; i < x.line.pts.length; i++) solids.push({ owner: x.id, group: 'pipe', near, insulated: x.line.insulated, shape: { type: 'cyl', a: x.line.pts[i - 1]!, b: x.line.pts[i]!, r: x.line.r } });
+    for (const shape of x.shapes) solids.push({ owner: x.id, group: x.clash === 'structure' ? 'beam' : x.clash === 'body' ? 'free' : x.clash, near, insulated: 0, shape, ...(x.clash === 'structure' && { structure: true }) });
+    if (x.line && (x.clash === 'pipe' || x.clash === 'duct')) for (let i = 1; i < x.line.pts.length; i++) solids.push({ owner: x.id, group: x.clash, near, insulated: x.line.insulated, shape: { type: 'cyl', a: x.line.pts[i - 1]!, b: x.line.pts[i]!, r: x.line.r } });
   }
 
   const bundle = new Map<string, string>();
@@ -149,9 +149,22 @@ export function findClashes(design: Design, net: Network, geo: Geometry, sizes: 
   const reach = Math.max(design.rules.clearanceMm, rules.distanceMm ?? 0, ...Object.values(rules.pairs).map((p) => p?.mm ?? 0)) / 1000 + 2 * ins + 0.001;
   const hull = solids.map(({ shape, parts }) => { const all = [shape, ...(parts?.out ? parts.list : [])].map(hullOf); const k = new Float64Array(6); for (let i = 0; i < 3; i++) { k[i] = Math.min(...all.map((q) => q[0][i]!)); k[i + 3] = Math.max(...all.map((q) => q[1][i]!)) + reach; } return k; });
   const far = (a: Float64Array, b: Float64Array) => { for (let i = 0; i < 3; i++) if (a[i]! > b[i + 3]! || b[i]! > a[i + 3]!) return true; return false; };
-  for (let i = 0; i < solids.length; i++) {
-    for (let j = i + 1; j < solids.length; j++) {
-      if (far(hull[i]!, hull[j]!)) continue;
+  // Sweep along x: only solids whose ranges overlap there are compared. The order of the pairs stays that of the list.
+  const byX = solids.map((_, i) => i).sort((i, j) => hull[i]![0]! - hull[j]![0]! || i - j);
+  const pairs: [number, number][] = [];
+  let open: number[] = [];
+  for (const j of byX) {
+    const from = hull[j]![0]!;
+    const still: number[] = [];
+    for (const i of open) { if (hull[i]![3]! < from) continue; still.push(i); if (!far(hull[i]!, hull[j]!)) pairs.push(i < j ? [i, j] : [j, i]); }
+    still.push(j);
+    open = still;
+  }
+  pairs.sort((p, q) => p[0] - q[0] || p[1] - q[1]);
+  const floors = design.building ? frameOf(design.building).levels : null;
+  const under = (low: number, high: number) => { const base = hull[high]![2]!; return hull[low]![5]! - reach <= base + 0.002 && floors!.some((z) => Math.abs(z - base) < 0.002); };
+  {
+    for (const [i, j] of pairs) {
       const [a, b] = [solids[i]!, solids[j]!];
       if (a.owner === b.owner || a.near.has(b.owner) || b.near.has(a.owner) || together(a.owner, b.owner)) continue;
       // Parts of the building carry each other. A panel lies above the rafters by its mounting.
@@ -172,6 +185,8 @@ export function findClashes(design: Design, net: Network, geo: Geometry, sizes: 
       const free = d - a.insulated - b.insulated;
       const hard = rules.hard && overlap();
       if (only ? !rules.hard : !hard && !(rules.soft && free < clear - 1e-6)) continue;
+      // A pipe inside the floor build-up may lie right under what stands on the floor.
+      if (!hard && floors && ((a.group === 'free' && under(j, i)) || (b.group === 'free' && under(i, j)))) continue;
       const kind = hard ? 'hard' : 'clearance';
       const key = [a.owner, b.owner].sort().join('||');
       const prev = best.get(key);
@@ -180,7 +195,9 @@ export function findClashes(design: Design, net: Network, geo: Geometry, sizes: 
     }
   }
   // A pipe or a component inside a door or window opening is a hard clash.
-  if (rules.openings) for (const g of gaps(design)) for (const b of solids) {
+  const off = (k: Float64Array, min: Vec3, max: Vec3) => { for (let i = 0; i < 3; i++) if (k[i]! > max[i]! || k[i + 3]! < min[i]!) return true; return false; };
+  if (rules.openings) for (const g of gaps(design)) for (const [n, b] of solids.entries()) {
+    if (off(hull[n]!, g.hole.min, g.hole.max)) continue;
     if (b.group === 'roof' || b.group === 'top') continue;
     const { d, at } = distance(b.shape, { type: 'box', ...g.hole });
     if (d >= -Math.max(tolerance, 0.001)) continue;
@@ -194,7 +211,8 @@ export function findClashes(design: Design, net: Network, geo: Geometry, sizes: 
     const gap = s.kind === 'door' || s.kind === 'window';
     if (!(gap ? rules.openings : rules.space)) continue;
     const box: Shape = { type: 'box', min: s.min, max: s.max };
-    for (const b of solids) {
+    for (const [n, b] of solids.entries()) {
+      if (off(hull[n]!, s.min, s.max)) continue;
       if ((gap && b.group === 'roof') || b.owner === s.owner || b.near.has(s.owner) || together(b.owner, s.owner)) continue;
       const { d, at } = distance(b.shape, box);
       if (d >= -Math.max(tolerance, 0.001)) continue;
@@ -223,7 +241,7 @@ export function findClashes(design: Design, net: Network, geo: Geometry, sizes: 
   return [...best.values()].sort((x, y) => order.indexOf(x.kind) - order.indexOf(y.kind) || x.distance - y.distance);
 }
 
-const GROUPS: ClashGroup[] = ['pipe', 'comp', 'free', 'beam', 'roof', 'top'];
+const GROUPS: ClashGroup[] = ['pipe', 'comp', 'free', 'beam', 'roof', 'top', 'duct', 'tray', 'hanger'];
 /** All pairs that can be tested. Parts of the building are not tested against each other. */
 export const PAIRS: ClashPair[] = GROUPS.flatMap((a, i) => GROUPS.slice(i).map((b): ClashPair => `${a}-${b}`)).filter((p) => !['beam-beam', 'beam-roof', 'roof-roof', 'beam-top'].includes(p));
 const pairOf = (a: ClashGroup, b: ClashGroup): ClashPair => (GROUPS.indexOf(a) <= GROUPS.indexOf(b) ? `${a}-${b}` : `${b}-${a}`);

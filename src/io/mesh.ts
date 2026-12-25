@@ -86,6 +86,14 @@ export function meshes(s: Solution, name: (id: string) => string, o: { shell?: b
   for (const x of s.extras) {
     if ((x.trade === 'stair' || x.trade === 'opening') && !shell) continue;
     const [layer, colour, label] = [TRADE_LAYER[x.trade], colourOf(lib, x), o.pair ? x.name[o.pair] : x.name[0]];
+    // Pipes, ducts and trays lie on the layer of their system.
+    const run = x.tag?.startsWith('run-') ? system(lib, x.tag.slice(4)) : null;
+    if (run) {
+      const own = { layer: layerOf(run), aci: run.aci, rgb: unit(colour), name: label };
+      for (const q of x.shapes) out.push({ ...own, ...solid(q, sides) });
+      if (x.line) for (let i = 1; i < x.line.pts.length; i++) out.push({ ...own, ...solid({ type: 'cyl', a: x.line.pts[i - 1]!, b: x.line.pts[i]!, r: x.line.r }, 8) });
+      continue;
+    }
     for (const q of x.shapes) add(layer, label, q, colour);
     if (x.glass && !x.glass.shown) for (const q of x.glass.shapes) add('GLASS', label, q, material('glass'));
     if (x.line) for (let i = 1; i < x.line.pts.length; i++) add(layer, label, { type: 'cyl', a: x.line.pts[i - 1]!, b: x.line.pts[i]!, r: x.line.r }, colour, 8);

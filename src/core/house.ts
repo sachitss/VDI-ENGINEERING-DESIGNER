@@ -1,7 +1,7 @@
 import { roofOf } from './roof';
 import { stairHoles } from './stairs';
 import type { AnyShape } from './solid';
-import { ALONG, FACE, frameOf, manifoldLength, plantRoom, surface, wallPieces, wallsOf } from './building';
+import { ALONG, FACE, frameOf, manifoldLength, plantRoom, surface, wallPieces, wallsOf, zoneBox } from './building';
 import type { Body, Shape, Vec3 } from './geometry';
 import type { CircuitInput, Design, Network, Placement, ProductSnapshot, RoomUse } from './model';
 import { CELL, routeStorey, type Cell, type Fixed, type Leg, type Plane } from './route';
@@ -171,8 +171,9 @@ export function buildHouse({ design, net, sizes, ports, bodies, routes, ends, ce
         // The zone itself: its connection is the point of the room nearest to the manifold.
         const p = u.place!;
         const zst = storeyNo(p.storey);
-        const zone = b.storeys[zst]?.rooms.find((q) => q.id === p.room);
-        if (!zone) return;
+        const room = b.storeys[zst]?.rooms.find((q) => q.id === p.room);
+        if (!room) return;
+        const zone = zoneBox(room, p);
         const near = (v: number, from: number, len: number) => Math.max(from + 0.35, Math.min(from + len - 0.45, v));
         const [mx, my] = [(sc.i + 0.5) * CELL, (sc.j + 0.5) * CELL];
         let a = cellOf(near(mx, zone.x, zone.l), near(my, zone.y, zone.w));
@@ -263,6 +264,23 @@ export function buildHouse({ design, net, sizes, ports, bodies, routes, ends, ce
   }
   const fix = (st: number, f: Fixed) => planes[st]!.fixed.push(f);
   for (const { cell, from, to } of lanes.values()) for (let s = from; s <= to; s++) fix(s, { ...cell, r: 0.02, both: true });
+  // Risers of air, sprinkler and water take their place in the slabs they pass.
+  for (const x of b.services?.runs ?? []) {
+    const no = storeyNo(x.storey);
+    if (no < 0) continue;
+    for (let i = 1; i < x.pts.length; i++) {
+      const [p, q] = [x.pts[i - 1]!, x.pts[i]!];
+      if (Math.abs(p[2] - q[2]) < 0.6) continue;
+      const half = x.shape === 'pipe' || x.shape === 'round' ? [x.size[0] / 2000, x.size[0] / 2000] : [x.size[0] / 2000, x.size[1] / 2000];
+      const [z0, z1] = [Math.min(p[2], q[2]) + levels[no]!, Math.max(p[2], q[2]) + levels[no]!];
+      b.storeys.forEach((_, st) => {
+        const z = height(st, 0);
+        if (z < z0 - 0.1 || z > z1 + 0.1) return;
+        const [u, v] = [cellOf(Math.min(p[0], q[0]) - half[0]! - 0.05, Math.min(p[1], q[1]) - half[1]! - 0.05), cellOf(Math.max(p[0], q[0]) + half[0]! + 0.05, Math.max(p[1], q[1]) + half[1]! + 0.05)];
+        for (let k = u.i; k <= v.i; k++) for (let l = u.j; l <= v.j; l++) fix(st, { i: k, j: l, r: 0.02, both: true });
+      });
+    }
+  }
   for (const t of todo) for (const p of [t.a, t.z]) fix(p.st, { ...p.cell, r: t.r, both: p.both });
   // Thick pipes first: they have the least choice.
   for (const t of [...todo].sort((p, q) => Number(q.outside) - Number(p.outside) || q.r - p.r)) {
@@ -372,7 +390,7 @@ function passes(design: Design, net: Network, sizes: Sizes, routes: Map<string, 
   return out;
 }
 
-export const USE_ORDER: RoomUse[] = ['plant', 'storage', 'laundry', 'living', 'dining', 'kitchen', 'study', 'bedroom', 'bath', 'hall', 'garage', 'other'];
+export const USE_ORDER: RoomUse[] = ['plant', 'storage', 'laundry', 'living', 'dining', 'kitchen', 'study', 'bedroom', 'bath', 'hall', 'garage', 'other', 'office', 'meeting', 'conference', 'reception', 'server', 'wc', 'hvac', 'fire', 'electric', 'packing', 'stairwell', 'lift'];
 /** Building parts in plant coordinates, for the 3D view and the exports. A roof brings its own walls. */
 export function shellOf(design: Design): { shape: AnyShape; kind: 'outer' | 'inner' | 'glass' | 'slab'; storey: number; /** Belongs to the roof storey. */ roof?: boolean }[] {
   const b = design.building!;
