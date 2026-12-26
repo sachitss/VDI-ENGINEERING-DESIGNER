@@ -20,7 +20,7 @@ import { bySize, sheetsHtml } from '../io/sheet';
 import { SheetsDialog } from './SheetsDialog';
 import { layoutSchematic } from '../core/schematic';
 import { newProject } from '../core/template';
-import { emptyHouse, removeHouse } from '../core/building';
+import { emptyHouse, frameOf, removeHouse } from '../core/building';
 import { onRoofId, ROOF_TYPES, setRoof, topStorey } from '../core/roof';
 import { ROOF_TYPE } from '../i18n';
 import { SolarFields } from './RoofPanel';
@@ -561,7 +561,10 @@ export function App() {
     parts.slice(1).forEach((u, i) => { d = addDimension(d, { a: id(parts[i]!), b: id(u), mode: dim.mode }); });
     if (d !== design) { change(d); setDim({ show: true }); to3d(); }
   };
-  const look = (ids: string[]) => { pick(ids.filter((id) => sol.net.components.has(id) || sol.net.pipes.has(id) || design.free?.some((x) => x.id === id) || (id.startsWith('roof:') && !id.startsWith('roof:edge')) || onRoofId(house, id) || sol.extras.some((x) => x.id === id))); to3d(); setTimeout(() => setFocus((n) => n + 1), 80); };
+  const look = (ids: string[], at?: readonly number[]) => {
+    // In a building the walls of the other storeys would hide the place.
+    if (house && at) { const n = frameOf(house).levels.filter((z) => at[2]! >= z - 0.05).length - 1; if (n >= 0) setVis({ only: n }); }
+    pick(ids.filter((id) => sol.net.components.has(id) || sol.net.pipes.has(id) || design.free?.some((x) => x.id === id) || (id.startsWith('roof:') && !id.startsWith('roof:edge')) || onRoofId(house, id) || sol.extras.some((x) => x.id === id))); to3d(); setTimeout(() => setFocus((n) => n + 1), 80); };
   const clash = clashRules(design.rules);
   const test = (k: 'hard' | 'soft' | 'space' | 'openings' | 'roof', icon: string, label: string, hint: string): Command => ({ icon, label, hint, on: clash[k], run: () => change({ ...design, rules: { ...design.rules, clash: { ...design.rules.clash, [k]: !clash[k] } } }) });
   const everything = () => whole(traits);

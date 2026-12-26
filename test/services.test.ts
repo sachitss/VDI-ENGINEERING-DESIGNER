@@ -54,6 +54,14 @@ describe('office building', () => {
 });
 
 describe('runs', () => {
+  it('reports a pipe that lies inside a duct', () => {
+    const duct = made.design.building!.services!.runs.find((x) => x.sys === 'ZUL' && x.shape === 'duct' && x.pts.length === 2 && Math.abs(x.pts[0]![0] - x.pts[1]![0]) > 15)!;
+    const [a, b] = duct.pts as [typeof duct.pts[number], typeof duct.pts[number]];
+    const mid = (k: number): typeof a => [a[0] + (b[0] - a[0]) * k, a[1], a[2]];
+    const p = addRun(made.design, { storey: duct.storey, shape: 'pipe', sys: 'PWC', size: [60.3, 60.3], dn: 50, pts: [mid(0.3), mid(0.6)], name: 'Inside' } as never)!;
+    const q = solve(p.design);
+    expect(q.clashes.some((c) => c.kind === 'hard' && [c.a, c.b].includes(p.id) && [c.a, c.b].includes(duct.id))).toBe(true);
+  }, 30000);
   it('drops points that change nothing', () => expect(tidy([[0, 0, 1], [0, 0, 1], [1, 0, 1], [2, 0, 1], [2, 1, 1]])).toEqual([[0, 0, 1], [2, 0, 1], [2, 1, 1]]));
   it('adds, moves, changes and removes a run without touching the design before', () => {
     const d = sampleHouse();
@@ -121,7 +129,7 @@ describe('tolerance of the clash test', () => {
     const mid = duct.pts[0]!.map((v, i) => (v + duct.pts[1]![i]!) / 2);
     const p = addRun(made.design, { ...pipe(along ? [[mid[0]!, mid[1]! - 0.3, z], [mid[0]!, mid[1]! + 0.3, z]] : [[mid[0]! - 0.3, mid[1]!, z], [mid[0]! + 0.3, mid[1]!, z]], st.id), hang: false })!;
     const q = solve(p.design);
-    const count = (toleranceMm: number) => findClashes({ ...q.design, rules: { ...q.design.rules, clash: { ...q.design.rules.clash!, hard: true, soft: false, space: false, toleranceMm } as never } }, q.net, q.geo, q.sizes, q.extras).filter((c) => c.kind === 'hard' && [c.a, c.b].includes(p.id)).length;
+    const count = (toleranceMm: number) => findClashes({ ...q.design, rules: { ...q.design.rules, clash: { ...q.design.rules.clash!, hard: true, soft: false, space: false, toleranceMm } as never } }, q.net, q.geo, q.sizes, q.extras).filter((c) => c.kind === 'hard' && [c.a, c.b].includes(p.id) && [c.a, c.b].includes(duct.id)).length;
     expect(count(5)).toBeGreaterThan(0);
     expect(count(30)).toBe(0);
   }, 60000);

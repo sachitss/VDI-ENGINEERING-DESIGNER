@@ -132,7 +132,7 @@ export interface AppState {
   /** Opens the window that enters clear areas for many devices. */
   enterAreas: () => void;
   /** Selects objects and shows them in 3D. */
-  look: (ids: string[]) => void;
+  look: (ids: string[], at?: readonly number[]) => void;
   /** Storey of the floor plan, counted from the bottom. */
   storey: number;
   setStorey: (n: number) => void;

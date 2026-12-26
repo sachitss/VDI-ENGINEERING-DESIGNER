@@ -393,7 +393,7 @@ function house(d: Design, geo: Geometry, sizes: Sizes, add: (severity: Severity,
     if (roof.solar.length && !site) add('info', 'data', 'siteMissing', roof.solar[0]!.field.id);
     for (const x of roof.solar) {
       if (site) { const share = shareOf(site, x.tilt, x.azimuth); if (share < 0.75) add('info', 'geometry', 'solarAway', x.field.id, { name: x.field.name, share: Math.round(share * 100), azimuth: Math.round(x.azimuth), best: site.lat < 0 ? 0 : 180 }); }
-      if (x.field.rows > 1 && x.field.tilt > 0 && roof.slopes[x.slope]!.pitch <= 10) { const need = noShade(x.field, roof.roof, site); if (need === null || need > x.field.rowGap + 0.01) add('warning', 'geometry', 'rowShade', x.field.id, { name: x.field.name, have: x.field.rowGap, need: need === null ? 0 : need, south: site && site.lat < 0 ? 1 : 0 }); }
+      if (x.field.rows > 1 && x.field.tilt > 0 && roof.slopes[x.slope]!.pitch <= 10) { const need = noShade(x.field, roof.roof, site); if (need === null || need > x.field.rowGap + 0.01) add('warning', 'geometry', 'rowShade', x.field.id, { name: x.field.name, have: x.field.rowGap, need: need === null ? 0 : Math.ceil(need * 100) / 100, south: site && site.lat < 0 ? 1 : 0 }); }
     }
     const pv = roof.roof.electric && stringsOf(d);
     if (pv) {

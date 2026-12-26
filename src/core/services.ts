@@ -257,11 +257,14 @@ export function planServices(d: Design, net: Network, geo: Geometry, sizes: Size
   const hangers: Hanger[] = [];
   const seals: Seal[] = [];
   const { ox, oy } = f;
+  // Systems whose runs are joined to each other. A run of another system that ends inside a run is a clash, not a branch.
+  const families = [['SW', 'KON', 'LUE', 'RW'], ['PWC', 'PWH', 'PWHC']];
+  const joined = (p: ServiceRun, q: ServiceRun) => p.sys === q.sys || (p.shape === 'tray' && q.shape === 'tray') || families.some((f) => f.includes(p.sys) && f.includes(q.sys));
   // A run that ends at another one is connected to it; the same goes for a part at its end.
   const join = (here: number[], parts: typeof fixtures) => {
     for (const i of here) for (const [end, p] of [[all[i]!.from, all[i]!.a], [all[i]!.to, all[i]!.b]] as const) {
       if (!end) continue;
-      for (const j of here) if (all[j]!.run !== all[i]!.run && boxes[j]![0].every((v, k) => p[k]! > v - 0.06 && p[k]! < boxes[j]![1][k]! + 0.06)) touch(all[i]!.run, all[j]!.run);
+      for (const j of here) if (all[j]!.run !== all[i]!.run && joined(byId.get(all[i]!.run)!, byId.get(all[j]!.run)!) && boxes[j]![0].every((v, k) => p[k]! > v - 0.06 && p[k]! < boxes[j]![1][k]! + 0.06)) touch(all[i]!.run, all[j]!.run);
       for (const x of parts) if (x.min.every((v, k) => p[k]! > v - 0.15 && p[k]! < x.max[k]! + 0.15)) touch(all[i]!.run, x.id);
     }
   };
