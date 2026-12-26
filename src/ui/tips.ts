@@ -93,6 +93,12 @@ export const TIPS: Record<string, readonly [name: string, de: string, en: string
   Deutsch: ['Deutsch', 'Stellt die Oberfläche auf Deutsch um. Exporte folgen der Sprache.', 'Switches the program to German. Exports follow the language.'], English: ['English', 'Stellt die Oberfläche auf Englisch um. Exporte folgen der Sprache.', 'Switches the program to English. Exports follow the language.'],
   Manual: ['Handbuch', 'Benutzerhandbuch mit Suche. F1 öffnet das Kapitel zum gezeigten Register.', 'User manual with search. F1 opens the chapter for the tab you see.'], 'Help file (.chm)': ['Hilfedatei (.chm)', 'Öffnet die Windows-Hilfedatei mit allen Bildern.', 'Opens the Windows help file with all pictures.'],
   Shortcuts: ['Tastenkürzel', 'Alle Tastenkürzel auf einen Blick.', 'All shortcuts at a glance.'], About: ['Über', 'Version und Hinweise zu den Ergebnissen.', 'Version and notes on the results.'],
+  Clashes: ['Kollisionen', 'Öffnet die Liste der Kollisionen unter der Zeichnung. Ein Klick auf eine Zeile zeigt die Stelle in 3D.', 'Opens the list of clashes below the drawing. A click on a row shows the place in 3D.'],
+  Services: ['Trassen', 'Liste aller Kanäle, Rohre und Kabeltrassen mit Geschoss, System, Größe, Länge und Höhe.', 'List of all ducts, pipes and cable trays with storey, system, size, length and height.'],
+  Hangers: ['Abhängungen', 'Liste aller Abhängungen mit Last, Breite der Traverse und Länge der Gewindestangen.', 'List of all hangers with load, width of the trapeze and length of the rods.'],
+  'Room AC': ['Raumklima', 'Liste aller Räume mit Kühllast, Geräten, Luftmenge und Raumregler.', 'List of all rooms with cooling load, units, air flow and room controller.'],
+  Filling: ['Füllgrad', 'Liste der Kabeltrassen mit belegtem Querschnitt an der vollsten Stelle und vorgeschlagener Breite.', 'List of the cable trays with the used cross-section at the fullest point and a proposed width.'],
+  'Escape routes': ['Rettungswege', 'Liste aller Räume mit Länge des Rettungswegs und Ausgang.', 'List of all rooms with the length of the escape route and the way out.'],
 };
 
 const byName = [new Map<string, string>(), new Map<string, string>()];
