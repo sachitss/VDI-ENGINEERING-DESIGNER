@@ -557,7 +557,6 @@ Das Register **Kabeltrassen** baut Trassen für Starkstrom, Daten und Automation
 
 ## System wählen
 | Eingabe | Bedeutung |
-|---|---|
 | Bauart | gelochte Kabelrinne, Kabelleiter, Gitterrinne oder Kabelkanal mit Deckel |
 | Breite Starkstrom, Breite Daten | 100 bis 600 mm, gilt für die nächste automatische Planung |
 | Seitenhöhe | 35 bis 110 mm |
@@ -599,7 +598,6 @@ Das Programm sucht den kürzesten Weg von der entferntesten Ecke jedes Raums zu 
 
 ## Grenzwerte
 | Eingabe | Startwert |
-|---|---|
 | Rettungsweg höchstens | 35 m |
 | Weg zum Feuerlöscher | 20 m |
 | Fläche je Brandmelder | 60 m² |

@@ -557,7 +557,6 @@ The tab **Cable trays** installs trays for power, data and automation, and shows
 
 ## Choose the system
 | Entry | Meaning |
-|---|---|
 | Build | perforated tray, cable ladder, wire mesh tray or trunking with lid |
 | Width for power, width for data | 100 to 600 mm, used for the next automatic layout |
 | Side height | 35 to 110 mm |
@@ -599,7 +598,6 @@ The program looks for the shortest way from the farthest corner of each room to 
 
 ## Limits
 | Entry | Start value |
-|---|---|
 | Escape route up to | 35 m |
 | Way to an extinguisher | 20 m |
 | Area per detector | 60 m² |
