@@ -154,6 +154,8 @@ export function App() {
   const setVis = useCallback((p: Partial<Vis>) => setVisState((v) => ({ ...v, ...p })), []);
   const [fit, setFit] = useState(0);
   const [focus, setFocus] = useState(0);
+  /** Place to look at when the view goes to a clash; long runs would fill the view otherwise. */
+  const focusAt = useRef<readonly number[] | null>(null);
   const [shown, show] = useState<ProductSnapshot | null>(null);
   const [leftTab, setLeftTab] = useState<LeftTab>('system');
   const [wide, setWide] = useState(() => { try { return Number(localStorage.getItem('ved-right')) || 360; } catch { return 360; } });
@@ -495,7 +497,7 @@ export function App() {
     floor: { icon: 'floor', label: t('Grundriss', 'Floor plan'), big: true, on: view === 'floor', off: !house && t('Zuerst ein neues Haus anlegen', 'Start a new house first'), run: () => setView('floor') },
     schema: { icon: 'schema', label: t('Schema', 'Schematic'), big: true, on: view === 'schematic', run: () => setView('schematic') },
     fit: { icon: 'fit', label: t('Alles zeigen', 'Fit all'), key: 'F', big: true, run: () => setFit((n) => n + 1) },
-    zoom: { icon: 'search', label: t('Auswahl zeigen', 'Zoom to selection'), key: 'Z', off: !picked.length && t('Zuerst ein Bauteil wählen', 'Select a component first'), run: () => { to3d(); setTimeout(() => setFocus((n) => n + 1), view === 'schematic' || view === 'floor' ? 80 : 0); } },
+    zoom: { icon: 'search', label: t('Auswahl zeigen', 'Zoom to selection'), key: 'Z', off: !picked.length && t('Zuerst ein Bauteil wählen', 'Select a component first'), run: () => { focusAt.current = null; to3d(); setTimeout(() => setFocus((n) => n + 1), view === 'schematic' || view === 'floor' ? 80 : 0); } },
     symbol: { icon: 'symbol', label: t('Symbol', 'Symbol'), big: true, on: vis.detail === 'envelope', run: () => detail('envelope') },
     coarse: { icon: 'coarse', label: t('Grob [970.02]', 'Coarse [970.02]'), key: 'G', big: true, on: vis.detail === 'coarse', run: () => detail('coarse') },
     fine: { icon: 'fine', label: t('Fein [970.03]', 'Fine [970.03]'), key: 'D', big: true, on: vis.detail === 'fine', run: () => detail('fine') },
@@ -562,6 +564,7 @@ export function App() {
     if (d !== design) { change(d); setDim({ show: true }); to3d(); }
   };
   const look = (ids: string[], at?: readonly number[]) => {
+    focusAt.current = at ?? null;
     // In a building the walls of the other storeys would hide the place.
     if (house && at) { const n = frameOf(house).levels.filter((z) => at[2]! >= z - 0.05).length - 1; if (n >= 0) setVis({ only: n }); }
     pick(ids.filter((id) => sol.net.components.has(id) || sol.net.pipes.has(id) || design.free?.some((x) => x.id === id) || (id.startsWith('roof:') && !id.startsWith('roof:edge')) || onRoofId(house, id) || sol.extras.some((x) => x.id === id))); to3d(); setTimeout(() => setFocus((n) => n + 1), 80); };
@@ -947,7 +950,7 @@ export function App() {
           <nav className="tabs" role="tablist">
             {([['schematic', t('Schema', 'Schematic')], ...(house ? [['floor', t('Grundriss', 'Floor plan')]] : []), ['persp', '3D'], ['iso', t('Isometrie', 'Isometric')], ['plan', house ? t('Von oben', 'From above') : t('Aufstellplan', 'Plan')], ['section', t('Schnitt', 'Section')]] as [View, string][]).map(([k, l]) => <button key={k} role="tab" aria-selected={view === k || (k === 'persp' && ['front', 'back', 'left', 'right', 'bottom'].includes(view))} onClick={() => setView(k)}>{l}</button>)}
           </nav>
-          {view === 'schematic' && !sol.net.components.size ? <p className="muted" style={{ padding: 24 }}>{t('Dieses Gebäude hat keine Heizung. Ein Raum mit der Nutzung Technikraum oder ein Heizkreis bringt die Anlage und das Schema.', 'This building has no heating. A room used as plant room or a heating circuit adds the plant and the schematic.')}</p> : view === 'schematic' ? <SchematicView key={project.id} fit={fit} /> : view === 'floor' ? (house && <FloorPlan key={project.id} fit={fit} />) : <View3D preset={view} fit={fit} focus={focus} />}
+          {view === 'schematic' && !sol.net.components.size ? <p className="muted" style={{ padding: 24 }}>{t('Dieses Gebäude hat keine Heizung. Ein Raum mit der Nutzung Technikraum oder ein Heizkreis bringt die Anlage und das Schema.', 'This building has no heating. A room used as plant room or a heating circuit adds the plant and the schematic.')}</p> : view === 'schematic' ? <SchematicView key={project.id} fit={fit} /> : view === 'floor' ? (house && <FloorPlan key={project.id} fit={fit} />) : <View3D preset={view} fit={fit} focus={focus} focusAt={focusAt} />}
         </main>
         {panels.right && <div className="grip" role="separator" aria-orientation="vertical" tabIndex={0} aria-label={t('Breite der Eigenschaften', 'Width of the properties')} aria-valuenow={wide} aria-valuemin={WIDE[0]} aria-valuemax={WIDE[1]}
           onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)} onPointerMove={(e) => { if (e.currentTarget.hasPointerCapture(e.pointerId)) widen(innerWidth - e.clientX); }}

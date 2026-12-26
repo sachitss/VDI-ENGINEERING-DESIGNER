@@ -391,7 +391,7 @@ export function buildScene(sol: Solution, vis: Vis, ink: string, drawings?: Draw
   return mergeParts(g);
 }
 
-export function View3D({ preset, fit, focus }: { preset: Camera; fit: number; focus: number }) {
+export function View3D({ preset, fit, focus, focusAt }: { preset: Camera; fit: number; focus: number; focusAt?: { current: readonly number[] | null } }) {
   const { project, sol, select, selected, picked, pick, movable, tool, setTool, snap, ghosts, lang, t, vis, placing, place, change, dim, setVis, menuAt, zoomStep } = useApp();
   const ink = useInk();
   const host = useRef<HTMLDivElement>(null);
@@ -399,7 +399,7 @@ export function View3D({ preset, fit, focus }: { preset: Camera; fit: number; fo
   /** First object of object to object, and a distance that is not kept. */
   const [first, setFirst] = useState<string | null>(null);
   const [temp, setTemp] = useState<Omit<Dimension, 'id'> | null>(null);
-  const api = useRef<{ scene: THREE.Scene; render: () => void; view: (p: Camera) => void; zoom: (k: number, at?: { x: number; y: number }) => void; focus: (ids: string[]) => void; steer: () => void; controls: () => OrbitControls<THREE.PerspectiveCamera | THREE.OrthographicCamera>; group: THREE.Group | null; clip: THREE.Plane; ghost: () => void; tag: (key: string, list: { at: Vec3; text: string; kind: string }[]) => void } | null>(null);
+  const api = useRef<{ scene: THREE.Scene; render: () => void; view: (p: Camera) => void; zoom: (k: number, at?: { x: number; y: number }) => void; focus: (ids: string[], at?: readonly number[] | null) => void; steer: () => void; controls: () => OrbitControls<THREE.PerspectiveCamera | THREE.OrthographicCamera>; group: THREE.Group | null; clip: THREE.Plane; ghost: () => void; tag: (key: string, list: { at: Vec3; text: string; kind: string }[]) => void } | null>(null);
   const [points, setPoints] = useState<THREE.Vector3[]>([]);
   const [cut, setCut] = useState(0.9);
   const [failed, setFailed] = useState(false);
@@ -502,10 +502,11 @@ export function View3D({ preset, fit, focus }: { preset: Camera; fit: number; fo
       renderer.clippingPlanes = p === 'section' ? [clip] : [];
       resize();
     };
-    const focusOn = (ids: string[]) => {
+    const focusOn = (ids: string[], at?: readonly number[] | null) => {
       const box = api.current?.group ? boundsOf(api.current.group, new Set(ids)) : new THREE.Box3();
       if (box.isEmpty()) return;
       const ball = box.getBoundingSphere(new THREE.Sphere());
+      if (at && ball.radius > 1.5) ball.set(V(at as Vec3), 1.5);
       const dir = camera.position.clone().sub(controls.target).normalize();
       const r = Math.max(0.12, ball.radius * 1.4);
       controls.target.copy(ball.center);
@@ -911,7 +912,7 @@ export function View3D({ preset, fit, focus }: { preset: Camera; fit: number; fo
   const zoomed = useRef(zoomStep.n);
   useEffect(() => { if (zoomStep.n !== zoomed.current) api.current?.zoom(zoomStep.k, zoomStep.at); zoomed.current = zoomStep.n; }, [zoomStep]);
   const focused = useRef(focus);
-  useEffect(() => { if (focus !== focused.current && live.current.picked.length) api.current?.focus(live.current.picked); focused.current = focus; }, [focus]);
+  useEffect(() => { if (focus !== focused.current && live.current.picked.length) api.current?.focus(live.current.picked, focusAt?.current); focused.current = focus; }, [focus]);
   useEffect(() => { if (!vis.measure) setPoints([]); }, [vis.measure]);
   useEffect(() => {
     const a = api.current;
